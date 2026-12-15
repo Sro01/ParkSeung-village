@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { SandboxAction } from '@/render/sandbox/sandboxRules';
 
 /**
  * 미니게임 HUD 표시값. 미니게임이 값이 바뀔 때만 setHud로 쓰고 MinigameHud가 selector로 읽는다.
@@ -102,16 +103,51 @@ export function pressHudAction(): void {
 
 // ---- 샌드박스 HUD: 채팅 패널·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
 
+export type { SandboxAction } from '@/render/sandbox/sandboxRules';
+
 export interface SandboxHudState {
   chatOpen: boolean;
   minimapExpanded: boolean;
+  /** 3D 씬 준비 상태(방 입장과 함께 만들고 방을 나가면 해제) */
+  scene: 'idle' | 'loading' | 'ready' | 'error';
+  /** 큰 행동 버튼 내용. null이면 숨김. 씬이 바뀔 때만 쓴다 */
+  action: SandboxAction | null;
+  /** 이름표를 탭한 주민(PlayerMenu를 띄운다) */
+  playerMenu: { id: string; nickname: string } | null;
   setChatOpen(open: boolean): void;
   setMinimapExpanded(expanded: boolean): void;
+  setPlayerMenu(menu: { id: string; nickname: string } | null): void;
 }
 
 export const useSandboxHud = create<SandboxHudState>()((set) => ({
   chatOpen: false,
   minimapExpanded: false,
+  scene: 'idle',
+  action: null,
+  playerMenu: null,
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
+  setPlayerMenu: (playerMenu) => set({ playerMenu }),
 }));
+
+/** 미니맵 한 장(씬이 초당 몇 번 넘긴다). `@/ui/screens/Minimap`의 MinimapFrame과 같은 모양 */
+export interface SandboxMinimapFrame {
+  me: { x: number; z: number; ry: number } | null;
+  others: readonly { x: number; z: number }[];
+  cat: { x: number; z: number } | null;
+}
+
+let minimap: { draw(frame: SandboxMinimapFrame): void } | null = null;
+
+/** SandboxHud가 미니맵을 걸어 둔다. 반환값은 해제 */
+export function bindSandboxMinimap(target: { draw(frame: SandboxMinimapFrame): void } | null): () => void {
+  minimap = target;
+  return () => {
+    if (minimap === target) minimap = null;
+  };
+}
+
+/** 씬이 React를 거치지 않고 미니맵에 바로 그린다 */
+export function drawSandboxMinimap(frame: SandboxMinimapFrame): void {
+  minimap?.draw(frame);
+}

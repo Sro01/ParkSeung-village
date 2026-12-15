@@ -32,6 +32,9 @@ export function codeInputProblem(input: string): string | null {
 const JOIN_ERRORS: Record<JoinFailure, string> = {
   NO_VILLAGE: '없는 마을이에요. 코드를 다시 확인해 주세요',
   BAD_OPTIONS: '입장 정보가 올바르지 않아요. 설정의 내 정보를 확인해 주세요',
+  NOT_REVEALED: '아직 101동이 열리지 않은 마을이에요',
+  VILLAGE_FULL: '마을이 꽉 찼어요',
+  RATE_LIMITED: '코드를 너무 자주 넣었어요. 잠시 뒤 다시 해 주세요',
   NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
   OUTDATED: '새 버전이 나왔어요. 새로고침해 주세요',
   SERVER: '들어가지 못했어요. 잠시 뒤 다시 해 주세요',

@@ -1,0 +1,441 @@
+import {
+  CHASE_SPEED_FACTOR,
+  EMOTES,
+  MAPS,
+  PLAYER_WALK_SPEED,
+  PRESET_PHRASES,
+  groundHeight,
+  type Gender,
+  type MapId,
+  type MinigameId,
+  type Outfit,
+  type Vec2,
+} from '@psv/shared';
+import { PerspectiveCamera, Scene, type Vector3 } from 'three';
+import { hiss, meow, purr, setListener } from '@/audio/audio';
+import type { PlayerView, RoomHandle } from '@/net/room';
+import { loadGltf } from '../assets';
+import { createBlobShadow, createDefaultLights } from '../engine';
+import { createFollowCamera } from '../followCamera';
+import { getStage } from '../stage';
+import {
+  RESIDENT_LABEL_HEIGHT,
+  createAvatarManager,
+  createResidentView,
+  residentUrl,
+  type ResidentSnapshot,
+} from './avatars';
+import { CAT_URL, createCatView } from './catView';
+import { createLabelLayer } from './labels';
+import { buildMap, propsUrl } from './mapBuilder';
+import {
+  createCameraOccluder,
+  sameAction,
+  sandboxActionFor,
+  stepPlayer,
+  turnToward,
+  wailIntervalMs,
+  type SandboxAction,
+} from './sandboxRules';
+
+/** 씬이 저장소·화면에 알리는 통로(렌더 레이어가 저장소를 직접 가져오지 않게 조립 쪽이 넣어 준다) */
+export interface SandboxHooks {
+  /** 화면이 샌드박스이고 대화상자가 닫혀 있다 → 이동·행동 키를 받는다 */
+  isActive(): boolean;
+  /** 행동 버튼 내용이 바뀔 때만 불린다 */
+  setAction(action: SandboxAction | null): void;
+  startMinigame(id: MinigameId): void;
+  /** 초당 약 7번 */
+  drawMinimap(frame: {
+    me: { x: number; z: number; ry: number } | null;
+    others: readonly Vec2[];
+    cat: Vec2 | null;
+  }): void;
+  toggleMinimap(): void;
+  openPlayerMenu(id: string, nickname: string): void;
+}
+
+export interface SandboxScene {
+  /** 숨길 주민(공개 id) */
+  setBlocked(ids: readonly string[]): void;
+  /**
+   * 이 씬이 화면 맨 위인지. 미니게임·랭킹이 위에 뜨면 프레임이 멈추므로 조립 쪽이 알려 준다
+   * → 멈춘 이름표 층을 숨기고 이벤트로 나는 소리(환영 애옹)를 내지 않는다
+   */
+  setOnTop(onTop: boolean): void;
+  /** 행동 버튼(HUD·E·Space) */
+  pressAction(): void;
+  /** 씬·부품을 모두 해제하고 무대에서 내린다. 방 연결은 건드리지 않는다(방은 `@/store/room`이 닫는다) */
+  dispose(): void;
+}
+
+const MINIMAP_INTERVAL_MS = 150;
+const SOUND_NEAR_M = 10;
+const TURN_TAU_MS = 70;
+const CAMERA_DISTANCE = 6.5;
+const CAMERA_HEIGHT = 1.3;
+// 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
+const CAMERA_RETURN_TAU_MS = 350;
+const SPEED_TAU_MS = 120;
+// 처음 카메라가 바라볼 방향: 박승마을은 입구에서 광장(동쪽), 101동은 로비에서 놀이터(북쪽)
+const START_YAW: Readonly<Record<MapId, number>> = { parkseung: -Math.PI / 2, dong101: 0 };
+
+/** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
+export async function preloadSandbox(mapId: MapId): Promise<void> {
+  await Promise.all([
+    getStage(),
+    loadGltf(propsUrl(MAPS[mapId])),
+    loadGltf(residentUrl('male')),
+    loadGltf(residentUrl('female')),
+    loadGltf(CAT_URL),
+  ]).catch(() => undefined);
+}
+
+const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p });
+
+/**
+ * 샌드박스 씬 하나(방 하나). 무대에 뷰로 올리고, 매 프레임 내 이동·원격 주민·씅질이·이름표·소리·행동 버튼을 갱신한다.
+ * 미니게임이 위에 뜨면 무대가 이 뷰의 프레임 콜백을 멈추므로 내 위치 송신도 멈췄다가 돌아오면 이어 간다.
+ */
+export async function createSandbox(
+  handle: RoomHandle,
+  look: { gender: Gender; outfit: Outfit },
+  hooks: SandboxHooks,
+): Promise<SandboxScene> {
+  const map = MAPS[handle.map];
+  const stage = await getStage();
+  const { engine, input } = stage;
+  const loads = await Promise.allSettled([
+    buildMap(engine, map),
+    createResidentView(look.gender, look.outfit),
+    createCatView(),
+  ] as const);
+  const [mapLoad, meLoad, catLoad] = loads;
+  if (mapLoad.status === 'rejected' || meLoad.status === 'rejected' || catLoad.status === 'rejected') {
+    // 하나라도 못 만들면 만든 것을 풀고 실패한다(소품 glb 참조 수가 남지 않게)
+    for (const r of loads) if (r.status === 'fulfilled') r.value.dispose();
+    throw loads.find((r) => r.status === 'rejected')?.reason;
+  }
+  const mapView = mapLoad.value;
+  const me = meLoad.value;
+  const cat = catLoad.value;
+
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(50, 1, 0.1, 300);
+  const lights = createDefaultLights();
+  const avatars = createAvatarManager(map);
+  me.root.add(createBlobShadow(0.4));
+  scene.add(lights, mapView.root, avatars.root, me.root, cat.root);
+  scene.background = mapView.background;
+  scene.fog = mapView.fog;
+  const container = engine.renderer.domElement.parentElement ?? document.body;
+  const labels = createLabelLayer(container, camera);
+  const occluder = createCameraOccluder(map);
+  const rig = createFollowCamera(camera, {
+    distance: CAMERA_DISTANCE,
+    height: CAMERA_HEIGHT,
+    pitch: 0.32,
+    yaw: START_YAW[map.id],
+  });
+
+  // ---- 상태(프레임 콜백에서 새 객체를 만들지 않도록 재사용) ----
+  const players = new Map<string, ResidentSnapshot>();
+  const remote: ResidentSnapshot[] = [];
+  let blocked: ReadonlySet<string> = new Set();
+  const pos = { x: map.spawn.x, z: map.spawn.z };
+  const next = { x: 0, z: 0 };
+  const dir = { x: 0, z: 0 };
+  const pose = { x: 0, z: 0, ry: 0 };
+  const focus = { x: 0, y: 0, z: 0 };
+  const eye = { x: 0, y: 0, z: 0 };
+  const back = { x: 0, y: 0, z: 0 };
+  let cameraDistance = CAMERA_DISTANCE;
+  const catPos = { x: 0, z: 0 };
+  const minimapOthers: Vec2[] = [];
+  const minimapFrame = {
+    me: pose,
+    others: minimapOthers as readonly Vec2[],
+    cat: null as Vec2 | null,
+  };
+  let ry = START_YAW[map.id] + Math.PI;
+  let speed = 0;
+  let selfId: string | null = null;
+  let snapPending = true;
+  let outfitKey = '';
+  let lastAction: SandboxAction | null = null;
+  let minimapClock = 0;
+  let clock = 0;
+  let chaseStartedAt = 0;
+  let nextWailAt = 0;
+  let disposed = false;
+  let onTop = true;
+  let now = 0;
+
+  const ground = (p: Vec2) => groundHeight(map, p);
+  const near = (d: number) => Math.hypot(catPos.x - pos.x, catPos.z - pos.z) <= d;
+
+  const applySelf = (p: PlayerView) => {
+    const key = `${p.outfitTop}|${p.outfitBottom}|${p.outfitHat}`;
+    if (outfitKey && key !== outfitKey) {
+      me.setOutfit({ top: p.outfitTop, bottom: p.outfitBottom, hat: p.outfitHat || null });
+    }
+    outfitKey = key;
+  };
+
+  const playEmote = (p: PlayerView, prev: ResidentSnapshot | undefined) => {
+    if (!prev || prev.emoteAt === p.emoteAt || !p.emote) return;
+    const def = EMOTES.find((e) => e.id === p.emote);
+    if (!def) return;
+    labels.say(p.id, def.glyph, 'emote');
+    // 원격 주민의 동작은 AvatarManager가 emoteAt을 보고 직접 튼다
+    if (p.id === selfId && def.clip) me.play(def.clip);
+  };
+
+  const upsertPlayer = (p: PlayerView) => {
+    const prev = players.get(p.id);
+    playEmote(p, prev);
+    if (prev) Object.assign(prev, p);
+    else players.set(p.id, toSnapshot(p));
+    labels.upsert(p.id, { nickname: p.nickname, level: p.level });
+    if (p.id === selfId) applySelf(p);
+  };
+
+  outfitKey = `${look.outfit.top}|${look.outfit.bottom}|${look.outfit.hat ?? ''}`;
+  const offs: (() => void)[] = [
+    handle.on('self', (id) => {
+      selfId = id;
+      snapPending = true;
+      const p = handle.state.players.get(id);
+      if (p) applySelf(p);
+    }),
+    handle.on('playerAdd', upsertPlayer),
+    handle.on('playerChange', upsertPlayer),
+    handle.on('playerRemove', (id) => {
+      players.delete(id);
+      labels.remove(id);
+    }),
+    handle.on('decorations', (ids) => mapView.setDecorations(ids)),
+    handle.on('revealed', (r) => mapView.setPortalVisible(r || map.id === 'dong101')),
+    handle.onEvent('position', (p) => {
+      pos.x = p.x;
+      pos.z = p.z;
+      ry = p.ry;
+    }),
+    handle.onEvent('phrase', (m) => {
+      const phrase = PRESET_PHRASES.find((x) => x.id === m.id);
+      if (phrase) labels.say(m.from, phrase.text, 'phrase');
+    }),
+    handle.onEvent('chat', (m) => labels.say(m.from, m.text, 'chat')),
+    handle.onEvent('catEvent', (e) => {
+      if (e.type === 'meow' && onTop) meow('welcome', catPos);
+    }),
+    cat.onStateChange((state) => {
+      if (state === 'demand') meow('demand', catPos);
+      else if (state === 'chase') {
+        chaseStartedAt = clock;
+        nextWailAt = clock;
+      } else if (state === 'purr' && near(SOUND_NEAR_M)) purr(2000);
+      else if (state === 'hiss' && near(SOUND_NEAR_M)) hiss();
+    }),
+    labels.onTapName((id) => hooks.openPlayerMenu(id, players.get(id)?.nickname ?? '주민')),
+  ];
+
+  const pressAction = () => {
+    if (disposed || !hooks.isActive() || !lastAction || lastAction.disabled) return;
+    hooks.startMinigame(lastAction.minigame);
+  };
+  offs.push(
+    input.on('act', pressAction),
+    input.on('minimap', () => {
+      if (hooks.isActive()) hooks.toggleMinimap();
+    }),
+  );
+
+  const labelPosition = (id: string, out: Vector3): boolean => {
+    if (id === selfId) {
+      out.set(pos.x, ground(pos) + RESIDENT_LABEL_HEIGHT, pos.z);
+      return true;
+    }
+    return avatars.labelPosition(id, out);
+  };
+
+  // 프레임마다 클로저를 새로 만들지 않게 밖에 둔다
+  const sampleRemote = (snap: ResidentSnapshot, id: string) => {
+    if (id === selfId) return;
+    const p = handle.sample(id, now);
+    if (!p) return;
+    snap.x = p.x;
+    snap.z = p.z;
+    snap.ry = p.ry;
+    remote.push(snap);
+  };
+
+  const tick = (dt: number) => {
+    now = performance.now();
+    clock += dt;
+    const self = selfId ? handle.state.players.get(selfId) : undefined;
+    if (snapPending && self) {
+      pos.x = self.x;
+      pos.z = self.z;
+      ry = self.ry;
+      snapPending = false;
+      focus.x = pos.x;
+      focus.y = ground(pos);
+      focus.z = pos.z;
+      rig.snap(focus);
+    }
+    const chased = self?.chased ?? false;
+
+    // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
+    const delta = input.cameraDelta;
+    if (hooks.isActive()) {
+      // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
+      const move = input.move;
+      const c = Math.cos(rig.yaw);
+      const sn = Math.sin(rig.yaw);
+      dir.x = move.x * c + move.z * sn;
+      dir.z = -move.x * sn + move.z * c;
+      const max = PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1);
+      stepPlayer(map, pos, dir, max, dt, next);
+      const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
+      if (moved > 1e-4) ry = turnToward(ry, Math.atan2(dir.x, dir.z), 1 - Math.exp(-dt / TURN_TAU_MS));
+      if (dt > 0) speed += (moved / (dt / 1000) - speed) * (1 - Math.exp(-dt / SPEED_TAU_MS));
+      pos.x = next.x;
+      pos.z = next.z;
+    } else speed = 0;
+    const y = ground(pos);
+    me.setLocomotion(speed, self?.exclusive ?? '');
+    me.root.position.set(pos.x, y, pos.z);
+    me.root.rotation.y = ry;
+    me.update(dt);
+    pose.x = pos.x;
+    pose.z = pos.z;
+    pose.ry = ry;
+    handle.setLocalPose(pose, now);
+    setListener(pos);
+
+    focus.x = pos.x;
+    focus.y = y;
+    focus.z = pos.z;
+    // 집·나무·아치 가로대가 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
+    const flat = Math.cos(rig.pitch);
+    back.x = Math.sin(rig.yaw) * flat;
+    back.y = Math.sin(rig.pitch);
+    back.z = Math.cos(rig.yaw) * flat;
+    eye.x = pos.x;
+    eye.y = y + CAMERA_HEIGHT;
+    eye.z = pos.z;
+    const clear = occluder.clearDistance(eye, back, CAMERA_DISTANCE);
+    cameraDistance =
+      clear < cameraDistance
+        ? clear
+        : cameraDistance + (clear - cameraDistance) * (1 - Math.exp(-dt / CAMERA_RETURN_TAU_MS));
+    rig.distance = cameraDistance;
+    rig.update(focus, dt, delta);
+    lights.rotation.y = rig.yaw;
+
+    // 원격 주민: 100ms 전 보간 위치
+    remote.length = 0;
+    players.forEach(sampleRemote);
+    avatars.sync(remote);
+    avatars.update(dt, camera);
+
+    // 씅질이
+    const info = handle.state.cat;
+    const cp = handle.sampleCat(now);
+    if (info && cp) {
+      catPos.x = cp.x;
+      catPos.z = cp.z;
+      cat.setPose(catPos, ground(catPos), cp.ry);
+      cat.setState(info.state);
+      const holdsCat = info.state === 'held' || info.state === 'lapSit';
+      const target =
+        holdsCat && info.targetId
+          ? info.targetId === selfId
+            ? me
+            : avatars.get(info.targetId)
+          : undefined;
+      cat.attachTo(target && holdsCat ? target.anchor(info.state === 'held' ? 'held' : 'lapSit') : null);
+      if (info.state === 'chase' && clock >= nextWailAt) {
+        meow('wail', catPos);
+        nextWailAt = clock + wailIntervalMs(clock - chaseStartedAt, Math.random);
+      }
+    }
+    cat.update(dt);
+    mapView.update(dt);
+    labels.update(labelPosition, now);
+
+    const action = sandboxActionFor(map, pos, chased);
+    if (!sameAction(action, lastAction)) {
+      lastAction = action;
+      hooks.setAction(action);
+    }
+
+    minimapClock += dt;
+    if (minimapClock >= MINIMAP_INTERVAL_MS) {
+      minimapClock = 0;
+      minimapOthers.length = 0;
+      for (const r of remote) if (!blocked.has(r.id)) minimapOthers.push(r);
+      minimapFrame.cat = info && cp ? catPos : null;
+      hooks.drawMinimap(minimapFrame);
+    }
+  };
+
+  const leaveView = stage.pushView(scene, camera);
+  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle) : null;
+  offs.push(stage.onFrame(tick));
+  mapView.setPortalVisible(handle.state.revealed || map.id === 'dong101');
+  mapView.setDecorations([...handle.state.decorations]);
+
+  return {
+    setBlocked(ids) {
+      blocked = new Set(ids);
+      avatars.setBlocked(ids);
+    },
+    setOnTop(next) {
+      onTop = next;
+      labels.setVisible(next);
+    },
+    pressAction,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const off of offs) off();
+      offDebug?.();
+      hooks.setAction(null);
+      labels.dispose();
+      avatars.dispose();
+      me.dispose();
+      cat.dispose();
+      mapView.dispose();
+      leaveView();
+    },
+  };
+}
+
+interface SandboxProbe {
+  x: number;
+  z: number;
+  ry: number;
+  cat: (Vec2 & { state: string }) | null;
+}
+
+// e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
+function exposeForE2e(
+  pose: { x: number; z: number; ry: number },
+  frame: { cat: Vec2 | null },
+  handle: RoomHandle,
+): () => void {
+  const w = window as Window & { __psvSandbox?: () => SandboxProbe };
+  const read = (): SandboxProbe => ({
+    ...pose,
+    cat:
+      frame.cat && handle.state.cat
+        ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state }
+        : null,
+  });
+  w.__psvSandbox = read;
+  return () => {
+    if (w.__psvSandbox === read) delete w.__psvSandbox;
+  };
+}

@@ -2,6 +2,7 @@ import { Client } from '@colyseus/sdk';
 import {
   normalizeCode,
   ROOM_CLOSE_REPLACED,
+  ROOM_JOIN_ERRORS,
   SHARED_VERSION,
   VILLAGE_CODE_LENGTH,
   VILLAGE_ROOM,
@@ -12,6 +13,7 @@ import {
   type Gender,
   type JoinOptions,
   type MapId,
+  type RoomJoinError,
   type RoomKind,
   type ServerMessages,
 } from '@psv/shared';
@@ -85,7 +87,10 @@ export interface RoomStateEvents {
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 /** left: 내가 나감 / replaced: 다른 기기·탭에서 같은 주민으로 들어와 밀려남 / lost: 다시 붙지 못함 */
 export type CloseReason = 'left' | 'replaced' | 'lost';
-export type JoinFailure = 'NO_VILLAGE' | 'BAD_OPTIONS' | 'NETWORK' | 'OUTDATED' | 'SERVER';
+/** 서버가 거절한 이유(`RoomJoinError`) + 클라이언트 쪽 실패 */
+export type JoinFailure = RoomJoinError | 'NETWORK' | 'OUTDATED' | 'SERVER';
+
+const isRoomJoinError = (m: string): m is RoomJoinError => Object.hasOwn(ROOM_JOIN_ERRORS, m);
 
 export class JoinError extends Error {
   readonly reason: JoinFailure;
@@ -121,6 +126,14 @@ export interface RoomHandle {
   leave(): Promise<void>;
 }
 
+const EMPTY_STATE: RoomStateView = {
+  players: new Map(),
+  cat: undefined,
+  decorations: [],
+  revealed: false,
+  channelLabel: '',
+};
+
 const HEALTH_TIMEOUT_MS = 5000;
 const PING_TIMEOUT_MS = 3000;
 const REJOIN_ATTEMPTS = 3;
@@ -153,7 +166,7 @@ function saveToken(token: string, opts: JoinOptions): void {
 export function joinFailureOf(e: unknown): JoinFailure {
   if (e instanceof JoinError) return e.reason;
   if (e instanceof Error) {
-    if (e.message === 'NO_VILLAGE' || e.message === 'BAD_OPTIONS') return e.message;
+    if (isRoomJoinError(e.message)) return e.message;
     if (typeof (e as { code?: unknown }).code === 'number') return 'SERVER';
   }
   return 'NETWORK';
@@ -397,8 +410,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         setStatus('connected');
         return;
       } catch (e) {
-        const reason = joinFailureOf(e);
-        if (reason === 'NO_VILLAGE' || reason === 'BAD_OPTIONS') break;
+        // 서버가 거절한 이유는 다시 해도 같다
+        if (isRoomJoinError(joinFailureOf(e))) break;
       }
     }
     recovering = false;
@@ -439,7 +452,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       return room.sessionId;
     },
     get state() {
-      return room.state;
+      // 재접속 중 SDK가 새 스키마를 만든 직후에는 칸이 비어 있다: 읽는 쪽이 매 프레임 쓰므로 빈 상태를 준다
+      const s = room.state as Partial<RoomStateView> | undefined;
+      return s?.players ? (s as RoomStateView) : EMPTY_STATE;
     },
     get status() {
       return status;

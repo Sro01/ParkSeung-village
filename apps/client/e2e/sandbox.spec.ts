@@ -1,0 +1,279 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+// 실제 서버(playwright.config의 두 번째 webServer)에 붙어 3D 샌드박스를 두 주민이 함께 쓴다.
+// 위치는 화면에 보이는 것(상대 이름표의 화면 좌표)으로만 확인한다.
+const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t18c';
+mkdirSync(SHOTS, { recursive: true });
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: `${SHOTS}/e2e-${name}-${test.info().project.name}.png` });
+}
+
+function progressFor(nickname: string, gender: 'male' | 'female') {
+  return {
+    version: 1,
+    playerId: randomUUID(),
+    nickname,
+    gender,
+    outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+    bugeo: 3,
+    churu: 0,
+    affinityPoints: 0,
+    affinityDay: { dayKey: '', gained: 0, perInteraction: {} },
+    biteMarks: [],
+    ownedItems: ['top_basic', 'bottom_basic'],
+    villageCodes: [],
+    revealSeen: [],
+    bestScores: {},
+    updatedAt: 1,
+  };
+}
+
+async function resident(browser: Browser, nickname: string, gender: 'male' | 'female') {
+  const { baseURL, viewport, hasTouch, isMobile, userAgent, deviceScaleFactor } =
+    test.info().project.use;
+  const context = await browser.newContext({
+    baseURL,
+    viewport,
+    hasTouch,
+    isMobile,
+    userAgent,
+    deviceScaleFactor,
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.addInitScript((p) => {
+    localStorage.setItem('psv.pwaHintSeen', '1');
+    if (!localStorage.getItem('psv.progress.v1')) {
+      localStorage.setItem('psv.progress.v1', JSON.stringify(p));
+    }
+  }, progressFor(nickname, gender));
+  await page.goto('/?mute=1');
+  await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
+  return { page, errors };
+}
+
+/** 다른 spec(공개 채널)과 섞이지 않게 친구 마을을 새로 만들어 둘이 들어간다 */
+async function enterNewVillage(a: Page, b: Page) {
+  await a.getByRole('button', { name: '마을 만들기' }).tap();
+  const shown = (await a.getByTestId('village-code').textContent()) ?? '';
+  await a.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
+  await b.getByLabel('마을 코드').fill(shown);
+  await b.getByRole('button', { name: '코드로 입장' }).tap();
+  for (const page of [a, b]) {
+    await expect(page.getByTestId('channel-label')).toHaveText(`박승마을 · ${shown.replace('-', '')}`);
+    await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
+  }
+}
+
+interface Probe {
+  x: number;
+  z: number;
+  ry: number;
+}
+
+/** 개발 서버의 샌드박스 씬이 열어 둔 내 위치 */
+const probe = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as Window & { __psvSandbox?: () => Probe };
+    return w.__psvSandbox?.() ?? null;
+  });
+
+const rendererMemory = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as Window & { __psvRendererMemory?: () => unknown };
+    return w.__psvRendererMemory?.() ?? null;
+  });
+
+/**
+ * 키보드로 목표 지점까지 걷는다. 카메라를 돌리지 않으면 박승마을에서 W = 동쪽, D = 남쪽.
+ * 막히면 잠깐 옆으로 비켜 선다
+ */
+async function walkTo(page: Page, target: { x: number; z: number }, radius = 0.4) {
+  const held = new Set<string>();
+  const setKeys = async (want: Set<string>) => {
+    for (const k of [...held]) {
+      if (want.has(k)) continue;
+      held.delete(k);
+      await page.keyboard.up(k);
+    }
+    for (const k of want) {
+      if (held.has(k)) continue;
+      held.add(k);
+      await page.keyboard.down(k);
+    }
+  };
+  let last: Probe | null = null;
+  let lastMovedAt = Date.now();
+  const deadline = Date.now() + 45_000;
+  try {
+    while (Date.now() < deadline) {
+      const p = await probe(page);
+      if (!p) throw new Error('샌드박스 씬이 없다');
+      const dx = target.x - p.x;
+      const dz = target.z - p.z;
+      if (Math.hypot(dx, dz) <= radius) return p;
+      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) {
+        last = p;
+        lastMovedAt = Date.now();
+      } else if (Date.now() - lastMovedAt > 1200) {
+        await setKeys(new Set([Math.abs(dx) > Math.abs(dz) ? 'KeyA' : 'KeyW']));
+        await page.waitForTimeout(600);
+        last = null;
+        continue;
+      }
+      const want = new Set<string>();
+      if (Math.abs(dx) > 0.2) want.add(dx > 0 ? 'KeyW' : 'KeyS');
+      if (Math.abs(dz) > 0.2) want.add(dz > 0 ? 'KeyD' : 'KeyA');
+      await setKeys(want);
+      await page.waitForTimeout(50);
+    }
+    throw new Error(`(${target.x}, ${target.z})까지 걷지 못했다`);
+  } finally {
+    await setKeys(new Set());
+  }
+}
+
+async function walk(page: Page, key: string, ms: number) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(ms);
+  await page.keyboard.up(key);
+}
+
+/** 그 주민의 머리 위 이름표 */
+const nameTag = (page: Page, nickname: string) =>
+  page.locator('[data-label-id]', { hasText: nickname });
+
+async function center(page: Page, nickname: string) {
+  const box = await nameTag(page, nickname).boundingBox();
+  expect(box).not.toBeNull();
+  return { x: (box?.x ?? 0) + (box?.width ?? 0) / 2, y: (box?.y ?? 0) + (box?.height ?? 0) / 2 };
+}
+
+test('샌드박스(친구 마을): 서로의 이름표가 보이고, 이모티콘 말풍선이 뜨고, 걸으면 상대 화면에서 움직이고, 새로고침해도 한 명으로 돌아온다', async ({
+  browser,
+}, info) => {
+  // 3D 두 화면을 함께 돌리는 무거운 시험이라 크로미움에서만 돈다(웹킷은 lobby·patChallenge spec이 본다)
+  test.skip(info.project.name !== 'chromium-phone', '3D 두 화면 시험은 크로미움에서만');
+  test.setTimeout(120_000);
+  const a = await resident(browser, '고양이집사', 'female');
+  const b = await resident(browser, '츄르셔틀', 'male');
+  await enterNewVillage(a.page, b.page);
+  await expect(a.page.getByTestId('player-count')).toHaveText('2명');
+
+  // 스폰 자리가 무작위라 상대가 카메라 뒤일 수 있다: 두 카메라 모두 처음엔 동쪽(도로 앞)을 보므로
+  // B가 먼저 앞으로 걸어 A의 시야에 들어간다
+  await expect(nameTag(a.page, '고양이집사')).toBeVisible();
+  await walk(b.page, 'KeyW', 2000);
+  await expect(nameTag(a.page, '츄르셔틀')).toBeVisible();
+  await shot(a.page, 'two-residents');
+
+  // 이모티콘: B가 보낸 👋가 A 화면의 B 머리 위에 뜬다
+  await b.page.getByRole('button', { name: '이모티콘·채팅' }).tap();
+  await b.page.getByRole('button', { name: '이모티콘', exact: true }).tap();
+  await b.page.getByRole('button', { name: '이모티콘 👋' }).tap();
+  await expect(a.page.locator('[data-label]', { hasText: '츄르셔틀' })).toContainText('👋');
+  await shot(a.page, 'emote');
+  await b.page.getByRole('button', { name: '채팅 접기' }).tap();
+
+  // A가 B를 지나 앞으로 가면 B 화면에 A 이름표가 보이고, 더 걸으면 그 이름표가 움직인다
+  await walk(a.page, 'KeyW', 3500);
+  await expect(nameTag(b.page, '고양이집사')).toBeVisible();
+  await b.page.waitForTimeout(500);
+  const before = await center(b.page, '고양이집사');
+  // B의 시선(동쪽)과 직각으로(남쪽) 걸어야 화면에서 크게 움직인다
+  await walk(a.page, 'KeyD', 1000);
+  await expect
+    .poll(async () => {
+      const now = await center(b.page, '고양이집사');
+      return Math.hypot(now.x - before.x, now.y - before.y);
+    })
+    .toBeGreaterThan(20);
+  await shot(b.page, 'after-walk');
+
+  // Review Focus 2: 새로고침 뒤 20초 안이면 같은 자리로 돌아오고 상대 화면에 이름표가 하나만 있다
+  await a.page.reload();
+  await expect(a.page.getByTestId('player-count')).toHaveText('2명');
+  await expect(a.page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
+  // 그사이 A가 B를 지나쳐 B는 A 카메라 뒤에 있을 수 있다: 이름표가 하나 있는지만 본다
+  await expect(nameTag(a.page, '츄르셔틀')).toHaveCount(1);
+  await expect(b.page.getByTestId('player-count')).toHaveText('2명');
+  await expect(nameTag(b.page, '고양이집사')).toHaveCount(1);
+
+  // HUD 묶음은 화면(844×390) 안에 있고 서로 겹치지 않는다
+  const boxes = await a.page
+    .locator('[data-ui]:visible')
+    .evaluateAll((els) =>
+      els
+        .filter((el) => !el.hasAttribute('data-label-id'))
+        .map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    );
+  for (const r of boxes) {
+    expect(r.left).toBeGreaterThanOrEqual(0);
+    expect(r.top).toBeGreaterThanOrEqual(0);
+    expect(r.right).toBeLessThanOrEqual(844);
+    expect(r.bottom).toBeLessThanOrEqual(390);
+  }
+
+  expect(a.errors).toEqual([]);
+  expect(b.errors).toEqual([]);
+  await a.page.context().close();
+  await b.page.context().close();
+});
+
+test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지 → 결과 → 마을로 돌아오면 같은 자리, GPU 자원 수도 같다', async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
+  test.setTimeout(150_000);
+  const a = await resident(browser, '팡팡주민', 'female');
+  await a.page.getByRole('button', { name: '마을 만들기' }).tap();
+  await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
+  await expect(a.page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
+  await expect(a.page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
+  await expect.poll(() => probe(a.page)).not.toBeNull();
+
+  // 스폰 → 도로(z 21.5)를 따라 동쪽 → 궁디팡팡 입구(87, 33.5) 북쪽 앞
+  const start = await probe(a.page);
+  await walkTo(a.page, { x: start?.x ?? 9.5, z: 21.5 });
+  await walkTo(a.page, { x: 87, z: 21.5 });
+  const action = a.page.getByRole('button', { name: '궁디팡팡 챌린지 시작' });
+  await expect(action).toHaveCount(0);
+  await walkTo(a.page, { x: 87, z: 32.4 });
+  await expect(action).toBeVisible();
+  await shot(a.page, 'entrance');
+
+  await a.page.waitForTimeout(500);
+  const before = await probe(a.page);
+  const memory = await rendererMemory(a.page);
+  expect(memory).not.toBeNull();
+  await action.tap();
+  const pat = a.page.getByRole('button', { name: '팡팡!' });
+  await expect(pat).toBeVisible({ timeout: 20_000 });
+  // 미니게임 동안 샌드박스 이름표가 그 화면 위에 남지 않는다
+  await expect(a.page.locator('[data-label]:visible')).toHaveCount(0);
+  // 카운트다운(3초) 뒤 몇 번 두드려 서버가 받는 점수로 끝낸다
+  await a.page.waitForTimeout(3500);
+  for (let i = 0; i < 15; i++) {
+    await pat.tap();
+    await a.page.waitForTimeout(120);
+  }
+  await a.page.getByRole('button', { name: '마을로' }).tap({ timeout: 30_000 });
+
+  await expect(a.page.getByTestId('channel-label')).toBeVisible();
+  await expect(nameTag(a.page, '팡팡주민')).toBeVisible();
+  await expect.poll(() => rendererMemory(a.page)).toEqual(memory);
+  const after = await probe(a.page);
+  expect(after?.x).toBeCloseTo(before?.x ?? NaN, 3);
+  expect(after?.z).toBeCloseTo(before?.z ?? NaN, 3);
+  await expect(action).toBeVisible();
+  await shot(a.page, 'back-from-minigame');
+  expect(a.errors).toEqual([]);
+  await a.page.context().close();
+});

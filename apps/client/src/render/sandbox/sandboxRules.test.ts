@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { CHASE_SPEED_FACTOR, MAPS, PLAYER_WALK_SPEED, isWalkable, type Vec2 } from '@psv/shared';
+import {
+  ENTRANCE_RADIUS,
+  canStand,
+  createCameraOccluder,
+  sameAction,
+  sandboxActionFor,
+  stepPlayer,
+  turnToward,
+  wailIntervalMs,
+} from './sandboxRules';
+
+const map = MAPS.parkseung;
+
+function walk(from: Vec2, dir: Vec2, ms: number, speed = PLAYER_WALK_SPEED, frame = 16): Vec2 {
+  let p = { ...from };
+  for (let t = 0; t < ms; t += frame) p = stepPlayer(map, p, dir, speed, frame, { x: 0, z: 0 });
+  return p;
+}
+
+describe('stepPlayer', () => {
+  it('걷기 속도로 움직인다(1초 = 4m)', () => {
+    const p = walk({ x: 20, z: 20 }, { x: 1, z: 0 }, 1000);
+    expect(p.x).toBeCloseTo(24, 0);
+    expect(p.z).toBeCloseTo(20);
+  });
+
+  it('대각선 입력도 속도는 같다(길이 1로 자름)', () => {
+    const p = walk({ x: 30, z: 20 }, { x: 1, z: 1 }, 500);
+    expect(Math.hypot(p.x - 30, p.z - 20)).toBeCloseTo(2, 1);
+  });
+
+  it('쫓기는 중이면 느리다', () => {
+    const p = walk({ x: 20, z: 20 }, { x: 1, z: 0 }, 1000, PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR);
+    expect(p.x - 20).toBeCloseTo(4 * CHASE_SPEED_FACTOR, 0);
+  });
+
+  it('dt 0이나 입력 0이면 그대로', () => {
+    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 1, z: 0 }, 4, 0, { x: 0, z: 0 })).toEqual({ x: 20, z: 20 });
+    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 0, z: 0 }, 4, 16, { x: 0, z: 0 })).toEqual({ x: 20, z: 20 });
+  });
+
+  it('벽(맵 가장자리)을 뚫지 않는다', () => {
+    const p = walk({ x: 2.5, z: 20 }, { x: -1, z: 0 }, 3000);
+    expect(p.x).toBeGreaterThanOrEqual(1);
+    expect(isWalkable(map, p)).toBe(true);
+  });
+
+  it('긴 시간 걸어도 막힌 칸에 들어가지 않는다(집 벽)', () => {
+    // 북쪽 첫 집(x 11~17, z 4~10) 쪽으로 정면 돌진
+    const p = walk({ x: 14.5, z: 12.5 }, { x: 0, z: -1 }, 3000);
+    expect(canStand(map, p.x, p.z)).toBe(true);
+    expect(p.z).toBeGreaterThan(10);
+  });
+
+  it('벽에 비스듬히 부딪히면 벽을 따라 미끄러진다', () => {
+    // 북쪽 가장자리(z=1 아래가 막힘)를 향해 북동으로: z는 멈추고 x는 계속 간다
+    const from = { x: 40.5, z: 1.6 };
+    const p = walk(from, { x: 0.7071, z: -0.7071 }, 1000);
+    expect(p.z).toBeGreaterThanOrEqual(1);
+    expect(p.x - from.x).toBeGreaterThan(2);
+  });
+});
+
+describe('sandboxActionFor', () => {
+  it('입구 반경 안이면 그 미니게임 시작 버튼', () => {
+    const a = sandboxActionFor(map, { x: 87, z: 33 }, false);
+    expect(a).toEqual({
+      kind: 'minigame',
+      minigame: 'patChallenge',
+      label: '궁디팡팡 챌린지 시작',
+      disabled: false,
+      hint: null,
+    });
+  });
+
+  it('쫓기는 중이면 막고 이유를 보인다', () => {
+    const a = sandboxActionFor(map, { x: 20, z: 13 }, true);
+    expect(a?.minigame).toBe('flee366');
+    expect(a?.disabled).toBe(true);
+    expect(a?.hint).toBe('이장님이 따라와서 못 들어가요');
+  });
+
+  it('입구에서 멀면 없음', () => {
+    expect(sandboxActionFor(map, { x: 50, z: 20 }, false)).toBeNull();
+    expect(sandboxActionFor(map, { x: 87, z: 33.5 + ENTRANCE_RADIUS + 0.1 }, false)).toBeNull();
+    expect(sandboxActionFor(MAPS.dong101, { x: 24, z: 58 }, false)).toBeNull();
+  });
+
+  it('sameAction은 내용으로 비교한다', () => {
+    const a = sandboxActionFor(map, { x: 87, z: 33 }, false);
+    const b = sandboxActionFor(map, { x: 87.2, z: 33.1 }, false);
+    expect(sameAction(a, b)).toBe(true);
+    expect(sameAction(a, sandboxActionFor(map, { x: 87, z: 33 }, true))).toBe(false);
+    expect(sameAction(null, null)).toBe(true);
+    expect(sameAction(a, null)).toBe(false);
+  });
+});
+
+describe('wailIntervalMs', () => {
+  it('처음엔 6~8초', () => {
+    expect(wailIntervalMs(0, () => 0)).toBe(6000);
+    expect(wailIntervalMs(0, () => 0.999)).toBeLessThanOrEqual(8000);
+  });
+
+  it('60초에 걸쳐 간격이 늘어 잦아든다', () => {
+    const r = () => 0.5;
+    expect(wailIntervalMs(30_000, r)).toBeGreaterThan(wailIntervalMs(0, r));
+    expect(wailIntervalMs(60_000, r)).toBeGreaterThan(wailIntervalMs(30_000, r));
+    expect(wailIntervalMs(120_000, r)).toBe(wailIntervalMs(60_000, r));
+  });
+});
+
+describe('createCameraOccluder', () => {
+  const occ = createCameraOccluder(map);
+
+  it('트인 도로에서는 원하는 거리 그대로', () => {
+    // 도로 가운데에서 서쪽(뒤)으로 6m
+    expect(occ.clearDistance({ x: 40, y: 1.3, z: 20 }, { x: -1, y: 0.3, z: 0 }, 6)).toBeCloseTo(6);
+  });
+
+  it('입구 아치 가로대에 걸리면 그 앞까지 당긴다', () => {
+    // 아치(x 5~6) 안쪽 5m에 서서 서쪽 위로 카메라를 빼면 가로대(높이 약 2.7~5.6)에 닿는다
+    const d = occ.clearDistance({ x: 10.5, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5);
+    expect(d).toBeLessThan(4.7);
+    expect(d).toBeGreaterThanOrEqual(0.8);
+    // 가로대 아래로 지나가는 시선은 막지 않는다
+    expect(occ.clearDistance({ x: 8, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5)).toBeCloseTo(6.5);
+  });
+
+  it('집 벽·나무 수관 뒤로 숨지 않는다', () => {
+    // 북쪽 집(z 4~11) 앞 인도에서 북쪽으로 카메라를 빼면 집에 막힌다
+    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.3, z: -0.95 }, 6)).toBeLessThan(1.6);
+    // 나무(12.5, 13.5) 수관 쪽
+    expect(occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, { x: 0, y: 0.25, z: -0.97 }, 6)).toBeLessThan(3);
+  });
+
+  it('높이 올려다보면(지붕보다 위) 막지 않는다', () => {
+    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.99, z: -0.14 }, 6)).toBeCloseTo(6);
+  });
+});
+
+describe('turnToward', () => {
+  it('목표 방향으로 돌고 k = 1이면 도착한다', () => {
+    expect(turnToward(0, 1, 0.5)).toBeCloseTo(0.5);
+    expect(turnToward(0, 1, 1)).toBeCloseTo(1);
+  });
+
+  it('최단 방향으로 돈다(π 경계를 넘어)', () => {
+    const r = turnToward(3, -3, 1);
+    expect(Math.cos(r)).toBeCloseTo(Math.cos(-3));
+    expect(Math.sin(r)).toBeCloseTo(Math.sin(-3));
+  });
+
+  it('한쪽으로 계속 돌아도 [-π, π]를 벗어나지 않는다(서버가 ±2π 밖의 move를 버린다)', () => {
+    let ry = 0;
+    for (let i = 0; i < 400; i++) {
+      ry = turnToward(ry, ry + 1, 0.9);
+      expect(Math.abs(ry)).toBeLessThanOrEqual(Math.PI + 1e-9);
+    }
+  });
+});

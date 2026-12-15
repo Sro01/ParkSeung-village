@@ -141,6 +141,21 @@ describe('로비', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('새로고침');
   });
 
+  test('101동이 안 열렸거나 마을이 꽉 찼으면 그 이유를 알린다', async () => {
+    seedProgress({ revealSeen: ['ABC234'] });
+    net.joinVillage.mockRejectedValueOnce(new Error('NOT_REVEALED'));
+    const user = userEvent.setup();
+    render(<Lobby />);
+    await user.click(screen.getByRole('button', { name: /101동 앞마당/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '아직 101동이 열리지 않은 마을이에요',
+    );
+    net.joinVillage.mockRejectedValueOnce(new Error('VILLAGE_FULL'));
+    await user.type(screen.getByLabelText('마을 코드'), 'abc-234');
+    await user.click(screen.getByRole('button', { name: '코드로 입장' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('마을이 꽉 찼어요');
+  });
+
   test('다른 곳에서 접속해 밀려났으면 안내한다', () => {
     useRoomStore.setState({ closeReason: 'replaced' });
     render(<Lobby />);

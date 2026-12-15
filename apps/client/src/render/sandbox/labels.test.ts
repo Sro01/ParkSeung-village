@@ -113,4 +113,17 @@ describe('createLabelLayer', () => {
     expect(label?.style.display).toBe('none');
     layer.dispose();
   });
+
+  it('setVisible(false)면 층 전체를 숨긴다(미니게임이 위에 떠 프레임 갱신이 멈춘 동안)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layer = createLabelLayer(container, camera());
+    layer.upsert('a', { nickname: '영희', level: 2 });
+    const root = container.firstElementChild as HTMLElement;
+    layer.setVisible(false);
+    expect(root.style.display).toBe('none');
+    layer.setVisible(true);
+    expect(root.style.display).not.toBe('none');
+    layer.dispose();
+  });
 });

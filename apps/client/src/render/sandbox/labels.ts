@@ -24,6 +24,8 @@ export interface LabelLayer {
     nowMs?: number,
     size?: { width: number; height: number },
   ): void;
+  /** 층 전체 표시 여부(다른 화면이 위에 떠 update가 멈춘 동안 숨긴다) */
+  setVisible(visible: boolean): void;
   /** 이름표를 탭했을 때(차단 메뉴 등). 반환값은 해제 */
   onTapName(cb: (id: string) => void): () => void;
   dispose(): void;
@@ -103,7 +105,7 @@ const BUBBLE_STYLE =
 export function createLabelLayer(container: HTMLElement, camera: Camera): LabelLayer {
   const layer = document.createElement('div');
   layer.style.cssText =
-    'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;' +
+    'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;' +
     "font-family:'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;";
   container.append(layer);
 
@@ -215,6 +217,9 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
           l.z = z;
         }
       }
+    },
+    setVisible(visible) {
+      layer.style.display = visible ? '' : 'none';
     },
     onTapName(cb) {
       tapListeners.add(cb);

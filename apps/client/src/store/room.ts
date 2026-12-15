@@ -12,6 +12,8 @@ import { create } from 'zustand';
 import { api, type ApiResult } from '@/net/api';
 import type { CloseReason, ConnectionStatus, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
+import type { SandboxScene } from '@/render/sandbox/sandboxScene';
+import { drawSandboxMinimap, useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
 
@@ -124,7 +126,82 @@ function setResident(id: string, nickname: string | null): void {
   useRoomStore.setState({ residents, playerCount: Object.keys(residents).length });
 }
 
+// ---- 샌드박스 3D 씬: 방과 수명을 같이한다(미니게임·랭킹 화면 동안에도 해제하지 않고 무대 아래에 둔다) ----
+
+let scene: SandboxScene | null = null;
+let sceneSeq = 0;
+let offStores: (() => void) | null = null;
+
+function openSandbox(h: RoomHandle): void {
+  closeSandbox();
+  const seq = ++sceneSeq;
+  const progress = useProgressStore.getState().progress;
+  useSandboxHud.setState({ scene: 'loading', action: null, playerMenu: null });
+  const look = {
+    gender: progress?.gender ?? 'female',
+    outfit: progress?.outfit ?? { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+  };
+  void import('@/render/sandbox/sandboxScene')
+    .then((m) =>
+      m.createSandbox(h, look, {
+        isActive: () => {
+          const s = useSessionStore.getState();
+          return s.screen === 'sandbox' && !s.settingsOpen;
+        },
+        setAction: (action) => useSandboxHud.setState({ action }),
+        startMinigame: (id) => useSessionStore.getState().startMinigame(id),
+        drawMinimap: drawSandboxMinimap,
+        toggleMinimap: () => {
+          const hud = useSandboxHud.getState();
+          hud.setMinimapExpanded(!hud.minimapExpanded);
+        },
+        openPlayerMenu: (id, nickname) => useSandboxHud.getState().setPlayerMenu({ id, nickname }),
+      }),
+    )
+    .then(
+      (s) => {
+        if (seq !== sceneSeq) {
+          s.dispose();
+          return;
+        }
+        scene = s;
+        s.setBlocked(useRoomStore.getState().blocked);
+        const offRoom = useRoomStore.subscribe((now, prev) => {
+          if (now.blocked !== prev.blocked) s.setBlocked(now.blocked);
+        });
+        // 미니게임·랭킹이 위에 뜬 동안 멈춘 이름표가 그 화면 위에 남지 않게
+        const onTop = () => useSessionStore.getState().screen === 'sandbox';
+        s.setOnTop(onTop());
+        const offSession = useSessionStore.subscribe(() => s.setOnTop(onTop()));
+        offStores = () => {
+          offRoom();
+          offSession();
+        };
+        useSandboxHud.setState({ scene: 'ready' });
+      },
+      (e: unknown) => {
+        console.error('샌드박스 씬을 만들지 못했다', e);
+        if (seq === sceneSeq) useSandboxHud.setState({ scene: 'error' });
+      },
+    );
+}
+
+function closeSandbox(): void {
+  sceneSeq++;
+  offStores?.();
+  offStores = null;
+  scene?.dispose();
+  scene = null;
+  useSandboxHud.setState({ scene: 'idle', action: null, playerMenu: null });
+}
+
+/** 큰 행동 버튼(HUD). E·Space는 씬이 입력에서 직접 받는다 */
+export function pressSandboxAction(): void {
+  scene?.pressAction();
+}
+
 function teardown(reason: CloseReason): void {
+  closeSandbox();
   for (const off of unbind) off();
   unbind = [];
   handle = null;
@@ -134,6 +211,7 @@ function teardown(reason: CloseReason): void {
 
 function bind(h: RoomHandle): void {
   handle = h;
+  openSandbox(h);
   unbind = [
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
     h.on('playerAdd', (p) => setResident(p.id, p.nickname)),
@@ -165,6 +243,11 @@ export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
   const seq = ++joinSeq;
   if (handle) await handle.leave();
   useRoomStore.setState({ ...EMPTY, status: 'connecting' });
+  // 방에 붙는 동안 3D 자원을 미리 받는다(못 받아도 입장은 계속)
+  void import('@/render/sandbox/sandboxScene').then(
+    (m) => m.preloadSandbox(req.map),
+    () => undefined,
+  );
 
   // 청크를 못 받으면(오프라인) 네트워크 실패와 같다
   const net = await import('@/net/room').catch(() => null);

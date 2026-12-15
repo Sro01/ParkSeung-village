@@ -5,6 +5,8 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 // 실제 서버(playwright.config의 두 번째 webServer)에 붙는다. 주민마다 다른 playerId를 쓴다.
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t18b';
 mkdirSync(SHOTS, { recursive: true });
+// 방에 들어가면 3D 마을을 두 화면에서 그린다: 다른 3D spec과 함께 돌면 탭 하나가 2초 넘게 걸려 기본 30초가 모자라다
+test.describe.configure({ timeout: 60_000 });
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}-${test.info().project.name}.png` });

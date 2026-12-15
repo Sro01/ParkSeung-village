@@ -207,6 +207,17 @@ describe('입장', () => {
     expect((b as InstanceType<typeof JoinError>).reason).toBe('BAD_OPTIONS');
   });
 
+  test('101동이 안 열린 마을·꽉 찬 마을 거절도 구분한다', async () => {
+    sdk.joinOrCreate.mockRejectedValueOnce(Object.assign(new Error('NOT_REVEALED'), { code: 403 }));
+    const a = await joinVillage({ ...options, map: 'dong101' }).catch((e: unknown) => e);
+    expect((a as InstanceType<typeof JoinError>).reason).toBe('NOT_REVEALED');
+    sdk.joinOrCreate.mockRejectedValueOnce(Object.assign(new Error('VILLAGE_FULL'), { code: 409 }));
+    const b = await joinVillage({ ...options, kind: 'friend', code: 'abc234' }).catch(
+      (e: unknown) => e,
+    );
+    expect((b as InstanceType<typeof JoinError>).reason).toBe('VILLAGE_FULL');
+  });
+
   test('입장하면 재접속 토큰을 sessionStorage에 남긴다', async () => {
     await joined();
     const saved = JSON.parse(sessionStorage.getItem(ROOM_TOKEN_KEY) ?? '{}') as { token?: string };
@@ -400,6 +411,16 @@ describe('연결 상태·재접속', () => {
     expect(removed.sort()).toEqual(['s-b', 's-me']);
     fresh.patch((s) => s.players.set('s-me2', fakePlayer('s-me2')));
     expect(added).toEqual(['s-me', 's-b', 's-me2']);
+  });
+
+  test('상태가 아직 풀리지 않은 방(재접속 중 SDK가 새 스키마를 막 만든 때)도 빈 상태로 읽힌다', async () => {
+    const room = new FakeRoom('r1', 's-me');
+    (room as unknown as { state: object }).state = {};
+    const { handle } = await joined(room);
+    expect(handle.state.players.get('s-me')).toBeUndefined();
+    expect(handle.state.players.size).toBe(0);
+    expect(handle.state.cat).toBeUndefined();
+    expect([...handle.state.decorations]).toEqual([]);
   });
 
   test('leave()는 동의 퇴장: 재접속하지 않고 토큰을 지운다', async () => {
