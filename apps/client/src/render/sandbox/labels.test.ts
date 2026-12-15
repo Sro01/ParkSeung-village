@@ -114,6 +114,19 @@ describe('createLabelLayer', () => {
     layer.dispose();
   });
 
+  it('badge를 주면 이름표 아래에 한 줄 붙고, 빼면 사라진다', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layer = createLabelLayer(container, camera());
+    layer.upsert('a', { nickname: '영희', level: 2, badge: '쫓기는 중' });
+    const badge = container.querySelector<HTMLElement>('[data-badge]');
+    expect(badge?.textContent).toBe('쫓기는 중');
+    expect(badge?.style.display).not.toBe('none');
+    layer.upsert('a', { nickname: '영희', level: 2 });
+    expect(badge?.style.display).toBe('none');
+    layer.dispose();
+  });
+
   it('setVisible(false)면 층 전체를 숨긴다(미니게임이 위에 떠 프레임 갱신이 멈춘 동안)', () => {
     const container = document.createElement('div');
     document.body.append(container);

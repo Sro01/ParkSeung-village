@@ -52,7 +52,7 @@ const JOIN_ERRORS: Record<JoinFailure, string> = {
 
 const CREATE_ERRORS: Partial<Record<ApiError, string>> = {
   NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
-  BAD_REQUEST: '마을을 너무 자주 만들었어요. 잠시 뒤 다시 해 주세요',
+  RATE_LIMITED: '마을을 너무 자주 만들었어요. 잠시 뒤 다시 해 주세요',
 };
 
 const CLOSE_NOTICES = {

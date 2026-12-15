@@ -13,7 +13,9 @@ import { api, type ApiResult } from '@/net/api';
 import type { CloseReason, ConnectionStatus, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
+import { bindCatFlow, pickGroundBugeo, pressSandboxAction, setSceneStatus } from './cat';
 import { drawSandboxMinimap, useSandboxHud } from './hud';
+import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
 
@@ -96,6 +98,7 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     gender: p.gender,
     outfit: p.outfit,
     level: levelForPoints(p.affinityPoints).level,
+    holdingBugeo: p.bugeo > 0,
   };
   // 공개 채널 101동 입장 조건(스펙 5.7)을 서버가 판단할 수 있게 함께 보낸다
   if (req.map === 'dong101') opts.revealSeen = p.revealSeen;
@@ -148,8 +151,9 @@ function openSandbox(h: RoomHandle): void {
           const s = useSessionStore.getState();
           return s.screen === 'sandbox' && !s.settingsOpen;
         },
-        setAction: (action) => useSandboxHud.setState({ action }),
-        startMinigame: (id) => useSessionStore.getState().startMinigame(id),
+        setStatus: setSceneStatus,
+        pressAction: pressSandboxAction,
+        pickBugeo: pickGroundBugeo,
         drawMinimap: drawSandboxMinimap,
         toggleMinimap: () => {
           const hud = useSandboxHud.getState();
@@ -169,6 +173,23 @@ function openSandbox(h: RoomHandle): void {
         const offRoom = useRoomStore.subscribe((now, prev) => {
           if (now.blocked !== prev.blocked) s.setBlocked(now.blocked);
         });
+        // 옷장·설정에서 바꾼 옷·성별, 새 자국, 자국 표시 설정을 내 캐릭터에 반영한다
+        const marks = () =>
+          s.setMyMarks(
+            useProgressStore.getState().progress?.biteMarks ?? [],
+            usePrefsStore.getState().showBiteMarks,
+          );
+        marks();
+        const offProgress = useProgressStore.subscribe((now, prev) => {
+          const a = now.progress;
+          const b = prev.progress;
+          if (!a) return;
+          if (a.gender !== b?.gender || lookKey(a) !== (b && lookKey(b))) {
+            s.setLook({ gender: a.gender, outfit: a.outfit });
+          }
+          if (a.biteMarks !== b?.biteMarks) marks();
+        });
+        const offPrefs = usePrefsStore.subscribe(marks);
         // 미니게임·랭킹이 위에 뜬 동안 멈춘 이름표가 그 화면 위에 남지 않게
         const onTop = () => useSessionStore.getState().screen === 'sandbox';
         s.setOnTop(onTop());
@@ -176,6 +197,8 @@ function openSandbox(h: RoomHandle): void {
         offStores = () => {
           offRoom();
           offSession();
+          offProgress();
+          offPrefs();
         };
         useSandboxHud.setState({ scene: 'ready' });
       },
@@ -195,9 +218,23 @@ function closeSandbox(): void {
   useSandboxHud.setState({ scene: 'idle', action: null, playerMenu: null });
 }
 
-/** 큰 행동 버튼(HUD). E·Space는 씬이 입력에서 직접 받는다 */
-export function pressSandboxAction(): void {
-  scene?.pressAction();
+/** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */
+export { pressSandboxAction } from './cat';
+
+const lookKey = (p: PlayerProgress) => `${p.outfit.top}|${p.outfit.bottom}|${p.outfit.hat ?? ''}`;
+
+/** 북어를 들었는지(0 ↔ 1 이상), 단계·옷이 바뀌면 서버에 알린다(씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷) */
+function reportProfile(h: RoomHandle): () => void {
+  return useProgressStore.subscribe((now, prev) => {
+    const a = now.progress;
+    const b = prev.progress;
+    if (!a || !b) return;
+    if (a.bugeo > 0 !== b.bugeo > 0) h.send('holding', { bugeo: a.bugeo > 0 });
+    const level = levelForPoints(a.affinityPoints).level;
+    if (level !== levelForPoints(b.affinityPoints).level || lookKey(a) !== lookKey(b)) {
+      h.send('profile', { outfit: a.outfit, level });
+    }
+  });
 }
 
 function teardown(reason: CloseReason): void {
@@ -213,6 +250,8 @@ function bind(h: RoomHandle): void {
   handle = h;
   openSandbox(h);
   unbind = [
+    bindCatFlow(h),
+    reportProfile(h),
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
     h.on('playerAdd', (p) => setResident(p.id, p.nickname)),
     h.on('playerChange', (p) => {

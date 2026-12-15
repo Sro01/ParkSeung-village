@@ -1,13 +1,15 @@
 import {
-  MINIGAMES,
   PROP_FOOTPRINTS,
   groundHeight,
   isWalkable,
+  type CatMood,
+  type InteractionId,
   type MapDef,
   type MinigameId,
   type PropKind,
   type Vec2,
 } from '@psv/shared';
+import type { ResidentClip } from './avatars';
 
 /** 주민 몸 반지름(m). 서버는 점으로 검사하므로 이만큼 넉넉히 막으면 서버가 거부할 이동이 없다 */
 export const PLAYER_RADIUS = 0.25;
@@ -68,47 +70,50 @@ export function turnToward(from: number, to: number, k: number): number {
   return wrapAngle(from + wrapAngle(to - from) * k);
 }
 
-/** 행동 버튼 내용. Task 19가 `kind`를 더해 씅질이 메뉴 등을 얹는다 */
-export interface SandboxAction {
-  kind: 'minigame';
-  minigame: MinigameId;
-  label: string;
-  disabled: boolean;
-  /** 막혔을 때 버튼 옆 안내 */
-  hint: string | null;
-}
-
 /** 미니게임 입구 아치 가운데에서 이 거리 안이면 행동 버튼이 "○○ 시작"이 된다 */
 export const ENTRANCE_RADIUS = 2.5;
-export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
 
-export function sandboxActionFor(map: MapDef, me: Vec2, chased: boolean): SandboxAction | null {
+/** 반경 안에서 가장 가까운 미니게임 입구 */
+export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   let best: { id: MinigameId; d: number } | null = null;
   for (const e of map.minigameEntrances) {
     const d = Math.hypot(e.at.x - me.x, e.at.z - me.z);
     if (d <= ENTRANCE_RADIUS && (!best || d < best.d)) best = { id: e.minigame, d };
   }
-  if (!best) return null;
-  return {
-    kind: 'minigame',
-    minigame: best.id,
-    label: `${MINIGAMES[best.id].name} 시작`,
-    disabled: chased,
-    hint: chased ? CHASED_ENTRANCE_HINT : null,
-  };
+  return best?.id ?? null;
 }
 
-/** 저장소에 바뀔 때만 쓰려고 내용으로 비교한다 */
-export function sameAction(a: SandboxAction | null, b: SandboxAction | null): boolean {
-  if (a === null || b === null) return a === b;
-  return (
-    a.kind === b.kind &&
-    a.minigame === b.minigame &&
-    a.label === b.label &&
-    a.disabled === b.disabled &&
-    a.hint === b.hint
-  );
+/** 씬이 바뀔 때만 알려 주는 내 주변 상태(행동 버튼·씅질이 메뉴가 이것으로 정해진다) */
+export interface SceneStatus {
+  /** 반경 안의 미니게임 입구 */
+  entrance: MinigameId | null;
+  /** 씅질이가 상호작용 거리(INTERACT_RANGE) 안 */
+  nearCat: boolean;
+  /** 씅질이가 나에게 북어를 요구 중 */
+  demandedMe: boolean;
+  chased: boolean;
+  exclusive: '' | 'walk' | 'hold';
+  mood: CatMood;
 }
+
+/**
+ * 상호작용이 받아들여졌을 때 내 캐릭터가 하는 동작. 상호작용 정의에 주민 클립 칸이 없어 여기 한 곳에 둔다
+ * (새 상호작용을 더하면 여기가 타입 오류로 알려 준다). 독점(산책·안기)은 이동 클립(walkWithCat·hold)이 대신한다.
+ */
+export const INTERACTION_CLIPS: Readonly<Record<InteractionId, ResidentClip | null>> = {
+  giveBugeo: 'give',
+  giveChuru: 'give',
+  pat: 'pat',
+  petHead: 'pet',
+  scratchChin: 'pet',
+  scratchBack: 'pet',
+  scratchCrown: 'pet',
+  rubLegs: 'pet',
+  lapSit: 'sit',
+  napTogether: 'sit',
+  walk: null,
+  hold: null,
+};
 
 const WAIL_BASE_MS = 6000;
 const WAIL_JITTER_MS = 2000;

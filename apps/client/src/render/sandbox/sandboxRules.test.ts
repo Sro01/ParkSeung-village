@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CHASE_SPEED_FACTOR, MAPS, PLAYER_WALK_SPEED, isWalkable, type Vec2 } from '@psv/shared';
+import {
+  CHASE_SPEED_FACTOR,
+  INTERACTION_IDS,
+  MAPS,
+  PLAYER_WALK_SPEED,
+  isWalkable,
+  type Vec2,
+} from '@psv/shared';
 import {
   ENTRANCE_RADIUS,
+  INTERACTION_CLIPS,
   canStand,
   createCameraOccluder,
-  sameAction,
-  sandboxActionFor,
+  entranceNear,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -63,38 +70,25 @@ describe('stepPlayer', () => {
   });
 });
 
-describe('sandboxActionFor', () => {
-  it('입구 반경 안이면 그 미니게임 시작 버튼', () => {
-    const a = sandboxActionFor(map, { x: 87, z: 33 }, false);
-    expect(a).toEqual({
-      kind: 'minigame',
-      minigame: 'patChallenge',
-      label: '궁디팡팡 챌린지 시작',
-      disabled: false,
-      hint: null,
-    });
-  });
-
-  it('쫓기는 중이면 막고 이유를 보인다', () => {
-    const a = sandboxActionFor(map, { x: 20, z: 13 }, true);
-    expect(a?.minigame).toBe('flee366');
-    expect(a?.disabled).toBe(true);
-    expect(a?.hint).toBe('이장님이 따라와서 못 들어가요');
+describe('entranceNear', () => {
+  it('입구 반경 안이면 그 미니게임', () => {
+    expect(entranceNear(map, { x: 87, z: 33 })).toBe('patChallenge');
+    expect(entranceNear(map, { x: 20, z: 13 })).toBe('flee366');
   });
 
   it('입구에서 멀면 없음', () => {
-    expect(sandboxActionFor(map, { x: 50, z: 20 }, false)).toBeNull();
-    expect(sandboxActionFor(map, { x: 87, z: 33.5 + ENTRANCE_RADIUS + 0.1 }, false)).toBeNull();
-    expect(sandboxActionFor(MAPS.dong101, { x: 24, z: 58 }, false)).toBeNull();
+    expect(entranceNear(map, { x: 50, z: 20 })).toBeNull();
+    expect(entranceNear(map, { x: 87, z: 33.5 + ENTRANCE_RADIUS + 0.1 })).toBeNull();
+    expect(entranceNear(MAPS.dong101, { x: 24, z: 58 })).toBeNull();
   });
+});
 
-  it('sameAction은 내용으로 비교한다', () => {
-    const a = sandboxActionFor(map, { x: 87, z: 33 }, false);
-    const b = sandboxActionFor(map, { x: 87.2, z: 33.1 }, false);
-    expect(sameAction(a, b)).toBe(true);
-    expect(sameAction(a, sandboxActionFor(map, { x: 87, z: 33 }, true))).toBe(false);
-    expect(sameAction(null, null)).toBe(true);
-    expect(sameAction(a, null)).toBe(false);
+describe('INTERACTION_CLIPS', () => {
+  it('모든 상호작용에 주민 동작이 정해져 있다(독점은 이동 클립이 대신해 null)', () => {
+    for (const id of INTERACTION_IDS) expect(id in INTERACTION_CLIPS).toBe(true);
+    expect(INTERACTION_CLIPS.giveBugeo).toBe('give');
+    expect(INTERACTION_CLIPS.pat).toBe('pat');
+    expect(INTERACTION_CLIPS.walk).toBeNull();
   });
 });
 

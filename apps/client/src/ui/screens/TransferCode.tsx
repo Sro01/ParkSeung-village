@@ -26,6 +26,7 @@ function inputProblem(input: string): string | null {
 const REQUEST_ERRORS: Partial<Record<ApiError, string>> = {
   INVALID_CODE: '없는 코드예요. 다시 확인해 주세요',
   NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
+  RATE_LIMITED: '코드를 너무 자주 넣었어요. 잠시 뒤 다시 해 주세요',
 };
 
 export function TransferCodeDialog({

@@ -1,0 +1,72 @@
+import { flee366Days } from '@psv/game-core';
+import { useEffect, useRef } from 'react';
+import { useCatStore } from '@/store/cat';
+import { useProgressStore } from '@/store/progress';
+import { cn } from '@/ui/cn';
+
+/** "N일째": 쫓기기 시작한 뒤 초당 6일씩(366일 도망과 같은 셈). 첫날은 1일째 */
+export function chaseDay(elapsedMs: number): number {
+  return Math.max(1, flee366Days(Math.max(0, elapsedMs)));
+}
+
+/**
+ * 씅질이 배너: 쫓기는 중이면 "이장님에게 쫓기는 중… N일째"(날수는 ref로 바로 갱신),
+ * 아니고 나에게 북어를 요구하시면 "이장님이 북어를 달라신다!".
+ */
+export function ChaseBanner({ now = Date.now, className }: { now?: () => number; className?: string }) {
+  const chasedSince = useCatStore((s) => s.chasedSince);
+  const demanded = useCatStore((s) => s.status.demandedMe && !s.status.chased);
+  const patReady = useCatStore((s) => s.chasePatReady);
+  const hasBugeo = useProgressStore((s) => (s.progress?.bugeo ?? 0) > 0);
+  const dayRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (chasedSince === null) return;
+    let raf = 0;
+    let last = -1;
+    const draw = () => {
+      const day = chaseDay(now() - chasedSince);
+      if (day !== last && dayRef.current) dayRef.current.textContent = String(day);
+      last = day;
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [chasedSince, now]);
+
+  if (chasedSince !== null) {
+    return (
+      <div
+        role="status"
+        className={cn(
+          'pointer-events-none flex flex-col items-center rounded-game-lg border-4 border-ink bg-danger px-5 py-1.5 text-white shadow-[0_4px_0_0_var(--color-ink)]',
+          className,
+        )}
+      >
+        <p className="text-xl font-extrabold text-shadow-game whitespace-nowrap">
+          이장님에게 쫓기는 중… <span ref={dayRef} className="tabular-nums" />
+          일째
+        </p>
+        <p className="text-sm font-bold whitespace-nowrap">
+          {patReady
+            ? '궁디팡팡으로 달래 드리자!'
+            : hasBugeo
+              ? '북어를 드리고 궁디팡팡!'
+              : '길에 떨어진 북어를 찾아보자'}
+        </p>
+      </div>
+    );
+  }
+  if (!demanded) return null;
+  return (
+    <p
+      role="status"
+      className={cn(
+        'pointer-events-none rounded-game-lg border-4 border-ink bg-accent px-5 py-2 text-xl font-extrabold whitespace-nowrap shadow-[0_4px_0_0_var(--color-ink)]',
+        className,
+      )}
+    >
+      이장님이 북어를 달라신다! 🐟
+    </p>
+  );
+}

@@ -1,0 +1,275 @@
+import { dayKey } from '@psv/game-core';
+import {
+  CHASE_GIVEUP_PENALTY,
+  INTERACTIONS,
+  createProgress,
+  type InteractionDef,
+  type PlayerProgress,
+} from '@psv/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  decideAction,
+  interactionMenu,
+  reduceCatMessage,
+  sameAction,
+  type CatMessage,
+  type FlowContext,
+  type MenuContext,
+  type SceneStatus,
+} from './catFlow';
+
+const NOW = Date.UTC(2026, 11, 16, 3);
+const DEFS = Object.values(INTERACTIONS);
+
+function progress(patch: Partial<PlayerProgress> = {}): PlayerProgress {
+  return { ...createProgress('p1', '고양이집사', 'female', 1), ...patch };
+}
+
+function menuCtx(patch: Partial<MenuContext> = {}): MenuContext {
+  return {
+    progress: progress(),
+    nowMs: NOW,
+    chased: false,
+    myExclusive: '',
+    pending: null,
+    ...patch,
+  };
+}
+
+const item = (items: ReturnType<typeof interactionMenu>, id: string) => {
+  const found = items.find((i) => i.id === id);
+  if (!found) throw new Error(`${id} 없음`);
+  return found;
+};
+
+describe('interactionMenu', () => {
+  it('1단계: 북어 드리기·궁디팡팡만 열리고 나머지는 필요 단계 이름과 함께 잠긴다', () => {
+    const items = interactionMenu(DEFS, menuCtx());
+    expect(items.filter((i) => i.enabled).map((i) => i.id)).toEqual(['giveBugeo', 'pat']);
+    expect(item(items, 'giveChuru')).toMatchObject({ enabled: false, locked: true, note: '츄르 셔틀부터' });
+    expect(item(items, 'walk')).toMatchObject({ enabled: false, locked: true, note: '캔따개부터' });
+  });
+
+  it('단계가 오르면 그 단계까지 열린다', () => {
+    const items = interactionMenu(DEFS, menuCtx({ progress: progress({ affinityPoints: 240, churu: 1 }) }));
+    expect(item(items, 'walk').enabled).toBe(true);
+    expect(item(items, 'giveChuru').enabled).toBe(true);
+    expect(item(items, 'hold')).toMatchObject({ enabled: false, note: '등 긁개부터' });
+  });
+
+  it('아이템이 필요한 것은 보유 수를 보이고 0이면 막는다', () => {
+    const items = interactionMenu(DEFS, menuCtx({ progress: progress({ bugeo: 0 }) }));
+    expect(item(items, 'giveBugeo')).toMatchObject({ enabled: false, count: 0, note: '북어가 없어요' });
+    expect(item(interactionMenu(DEFS, menuCtx()), 'giveBugeo')).toMatchObject({ enabled: true, count: 3 });
+  });
+
+  it('오늘 횟수를 다 쓴 것은 "오늘은 그만"(어제 기록은 세지 않는다)', () => {
+    const today = { dayKey: dayKey(NOW), gained: 9, perInteraction: { pat: INTERACTIONS.pat.dailyLimit } };
+    expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: today }) })), 'pat')).toMatchObject(
+      { enabled: false, note: '오늘은 그만' },
+    );
+    const old = { ...today, dayKey: '2020-01-01' };
+    expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: old }) })), 'pat').enabled).toBe(true);
+  });
+
+  it('내가 데려간 독점은 "그만하기"로 바뀐다', () => {
+    const items = interactionMenu(
+      DEFS,
+      menuCtx({ progress: progress({ affinityPoints: 400 }), myExclusive: 'walk' }),
+    );
+    expect(item(items, 'walk')).toMatchObject({ enabled: true, kind: 'end', label: '산책 그만하기' });
+    expect(item(items, 'hold').kind).toBe('request');
+    expect(item(items, 'pat').kind).toBe('interact');
+  });
+
+  it('쫓기는 중에는 북어 드리기만 보인다', () => {
+    const items = interactionMenu(DEFS, menuCtx({ chased: true }));
+    expect(items.map((i) => i.id)).toEqual(['giveBugeo']);
+  });
+
+  it('답을 기다리는 동안은 모두 막고 그 항목에 "요청 중…"', () => {
+    const items = interactionMenu(DEFS, menuCtx({ pending: 'pat' }));
+    expect(items.every((i) => !i.enabled)).toBe(true);
+    expect(item(items, 'pat').note).toBe('요청 중…');
+  });
+
+  it('정의를 하나 더하면 메뉴에 그대로 나온다(id별 분기 없음)', () => {
+    const extra = {
+      ...INTERACTIONS.pat,
+      id: 'pat',
+      label: '꼬리 잡기 놀이',
+      minLevel: 1,
+    } satisfies InteractionDef;
+    const items = interactionMenu([...DEFS, extra], menuCtx());
+    expect(items.map((i) => i.label)).toContain('꼬리 잡기 놀이');
+    expect(items).toHaveLength(DEFS.length + 1);
+  });
+});
+
+const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
+  entrance: null,
+  nearCat: false,
+  demandedMe: false,
+  chased: false,
+  exclusive: '',
+  mood: 'normal',
+  ...patch,
+});
+
+describe('decideAction', () => {
+  const ctx = { bugeo: 2, chasePatReady: false };
+
+  it('아무것도 없으면 버튼 없음, 입구 근처면 미니게임', () => {
+    expect(decideAction(status(), ctx)).toBeNull();
+    expect(decideAction(status({ entrance: 'patChallenge' }), ctx)).toMatchObject({
+      kind: 'minigame',
+      minigame: 'patChallenge',
+      label: '궁디팡팡 챌린지 시작',
+      disabled: false,
+    });
+  });
+
+  it('씅질이 곁이면 입구보다 "씅질이"가 먼저', () => {
+    expect(decideAction(status({ entrance: 'patChallenge', nearCat: true }), ctx)).toMatchObject({
+      kind: 'catMenu',
+      label: '씅질이',
+    });
+  });
+
+  it('나에게 요구 중이면 "북어 드리기", 북어가 없으면 막고 안내', () => {
+    expect(decideAction(status({ nearCat: true, demandedMe: true }), ctx)).toMatchObject({
+      kind: 'giveBugeo',
+      disabled: false,
+    });
+    expect(decideAction(status({ nearCat: true, demandedMe: true }), { ...ctx, bugeo: 0 })).toMatchObject({
+      kind: 'giveBugeo',
+      disabled: true,
+      hint: '북어가 없어요… 길에서 찾아보자',
+    });
+  });
+
+  it('쫓기는 중: 북어 드리기 → (드린 뒤) 궁디팡팡, 입구는 막힘', () => {
+    expect(decideAction(status({ nearCat: true, chased: true }), ctx)).toMatchObject({ kind: 'giveBugeo' });
+    expect(decideAction(status({ nearCat: true, chased: true }), { ...ctx, chasePatReady: true })).toMatchObject({
+      kind: 'patMash',
+      label: '궁디팡팡!',
+    });
+    expect(decideAction(status({ chased: true, entrance: 'flee366' }), ctx)).toMatchObject({
+      kind: 'minigame',
+      disabled: true,
+      hint: '이장님이 따라와서 못 들어가요',
+    });
+  });
+
+  it('sameAction은 내용으로 비교한다', () => {
+    const a = decideAction(status({ nearCat: true }), ctx);
+    expect(sameAction(a, decideAction(status({ nearCat: true }), ctx))).toBe(true);
+    expect(sameAction(a, null)).toBe(false);
+    expect(sameAction(null, null)).toBe(true);
+  });
+});
+
+const flow = (patch: Partial<FlowContext> = {}): FlowContext => ({
+  nowMs: NOW,
+  selfId: 'me',
+  chased: false,
+  myExclusive: '',
+  nameOf: (id) => ({ me: '고양이집사', b: '츄르셔틀' })[id] ?? '주민',
+  ...patch,
+});
+
+const run = (p: PlayerProgress, msg: CatMessage, ctx = flow()) => reduceCatMessage(p, msg, ctx);
+
+describe('reduceCatMessage', () => {
+  it('interactResult ok일 때만 북어·츄르를 쓰고, 북어·팡팡이면 팡팡 UI를 연다', () => {
+    const p = progress({ bugeo: 2, churu: 1 });
+    const ok = run(p, { type: 'interactResult', interaction: 'giveBugeo', ok: true });
+    expect(ok.progress.bugeo).toBe(1);
+    expect(ok.notices).toContainEqual({ kind: 'patMash', reason: 'bugeo' });
+    const no = run(p, { type: 'interactResult', interaction: 'giveBugeo', ok: false, reason: 'distance' });
+    expect(no.progress).toBe(p);
+    expect(no.notices).toContainEqual({ kind: 'toast', text: '조금 더 가까이 가 보자' });
+    expect(run(p, { type: 'interactResult', interaction: 'giveChuru', ok: true }).progress.churu).toBe(0);
+    expect(run(p, { type: 'interactResult', interaction: 'pat', ok: true }).notices).toContainEqual({
+      kind: 'patMash',
+      reason: 'pat',
+    });
+  });
+
+  it('독점 중에 드린 북어는 팡팡 창이 열리지 않는다', () => {
+    const r = run(progress(), { type: 'interactResult', interaction: 'giveBugeo', ok: true }, flow({ myExclusive: 'walk' }));
+    expect(r.notices.some((n) => n.kind === 'patMash')).toBe(false);
+  });
+
+  it('거부 사유별 안내(단계는 필요한 단계 이름)', () => {
+    const p = progress();
+    const text = (reason: 'level' | 'chased' | 'daily' | 'busy') =>
+      run(p, { type: 'interactResult', interaction: 'walk', ok: false, reason }).notices;
+    expect(text('level')).toContainEqual({ kind: 'toast', text: '캔따개가 되면 할 수 있어요' });
+    expect(text('chased')).toContainEqual({ kind: 'toast', text: '쫓기는 중엔 북어만 드릴 수 있어요' });
+    expect(text('daily')).toContainEqual({ kind: 'toast', text: '오늘은 그만~ 내일 또 해 드리자' });
+    expect(text('busy')).toContainEqual({ kind: 'toast', text: '이장님이 지금 바쁘시다' });
+  });
+
+  it('affinityGrant: 점수를 더하고 단계가 오르면 새 단계와 새로 열린 상호작용을 알린다', () => {
+    const p = progress({ affinityPoints: 38 });
+    const r = run(p, { type: 'affinityGrant', source: 'giveBugeo' });
+    expect(r.progress.affinityPoints).toBe(42);
+    expect(r.notices).toContainEqual({ kind: 'gain', amount: 4 });
+    const up = r.notices.find((n) => n.kind === 'levelUp');
+    expect(up).toEqual({ kind: 'levelUp', level: 2, name: '츄르 셔틀', unlocked: ['츄르 주기', '머리 쓰다듬기'] });
+  });
+
+  it('쫓기는 중의 affinityGrant는 반영하지 않는다(방어)', () => {
+    const p = progress();
+    const r = run(p, { type: 'affinityGrant', source: 'pat' }, flow({ chased: true }));
+    expect(r.progress).toBe(p);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('물림: 자국을 중복 없이 더하고 북어는 그대로, 처음 얻은 부위만 "새 자국!"', () => {
+    const p = progress({ bugeo: 3 });
+    const first = run(p, { type: 'catEvent', event: { type: 'bite', playerId: 'me', part: 'leftArm' } });
+    expect(first.progress.biteMarks).toEqual(['leftArm']);
+    expect(first.progress.bugeo).toBe(3);
+    expect(first.notices).toContainEqual({ kind: 'toast', text: '새 자국! (왼팔)' });
+    const again = run(first.progress, { type: 'catEvent', event: { type: 'bite', playerId: 'me', part: 'leftArm' } });
+    expect(again.progress.biteMarks).toEqual(['leftArm']);
+    expect(again.notices).toContainEqual({ kind: 'toast', text: '앗, 물렸다! (왼팔)' });
+    const other = run(p, { type: 'catEvent', event: { type: 'bite', playerId: 'b', part: 'neck' } });
+    expect(other.progress).toBe(p);
+  });
+
+  it('추격 포기: 친밀도 -5와 안내', () => {
+    const p = progress({ affinityPoints: 30 });
+    const r = run(p, { type: 'toast', toast: { kind: 'catGaveUp', params: {} } });
+    expect(r.progress.affinityPoints).toBe(30 - CHASE_GIVEUP_PENALTY);
+    expect(r.notices).toContainEqual({
+      kind: 'toast',
+      text: `이장님이 지쳐서 포기하셨다… (친밀도 -${CHASE_GIVEUP_PENALTY})`,
+    });
+  });
+
+  it('구해 줌·만족은 닉네임으로 알린다', () => {
+    const p = progress();
+    expect(
+      run(p, { type: 'toast', toast: { kind: 'rescued', params: { rescuer: 'b', rescued: 'me' } } }).notices,
+    ).toContainEqual({ kind: 'toast', text: '츄르셔틀님이 고양이집사님을 구해 줬다! (367일째의 기적)' });
+    expect(run(p, { type: 'toast', toast: { kind: 'chaseReleased', params: {} } }).notices).toContainEqual({
+      kind: 'toast',
+      text: '이장님이 만족하셨다',
+    });
+  });
+
+  it('하악질·독점 시작·끝은 나에게 온 것만 안내한다', () => {
+    const p = progress();
+    expect(run(p, { type: 'catEvent', event: { type: 'hiss', playerId: 'me' } }).notices).toContainEqual({
+      kind: 'toast',
+      text: '오늘은 기분이 별로인가 봐',
+    });
+    expect(run(p, { type: 'catEvent', event: { type: 'hiss', playerId: 'b' } }).notices).toEqual([]);
+    expect(
+      run(p, { type: 'catEvent', event: { type: 'exclusiveEnd', playerId: 'me', reason: 'timeout' } }).notices,
+    ).toContainEqual({ kind: 'toast', text: '산책 끝!' });
+  });
+});

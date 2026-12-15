@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SandboxAction } from '@/render/sandbox/sandboxRules';
+import type { SandboxAction } from './catFlow';
 
 /**
  * 미니게임 HUD 표시값. 미니게임이 값이 바뀔 때만 setHud로 쓰고 MinigameHud가 selector로 읽는다.
@@ -103,7 +103,7 @@ export function pressHudAction(): void {
 
 // ---- 샌드박스 HUD: 채팅 패널·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
 
-export type { SandboxAction } from '@/render/sandbox/sandboxRules';
+export type { SandboxAction } from './catFlow';
 
 export interface SandboxHudState {
   chatOpen: boolean;

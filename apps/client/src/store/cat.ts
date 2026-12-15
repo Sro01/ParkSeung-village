@@ -1,0 +1,224 @@
+import { isExclusiveInteraction, type InteractionId } from '@psv/shared';
+import { create } from 'zustand';
+import { purr } from '@/audio/audio';
+import type { RoomHandle } from '@/net/room';
+import {
+  EMPTY_STATUS,
+  decideAction,
+  reduceCatMessage,
+  sameAction,
+  type CatMessage,
+  type MenuItem,
+  type SceneStatus,
+} from './catFlow';
+import { useSandboxHud } from './hud';
+import { useProgressStore } from './progress';
+import { useSessionStore } from './session';
+
+/**
+ * 씅질이 상호작용 흐름의 저장소. 화면이 읽는 값만 둔다(프레임 값 없음).
+ * 서버 메시지 → 진행 반영은 `catFlow.reduceCatMessage` 한 곳에서 하고, 여기서는 그 결과를 저장소·알림에 옮긴다.
+ */
+export interface CatFlowState {
+  /** 씬이 알려 준 내 주변(바뀔 때만) */
+  status: SceneStatus;
+  menuOpen: boolean;
+  /** 답을 기다리는 상호작용 */
+  pending: InteractionId | null;
+  /** 연타 UI. chase = 쫓기는 중 북어를 드린 뒤(실패해도 다시 할 수 있다) */
+  patMash: { key: number; reason: 'pat' | 'bugeo' | 'chase' } | null;
+  /** 쫓기는 중 북어가 받아들여져 팡팡만 하면 되는 상태 */
+  chasePatReady: boolean;
+  /** 내가 쫓기기 시작한 시각(Date.now). 배너의 N일째가 여기서 센다 */
+  chasedSince: number | null;
+  levelUp: { key: number; level: number; name: string; unlocked: string[] } | null;
+  gain: { key: number; amount: number } | null;
+  /** 화면이 띄우고 비우는 짧은 안내 */
+  toasts: readonly { key: number; text: string }[];
+}
+
+const INITIAL: CatFlowState = {
+  status: EMPTY_STATUS,
+  menuOpen: false,
+  pending: null,
+  patMash: null,
+  chasePatReady: false,
+  chasedSince: null,
+  levelUp: null,
+  gain: null,
+  toasts: [],
+};
+
+export const useCatStore = create<CatFlowState>()(() => ({ ...INITIAL }));
+
+// 서버가 답을 주지 않을 때(끊김 등) 메뉴가 계속 막혀 있지 않게
+const PENDING_TIMEOUT_MS = 6000;
+
+let handle: RoomHandle | null = null;
+let key = 0;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+function pushToast(text: string): void {
+  useCatStore.setState((s) => ({ toasts: [...s.toasts, { key: ++key, text }] }));
+}
+
+/** 화면이 안내를 띄운 뒤 비운다 */
+export function takeCatToasts(): { key: number; text: string }[] {
+  const { toasts } = useCatStore.getState();
+  if (toasts.length) useCatStore.setState({ toasts: [] });
+  return [...toasts];
+}
+
+/** 버튼 상태를 다시 정한다(씬 상태·북어 수·추격 팡팡 준비가 바뀔 때) */
+function refreshAction(): void {
+  const { status, chasePatReady } = useCatStore.getState();
+  const bugeo = useProgressStore.getState().progress?.bugeo ?? 0;
+  const next = decideAction(status, { bugeo, chasePatReady });
+  if (!sameAction(next, useSandboxHud.getState().action)) useSandboxHud.setState({ action: next });
+}
+
+function setPending(id: InteractionId | null): void {
+  if (pendingTimer) clearTimeout(pendingTimer);
+  pendingTimer = id ? setTimeout(() => setPending(null), PENDING_TIMEOUT_MS) : null;
+  useCatStore.setState({ pending: id });
+}
+
+/** 씬이 내 주변 상태가 바뀔 때 부른다 */
+export function setSceneStatus(status: SceneStatus): void {
+  const prev = useCatStore.getState();
+  const patch: Partial<CatFlowState> = { status };
+  if (status.chased && !prev.status.chased) patch.chasedSince = Date.now();
+  if (!status.chased && prev.status.chased) {
+    patch.chasedSince = null;
+    patch.chasePatReady = false;
+    if (prev.patMash?.reason === 'chase') patch.patMash = null;
+  }
+  // 씅질이가 멀어지거나 북어를 요구하시면 메뉴를 닫는다(버튼이 "북어 드리기"로 바뀐다)
+  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased)) patch.menuOpen = false;
+  useCatStore.setState(patch);
+  refreshAction();
+}
+
+function handleMessage(msg: CatMessage): void {
+  const h = handle;
+  const p = useProgressStore.getState().progress;
+  if (!h || !p) return;
+  const { status } = useCatStore.getState();
+  const r = reduceCatMessage(p, msg, {
+    nowMs: Date.now(),
+    selfId: h.sessionId,
+    chased: status.chased,
+    myExclusive: status.exclusive,
+    nameOf: (id) => h.state.players.get(id)?.nickname ?? '주민',
+  });
+  if (r.progress !== p) useProgressStore.getState().update(() => r.progress);
+  if (msg.type === 'interactResult') setPending(null);
+  if (msg.type === 'catEvent' && msg.event.type === 'chaseEnd' && msg.event.playerId === h.sessionId) {
+    useCatStore.setState({ chasePatReady: false });
+  }
+  for (const n of r.notices) {
+    if (n.kind === 'toast') pushToast(n.text);
+    else if (n.kind === 'gain') useCatStore.setState({ gain: { key: ++key, amount: n.amount } });
+    else if (n.kind === 'levelUp')
+      useCatStore.setState({ levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked } });
+    else {
+      const chase = useCatStore.getState().status.chased;
+      useCatStore.setState({
+        patMash: { key: ++key, reason: chase ? 'chase' : n.reason },
+        chasePatReady: chase,
+        menuOpen: false,
+      });
+    }
+  }
+  refreshAction();
+}
+
+/** 방에 들어가면(`@/store/room`의 bind) 서버 메시지를 이 흐름에 잇는다. 반환값은 해제 */
+export function bindCatFlow(h: RoomHandle): () => void {
+  handle = h;
+  useCatStore.setState({ ...INITIAL });
+  const offs = [
+    h.onEvent('interactResult', (m) => handleMessage({ type: 'interactResult', ...m })),
+    h.onEvent('affinityGrant', (m) => handleMessage({ type: 'affinityGrant', source: m.source })),
+    h.onEvent('catEvent', (event) => handleMessage({ type: 'catEvent', event })),
+    h.onEvent('toast', (toast) => handleMessage({ type: 'toast', toast })),
+    useProgressStore.subscribe((now, prev) => {
+      if (now.progress?.bugeo !== prev.progress?.bugeo) refreshAction();
+    }),
+  ];
+  return () => {
+    for (const off of offs) off();
+    if (handle === h) handle = null;
+    setPending(null);
+    useCatStore.setState({ ...INITIAL });
+  };
+}
+
+export function openCatMenu(): void {
+  useCatStore.setState({ menuOpen: true });
+}
+
+export function closeCatMenu(): void {
+  useCatStore.setState({ menuOpen: false });
+}
+
+/** 메뉴 항목을 골랐다: 서버에 보내고 답(interactResult)을 기다린다 */
+export function chooseInteraction(item: Pick<MenuItem, 'id' | 'kind'>): void {
+  const h = handle;
+  if (!h || useCatStore.getState().pending) return;
+  useCatStore.setState({ menuOpen: false });
+  if (item.kind === 'end') {
+    h.send('endExclusive', {});
+    return;
+  }
+  if (item.kind === 'request' && isExclusiveInteraction(item.id)) {
+    h.send('requestExclusive', { kind: item.id });
+  } else {
+    h.send('interact', { interaction: item.id });
+  }
+  setPending(item.id);
+}
+
+/** 연타 UI가 끝났다: 결과를 한 번 보낸다 */
+export function finishPatMash(result: { taps: number; windowMs: number }, success: boolean): void {
+  const { patMash } = useCatStore.getState();
+  if (!patMash) return;
+  handle?.send('patResult', result);
+  useCatStore.setState({ patMash: null });
+  if (success) {
+    purr(2000);
+    if (patMash.reason !== 'chase') pushToast('이장님이 기분 좋아 보인다');
+  } else if (patMash.reason === 'chase') pushToast('조금 모자랐다! 다시 궁디팡팡!');
+  refreshAction();
+}
+
+export function dismissLevelUp(): void {
+  useCatStore.setState({ levelUp: null });
+}
+
+/** 큰 행동 버튼(HUD 버튼·E·Space) */
+export function pressSandboxAction(): void {
+  const action = useSandboxHud.getState().action;
+  const s = useCatStore.getState();
+  if (!action || action.disabled || s.patMash) return;
+  switch (action.kind) {
+    case 'minigame':
+      useSessionStore.getState().startMinigame(action.minigame);
+      return;
+    case 'catMenu':
+      useCatStore.setState({ menuOpen: !s.menuOpen });
+      return;
+    case 'giveBugeo':
+      chooseInteraction({ id: 'giveBugeo', kind: 'interact' });
+      return;
+    case 'patMash':
+      useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
+      return;
+  }
+}
+
+/** 땅의 북어를 주웠다(씬이 부른다) */
+export function pickGroundBugeo(count: number): void {
+  useProgressStore.getState().update((p) => ({ ...p, bugeo: p.bugeo + count }));
+  pushToast(`북어를 주웠다! (+${count})`);
+}

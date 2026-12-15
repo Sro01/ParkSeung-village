@@ -8,6 +8,7 @@ import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
+import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
@@ -45,6 +46,7 @@ export function SandboxHud() {
       <StatusChip />
       <ActionArea />
       <PlayerMenuSlot />
+      <CatHud />
       <SceneNotice />
       <ReconnectNotice />
     </div>

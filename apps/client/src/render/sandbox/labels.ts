@@ -8,6 +8,8 @@ export interface LabelInfo {
   nickname: string;
   /** 친밀도 단계 1~7 */
   level: number;
+  /** 이름표 아래 작은 표시(예: 쫓기는 중). 없으면 숨김 */
+  badge?: string | null;
 }
 
 export interface LabelLayer {
@@ -81,6 +83,7 @@ interface Label {
   el: HTMLDivElement;
   name: HTMLSpanElement;
   title: HTMLSpanElement;
+  badge: HTMLSpanElement;
   tag: HTMLDivElement;
   bubble: HTMLDivElement;
   bubbleUntil: number;
@@ -97,6 +100,8 @@ const TAG_STYLE =
 const TOP_TAG_STYLE =
   'background:linear-gradient(180deg,#ffe27a,#e8a917);color:#3a2200;text-shadow:none;' +
   'box-shadow:0 0 0 2px #fff6c9,0 2px 6px rgba(0,0,0,0.3);';
+const BADGE_STYLE =
+  'margin-top:2px;padding:0 6px;border-radius:8px;background:#ff5252;color:#fff;font-size:10px;line-height:1.5;';
 const BUBBLE_STYLE =
   'margin-bottom:4px;max-width:180px;padding:4px 9px;border-radius:12px;background:#fff;color:#1d1a2f;' +
   'font-weight:800;font-size:13px;line-height:1.25;text-align:center;word-break:keep-all;overflow-wrap:anywhere;' +
@@ -140,13 +145,17 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
     name.style.fontSize = '13px';
     const title = document.createElement('span');
     title.style.cssText = 'font-size:10px;opacity:0.9;';
-    tag.append(name, title);
+    const badge = document.createElement('span');
+    badge.setAttribute('data-badge', '');
+    badge.style.cssText = BADGE_STYLE + 'display:none;';
+    tag.append(name, title, badge);
     el.append(bubble, tag);
     layer.append(el);
     return {
       el,
       name,
       title,
+      badge,
       tag,
       bubble,
       bubbleUntil: 0,
@@ -169,6 +178,11 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
       if (l.title.textContent !== t.name) {
         l.title.textContent = t.name;
         l.tag.style.cssText = TAG_STYLE + (t.top ? TOP_TAG_STYLE : '');
+      }
+      const badge = info.badge ?? '';
+      if (l.badge.textContent !== badge) {
+        l.badge.textContent = badge;
+        l.badge.style.display = badge ? 'block' : 'none';
       }
     },
     remove(id) {

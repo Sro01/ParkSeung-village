@@ -1,13 +1,14 @@
 import {
   CHASE_SPEED_FACTOR,
   EMOTES,
+  INTERACT_RANGE,
   MAPS,
   PLAYER_WALK_SPEED,
   PRESET_PHRASES,
   groundHeight,
+  type BodyPart,
   type Gender,
   type MapId,
-  type MinigameId,
   type Outfit,
   type Vec2,
 } from '@psv/shared';
@@ -25,26 +26,36 @@ import {
   residentUrl,
   type ResidentSnapshot,
 } from './avatars';
+import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
 import { CAT_URL, createCatView } from './catView';
+import { createGroundBugeoField, createGroundBugeoView } from './groundBugeo';
 import { createLabelLayer } from './labels';
 import { buildMap, propsUrl } from './mapBuilder';
 import {
+  INTERACTION_CLIPS,
   createCameraOccluder,
-  sameAction,
-  sandboxActionFor,
+  entranceNear,
   stepPlayer,
   turnToward,
   wailIntervalMs,
-  type SandboxAction,
+  type SceneStatus,
 } from './sandboxRules';
+
+export interface SandboxLook {
+  gender: Gender;
+  outfit: Outfit;
+}
 
 /** 씬이 저장소·화면에 알리는 통로(렌더 레이어가 저장소를 직접 가져오지 않게 조립 쪽이 넣어 준다) */
 export interface SandboxHooks {
   /** 화면이 샌드박스이고 대화상자가 닫혀 있다 → 이동·행동 키를 받는다 */
   isActive(): boolean;
-  /** 행동 버튼 내용이 바뀔 때만 불린다 */
-  setAction(action: SandboxAction | null): void;
-  startMinigame(id: MinigameId): void;
+  /** 내 주변 상태(입구·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
+  setStatus(status: SceneStatus): void;
+  /** 행동 키(E·Space) */
+  pressAction(): void;
+  /** 땅의 북어를 주웠다 */
+  pickBugeo(count: number): void;
   /** 초당 약 7번 */
   drawMinimap(frame: {
     me: { x: number; z: number; ry: number } | null;
@@ -63,8 +74,10 @@ export interface SandboxScene {
    * → 멈춘 이름표 층을 숨기고 이벤트로 나는 소리(환영 애옹)를 내지 않는다
    */
   setOnTop(onTop: boolean): void;
-  /** 행동 버튼(HUD·E·Space) */
-  pressAction(): void;
+  /** 내 성별·옷(진행이 바뀌면). 성별이 바뀌면 내 캐릭터를 새로 만든다 */
+  setLook(look: SandboxLook): void;
+  /** 내 자국(진행의 biteMarks)과 표시 설정. 옷이 덮은 부위는 씬이 뺀다 */
+  setMyMarks(marks: readonly BodyPart[], show: boolean): void;
   /** 씬·부품을 모두 해제하고 무대에서 내린다. 방 연결은 건드리지 않는다(방은 `@/store/room`이 닫는다) */
   dispose(): void;
 }
@@ -99,7 +112,7 @@ const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p });
  */
 export async function createSandbox(
   handle: RoomHandle,
-  look: { gender: Gender; outfit: Outfit },
+  look: SandboxLook,
   hooks: SandboxHooks,
 ): Promise<SandboxScene> {
   const map = MAPS[handle.map];
@@ -117,7 +130,7 @@ export async function createSandbox(
     throw loads.find((r) => r.status === 'rejected')?.reason;
   }
   const mapView = mapLoad.value;
-  const me = meLoad.value;
+  let me = meLoad.value;
   const cat = catLoad.value;
 
   const scene = new Scene();
@@ -125,7 +138,10 @@ export async function createSandbox(
   const lights = createDefaultLights();
   const avatars = createAvatarManager(map);
   me.root.add(createBlobShadow(0.4));
-  scene.add(lights, mapView.root, avatars.root, me.root, cat.root);
+  const bugeoField = createGroundBugeoField(map.groundBugeoSpots);
+  const bugeoView = createGroundBugeoView(map);
+  const marks = createBiteMarkLayer();
+  scene.add(lights, mapView.root, avatars.root, me.root, cat.root, bugeoView.root);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
@@ -162,7 +178,24 @@ export async function createSandbox(
   let selfId: string | null = null;
   let snapPending = true;
   let outfitKey = '';
-  let lastAction: SandboxAction | null = null;
+  const idle: SceneStatus = {
+    entrance: null,
+    nearCat: false,
+    demandedMe: false,
+    chased: false,
+    exclusive: '',
+    mood: 'normal',
+  };
+  let status = idle;
+  let myOutfit = look.outfit;
+  let myMarkList: { marks: readonly BodyPart[]; show: boolean } = { marks: [], show: true };
+  let myMarks: ReadonlySet<BodyPart> = new Set();
+  const refreshMyMarks = () => {
+    myMarks = visibleBiteParts(myMarkList.marks, myOutfit, myMarkList.show);
+  };
+  // 원격 주민의 자국은 서버가 동기화하지 않아 이 방에서 본 물림만큼만(옷이 덮은 부위는 뺀 visible)
+  const remoteMarks = new Map<string, { parts: Set<BodyPart>; visible: Set<BodyPart> }>();
+  let lookSeq = 0;
   let minimapClock = 0;
   let clock = 0;
   let chaseStartedAt = 0;
@@ -191,13 +224,63 @@ export async function createSandbox(
     if (p.id === selfId && def.clip) me.play(def.clip);
   };
 
+  const refreshRemoteMarks = (id: string) => {
+    const e = remoteMarks.get(id);
+    const p = players.get(id);
+    if (!e || !p) return;
+    const outfit = { top: p.outfitTop, bottom: p.outfitBottom, hat: p.outfitHat || null };
+    e.visible = visibleBiteParts(e.parts, outfit, true);
+  };
+
   const upsertPlayer = (p: PlayerView) => {
     const prev = players.get(p.id);
     playEmote(p, prev);
     if (prev) Object.assign(prev, p);
     else players.set(p.id, toSnapshot(p));
-    labels.upsert(p.id, { nickname: p.nickname, level: p.level });
+    const badge = p.id !== selfId && p.chased ? '이장님에게 쫓기는 중!' : null;
+    labels.upsert(p.id, { nickname: p.nickname, level: p.level, badge });
     if (p.id === selfId) applySelf(p);
+    if (remoteMarks.has(p.id)) refreshRemoteMarks(p.id);
+  };
+
+  const onBite = (id: string, part: BodyPart) => {
+    if (near(SOUND_NEAR_M) || id === selfId) hiss();
+    if (id === selfId) {
+      me.play('bitten');
+      return;
+    }
+    avatars.get(id)?.play('bitten');
+    const e = remoteMarks.get(id) ?? { parts: new Set<BodyPart>(), visible: new Set<BodyPart>() };
+    e.parts.add(part);
+    remoteMarks.set(id, e);
+    refreshRemoteMarks(id);
+  };
+
+  // 성별이 바뀌면 캐릭터를 새로 만든다(옷만이면 지오메트리만 다시 굽는다)
+  const applyLook = async (next: SandboxLook) => {
+    myOutfit = next.outfit;
+    refreshMyMarks();
+    const key = `${next.outfit.top}|${next.outfit.bottom}|${next.outfit.hat ?? ''}`;
+    if (next.gender === me.gender) {
+      lookSeq++;
+      if (key !== outfitKey) me.setOutfit(next.outfit);
+      outfitKey = key;
+      return;
+    }
+    const seq = ++lookSeq;
+    const view = await createResidentView(next.gender, next.outfit);
+    if (disposed || seq !== lookSeq) {
+      view.dispose();
+      return;
+    }
+    // 씅질이가 안겨 있으면 옛 몸과 함께 해제되지 않게 먼저 떼어 둔다
+    cat.attachTo(null);
+    scene.remove(me.root);
+    me.dispose();
+    me = view;
+    me.root.add(createBlobShadow(0.4));
+    scene.add(me.root);
+    outfitKey = key;
   };
 
   outfitKey = `${look.outfit.top}|${look.outfit.bottom}|${look.outfit.hat ?? ''}`;
@@ -212,6 +295,7 @@ export async function createSandbox(
     handle.on('playerChange', upsertPlayer),
     handle.on('playerRemove', (id) => {
       players.delete(id);
+      remoteMarks.delete(id);
       labels.remove(id);
     }),
     handle.on('decorations', (ids) => mapView.setDecorations(ids)),
@@ -227,7 +311,13 @@ export async function createSandbox(
     }),
     handle.onEvent('chat', (m) => labels.say(m.from, m.text, 'chat')),
     handle.onEvent('catEvent', (e) => {
-      if (e.type === 'meow' && onTop) meow('welcome', catPos);
+      if (e.type === 'meow') {
+        if (onTop) meow('welcome', catPos);
+      } else if (e.type === 'bite') onBite(e.playerId, e.part);
+    }),
+    handle.onEvent('interactResult', (r) => {
+      const clip = r.ok ? INTERACTION_CLIPS[r.interaction] : null;
+      if (clip) me.play(clip);
     }),
     cat.onStateChange((state) => {
       if (state === 'demand') meow('demand', catPos);
@@ -240,12 +330,10 @@ export async function createSandbox(
     labels.onTapName((id) => hooks.openPlayerMenu(id, players.get(id)?.nickname ?? '주민')),
   ];
 
-  const pressAction = () => {
-    if (disposed || !hooks.isActive() || !lastAction || lastAction.disabled) return;
-    hooks.startMinigame(lastAction.minigame);
-  };
   offs.push(
-    input.on('act', pressAction),
+    input.on('act', () => {
+      if (!disposed && hooks.isActive()) hooks.pressAction();
+    }),
     input.on('minimap', () => {
       if (hooks.isActive()) hooks.toggleMinimap();
     }),
@@ -260,6 +348,34 @@ export async function createSandbox(
   };
 
   // 프레임마다 클로저를 새로 만들지 않게 밖에 둔다
+  const syncRemoteMarks = (e: { visible: Set<BodyPart> }, id: string) => {
+    const view = avatars.get(id);
+    if (view) marks.sync(view, e.visible);
+  };
+
+  /** 바뀐 칸이 있을 때만 새 상태 객체를 만들어 알린다 */
+  const reportStatus = (
+    entrance: SceneStatus['entrance'],
+    nearCat: boolean,
+    demandedMe: boolean,
+    chased: boolean,
+    exclusive: SceneStatus['exclusive'],
+    mood: SceneStatus['mood'],
+  ) => {
+    const s = status;
+    if (
+      s.entrance === entrance &&
+      s.nearCat === nearCat &&
+      s.demandedMe === demandedMe &&
+      s.chased === chased &&
+      s.exclusive === exclusive &&
+      s.mood === mood
+    )
+      return;
+    status = { entrance, nearCat, demandedMe, chased, exclusive, mood };
+    hooks.setStatus(status);
+  };
+
   const sampleRemote = (snap: ResidentSnapshot, id: string) => {
     if (id === selfId) return;
     const p = handle.sample(id, now);
@@ -365,11 +481,29 @@ export async function createSandbox(
     mapView.update(dt);
     labels.update(labelPosition, now);
 
-    const action = sandboxActionFor(map, pos, chased);
-    if (!sameAction(action, lastAction)) {
-      lastAction = action;
-      hooks.setAction(action);
+    // 땅의 북어(내 화면에만): 지나가면 줍는다
+    if (hooks.isActive()) {
+      const got = bugeoField.update(Date.now(), pos);
+      if (got > 0) {
+        hooks.pickBugeo(got);
+        if (selfId) labels.say(selfId, '🐟', 'emote');
+      }
     }
+    bugeoView.update(dt, bugeoField.present);
+
+    // 자국 데칼(같은 목록이면 아무것도 하지 않는다)
+    marks.sync(me, myMarks);
+    remoteMarks.forEach(syncRemoteMarks);
+
+    const exclusive = self?.exclusive;
+    reportStatus(
+      entranceNear(map, pos),
+      info !== undefined && cp !== null && near(INTERACT_RANGE),
+      info?.state === 'demand' && selfId !== null && info.targetId === selfId,
+      chased,
+      exclusive === 'walk' || exclusive === 'hold' ? exclusive : '',
+      info?.mood ?? 'normal',
+    );
 
     minimapClock += dt;
     if (minimapClock >= MINIMAP_INTERVAL_MS) {
@@ -396,17 +530,24 @@ export async function createSandbox(
       onTop = next;
       labels.setVisible(next);
     },
-    pressAction,
+    setLook(next) {
+      void applyLook(next);
+    },
+    setMyMarks(list, show) {
+      myMarkList = { marks: list, show };
+      refreshMyMarks();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const off of offs) off();
       offDebug?.();
-      hooks.setAction(null);
+      hooks.setStatus(idle);
       labels.dispose();
       avatars.dispose();
       me.dispose();
       cat.dispose();
+      marks.dispose();
       mapView.dispose();
       leaveView();
     },

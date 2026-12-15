@@ -1,0 +1,47 @@
+import { createProgress } from '@psv/shared';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { useCatStore } from '@/store/cat';
+import { EMPTY_STATUS } from '@/store/catFlow';
+import { useProgressStore } from '@/store/progress';
+import { ChaseBanner, chaseDay } from './ChaseBanner';
+
+describe('ChaseBanner', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useProgressStore.setState({ progress: createProgress('p1', '집사', 'female', 1) });
+    useCatStore.setState({ chasedSince: null, chasePatReady: false, status: EMPTY_STATUS });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  test('날수는 초당 6일, 첫날은 1일째', () => {
+    expect(chaseDay(0)).toBe(1);
+    expect(chaseDay(1000)).toBe(6);
+    expect(chaseDay(61_000)).toBe(366);
+  });
+
+  test('쫓기는 동안 "쫓기는 중… N일째"가 시간에 따라 오른다', () => {
+    let t = 10_000;
+    useCatStore.setState({ chasedSince: t, status: { ...EMPTY_STATUS, chased: true } });
+    render(<ChaseBanner now={() => t} />);
+    expect(screen.getByRole('status').textContent).toContain('이장님에게 쫓기는 중… 1일째');
+    t += 2000;
+    act(() => void vi.advanceTimersByTime(50));
+    expect(screen.getByRole('status').textContent).toContain('12일째');
+    expect(screen.getByRole('status').textContent).toContain('북어를 드리고 궁디팡팡!');
+  });
+
+  test('북어가 없으면 길에서 찾으라고, 요구 중이면 요구 배너', () => {
+    useProgressStore.setState({ progress: { ...createProgress('p1', '집사', 'female', 1), bugeo: 0 } });
+    useCatStore.setState({ chasedSince: 1, status: { ...EMPTY_STATUS, chased: true } });
+    const { unmount } = render(<ChaseBanner now={() => 1} />);
+    expect(screen.getByRole('status').textContent).toContain('길에 떨어진 북어를 찾아보자');
+    unmount();
+    useCatStore.setState({ chasedSince: null, status: { ...EMPTY_STATUS, demandedMe: true } });
+    render(<ChaseBanner />);
+    expect(screen.getByRole('status').textContent).toContain('이장님이 북어를 달라신다!');
+  });
+});
