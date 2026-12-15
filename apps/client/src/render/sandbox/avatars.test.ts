@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_WALK_SPEED } from '@psv/shared';
+import { animationTier, emoteClipToPlay, residentClipFor } from './avatars';
+import { outfitLook, visibleParts } from './residentModel';
+
+describe('outfitLook / visibleParts', () => {
+  it('기본 옷: 긴소매·긴바지, 모자 없음', () => {
+    const look = outfitLook(DEFAULT_OUTFIT);
+    const parts = visibleParts(look);
+    expect(parts).toContain('SleeveL');
+    expect(parts).toContain('PantsR');
+    expect(parts).not.toContain('SleeveShortL');
+    expect(parts).not.toContain('PantsShortR');
+    expect(parts.some((p) => p.startsWith('Hat_'))).toBe(false);
+    expect(look.colors.Top).toBe('#e8e4da');
+    expect(look.colors.Bottom).toBe('#3b4a6b');
+  });
+
+  it('반팔·치마·밀짚모자', () => {
+    const look = outfitLook({
+      top: 'top_short_yellow',
+      bottom: 'bottom_skirt_pink',
+      hat: 'hat_straw',
+    });
+    const parts = visibleParts(look);
+    expect(parts).toEqual(
+      expect.arrayContaining([
+        'SleeveShortL',
+        'SleeveShortR',
+        'PantsShortL',
+        'PantsShortR',
+        'Hat_straw',
+      ]),
+    );
+    expect(parts).not.toContain('SleeveL');
+    expect(parts).not.toContain('PantsL');
+    expect(parts).not.toContain('Hat_cap');
+    expect(look.colors.Top).toBe('#f2c94c');
+    expect(look.colors.Bottom).toBe('#e89ab0');
+    expect(look.colors.Hat).toBe('#e0c27a');
+  });
+
+  it('맨팔·맨다리·머리·신발은 항상 보인다', () => {
+    for (const top of OUTFIT_ITEMS.filter((i) => i.slot === 'top')) {
+      const parts = visibleParts(outfitLook({ ...DEFAULT_OUTFIT, top: top.id }));
+      for (const always of [
+        'ArmL',
+        'ArmR',
+        'LegL',
+        'LegR',
+        'Head',
+        'Hair',
+        'Face',
+        'Torso',
+        'Hips',
+        'ShoeL',
+        'ShoeR',
+      ])
+        expect(parts).toContain(always);
+    }
+  });
+
+  it('모르는 옷 id는 기본 옷으로', () => {
+    const look = outfitLook({ top: 'nope', bottom: 'nope', hat: 'nope' });
+    expect(look.top.shape).toBe('long');
+    expect(look.bottom.shape).toBe('long');
+    expect(look.hat).toBeNull();
+  });
+});
+
+describe('residentClipFor', () => {
+  it('멈춤 → idle, 걷기 속도 → walk(자연 속도에 맞춘 재생 속도)', () => {
+    expect(residentClipFor({ speed: 0, exclusive: '' }).clip).toBe('idle');
+    const walk = residentClipFor({ speed: PLAYER_WALK_SPEED, exclusive: '' });
+    expect(walk.clip).toBe('walk');
+    expect(walk.timeScale).toBeCloseTo(PLAYER_WALK_SPEED / 3.9, 2);
+  });
+
+  it('추격 중 느린 걸음은 walk를 느리게', () => {
+    const r = residentClipFor({ speed: PLAYER_WALK_SPEED * 0.6, exclusive: '' });
+    expect(r.clip).toBe('walk');
+    expect(r.timeScale).toBeCloseTo(0.62, 1);
+  });
+
+  it('빠르면 run', () => {
+    expect(residentClipFor({ speed: 6, exclusive: '' }).clip).toBe('run');
+  });
+
+  it('독점: 안기는 hold, 산책은 walkWithCat(멈추면 idle)', () => {
+    expect(residentClipFor({ speed: 0, exclusive: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 2, exclusive: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 1.1, exclusive: 'walk' }).clip).toBe('walkWithCat');
+    expect(residentClipFor({ speed: 0, exclusive: 'walk' }).clip).toBe('idle');
+  });
+
+  it('재생 속도는 0.6~1.8 안', () => {
+    for (const speed of [0.2, 0.5, 1, 3, 5, 9]) {
+      for (const exclusive of ['', 'walk', 'hold'] as const) {
+        const r = residentClipFor({ speed, exclusive });
+        expect(r.timeScale).toBeGreaterThanOrEqual(0.6);
+        expect(r.timeScale).toBeLessThanOrEqual(1.8);
+      }
+    }
+  });
+});
+
+describe('emoteClipToPlay', () => {
+  it('처음 본 주민의 지난 이모트는 재생하지 않는다', () => {
+    expect(emoteClipToPlay(null, 'wave', 1000)).toBeNull();
+  });
+  it('emoteAt이 바뀌고 동작이 있는 이모트면 그 클립', () => {
+    expect(emoteClipToPlay(1000, 'wave', 2000)).toBe('wave');
+    expect(emoteClipToPlay(1000, 'pangpang', 2000)).toBe('pat');
+    expect(emoteClipToPlay(1000, 'heart', 2000)).toBeNull();
+    expect(emoteClipToPlay(2000, 'wave', 2000)).toBeNull();
+  });
+});
+
+describe('animationTier', () => {
+  it('화면 밖은 none, 25m 밖은 reduced, 가까우면 full', () => {
+    expect(animationTier(5, true)).toBe('full');
+    expect(animationTier(24.9, true)).toBe('full');
+    expect(animationTier(25.1, true)).toBe('reduced');
+    expect(animationTier(5, false)).toBe('none');
+  });
+});

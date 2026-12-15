@@ -1,0 +1,486 @@
+import {
+  AnimationMixer,
+  Bone,
+  Frustum,
+  Group,
+  InstancedMesh,
+  LoopOnce,
+  LoopRepeat,
+  Matrix4,
+  Object3D,
+  Quaternion,
+  Skeleton,
+  SkinnedMesh,
+  Sphere,
+  Vector3,
+  type AnimationAction,
+  type AnimationClip,
+  type Camera,
+} from 'three';
+import {
+  EMOTES,
+  groundHeight,
+  type BodyPart,
+  type EmoteClip,
+  type Gender,
+  type MapDef,
+  type Outfit,
+} from '@psv/shared';
+import { loadGltf } from '../assets';
+import { disposeObject } from '../dispose';
+import { createBlobShadow } from '../engine';
+import {
+  buildResidentGeometry,
+  cloneRig,
+  outfitLook,
+  residentMaterial,
+  residentTemplate,
+} from './residentModel';
+
+export type ResidentClip =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'walkWithCat'
+  | 'hold'
+  | 'sit'
+  | 'cheer'
+  | 'give'
+  | 'pat'
+  | 'pet'
+  | 'wave'
+  | 'bitten';
+export type ExclusiveKind = '' | 'walk' | 'hold';
+
+export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
+
+// 제자리 걸음 클립의 자연 속도(m/s, shared-list Task 13)
+const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
+const MOVE_MIN_SPEED = 0.3;
+const RUN_MIN_SPEED = 5;
+// 산책 걸음(walkWithCat)이 너무 빨리 돌면 어색해서 이보다 빠르면 보통 걷기로
+const WALK_WITH_CAT_MAX_SPEED = 2.2;
+const MIN_TIME_SCALE = 0.6;
+const MAX_TIME_SCALE = 1.8;
+const ONCE_CLIPS: ReadonlySet<ResidentClip> = new Set(['give', 'pat', 'pet', 'wave', 'bitten']);
+// 반복 클립을 이모트로 쓸 때 유지 시간
+const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 };
+const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'pat', 'pet']);
+// 이름표를 붙이는 높이(모자 포함 머리 위)
+export const RESIDENT_LABEL_HEIGHT = 2.2;
+// hold 받침·sit 무릎 자리(shared-list Task 13 "씅질이와 맞추는 좌표")
+const ANCHORS: Record<
+  Gender,
+  { held: [number, number, number]; lapSit: [number, number, number] }
+> = {
+  male: { held: [0, 1.0, 0.37], lapSit: [0, 0.28, 0.18] },
+  female: { held: [0, 0.98, 0.37], lapSit: [0, 0.27, 0.18] },
+};
+const MARK_NODES: Readonly<Record<BodyPart, string>> = {
+  leftArm: 'Mark_leftArm',
+  rightArm: 'Mark_rightArm',
+  leftLeg: 'Mark_leftLeg',
+  rightLeg: 'Mark_rightLeg',
+  neck: 'Mark_neck',
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** 이동 속도·독점 상태 → 기본 클립과 재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
+export function residentClipFor(s: { speed: number; exclusive: ExclusiveKind }): {
+  clip: ResidentClip;
+  timeScale: number;
+} {
+  const scale = (natural: number) => clamp(s.speed / natural, MIN_TIME_SCALE, MAX_TIME_SCALE);
+  if (s.exclusive === 'hold') return { clip: 'hold', timeScale: 1 };
+  if (s.speed < MOVE_MIN_SPEED) return { clip: 'idle', timeScale: 1 };
+  if (s.exclusive === 'walk' && s.speed <= WALK_WITH_CAT_MAX_SPEED)
+    return { clip: 'walkWithCat', timeScale: scale(NATURAL_SPEED.walkWithCat) };
+  if (s.speed >= RUN_MIN_SPEED) return { clip: 'run', timeScale: scale(NATURAL_SPEED.run) };
+  return { clip: 'walk', timeScale: scale(NATURAL_SPEED.walk) };
+}
+
+/** emoteAt이 바뀌었고 동작이 있는 이모트면 그 클립. 처음 보는 주민(prevAt=null)의 지난 이모트는 재생하지 않는다 */
+export function emoteClipToPlay(
+  prevAt: number | null,
+  emote: string,
+  emoteAt: number,
+): EmoteClip | null {
+  if (prevAt === null || emoteAt === prevAt) return null;
+  return EMOTES.find((e) => e.id === emote)?.clip ?? null;
+}
+
+const FULL_ANIMATION_DIST = 25;
+export type AnimationTier = 'full' | 'reduced' | 'none';
+
+/** 화면 밖이면 애니메이션 갱신 생략, 25m 밖이면 낮은 빈도로 */
+export function animationTier(distance: number, inView: boolean): AnimationTier {
+  if (!inView) return 'none';
+  return distance > FULL_ANIMATION_DIST ? 'reduced' : 'full';
+}
+
+export interface PlayOptions {
+  /** 반복 클립을 이만큼 유지한 뒤 이동 클립으로 돌아간다(sit 4초, cheer 2초가 기본) */
+  durationMs?: number;
+  timeScale?: number;
+}
+
+export interface ResidentView {
+  /** 맵 좌표 그대로 position·rotation.y를 넣는다 */
+  readonly root: Group;
+  readonly gender: Gender;
+  setOutfit(outfit: Outfit): void;
+  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 독점 상태 → idle/walk/run/walkWithCat/hold */
+  setLocomotion(speed: number, exclusive?: ExclusiveKind): void;
+  /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다 */
+  play(clip: ResidentClip, opts?: PlayOptions): void;
+  update(dtMs: number): void;
+  /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥, Task 19) */
+  markNode(part: BodyPart): Object3D | undefined;
+  /** 씅질이를 붙이는 자리: held = 안은 팔 위, lapSit = 앉은 무릎 위 */
+  anchor(kind: 'held' | 'lapSit'): Object3D;
+  dispose(): void;
+}
+
+/**
+ * 주민 한 명. glb는 앱 내내 캐시하고, 보이는 파츠만 합친 스킨 메시 하나(드로우콜 1)를 만든다.
+ * 그림자는 넣지 않는다(혼자 쓸 때는 createBlobShadow(0.4)를 root에 붙인다. AvatarManager는 한꺼번에 그린다).
+ */
+export async function createResidentView(gender: Gender, outfit: Outfit): Promise<ResidentView> {
+  const gltf = await loadGltf(residentUrl(gender));
+  const template = residentTemplate(gltf);
+  const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
+
+  const root = new Group();
+  root.name = `Resident_${gender}`;
+  const rig = cloneRig(template.rig);
+  root.add(rig);
+  const bones = template.boneNames
+    .map((name) => rig.getObjectByName(name))
+    .filter((b): b is Bone => b instanceof Bone);
+
+  const mesh = new SkinnedMesh(
+    buildResidentGeometry(template, outfitLook(outfit)),
+    residentMaterial(),
+  );
+  mesh.name = 'ResidentMesh';
+  root.add(mesh);
+  // 루트가 원점일 때 묶어야 뼈 역행렬이 리그 기준이 된다
+  root.updateMatrixWorld(true);
+  mesh.bind(new Skeleton(bones), mesh.matrixWorld);
+
+  const anchors = {
+    held: new Object3D(),
+    lapSit: new Object3D(),
+  };
+  anchors.held.name = 'AnchorHeld';
+  anchors.lapSit.name = 'AnchorLap';
+  anchors.held.position.set(...ANCHORS[gender].held);
+  anchors.lapSit.position.set(...ANCHORS[gender].lapSit);
+  root.add(anchors.held, anchors.lapSit);
+
+  const mixer = new AnimationMixer(rig);
+  const actions = new Map<string, AnimationAction>();
+  const action = (name: ResidentClip) => {
+    let a = actions.get(name);
+    const clip = clips.get(name);
+    if (!a && clip) {
+      a = mixer.clipAction(clip);
+      actions.set(name, a);
+    }
+    return a;
+  };
+
+  let current: { clip: ResidentClip; action: AnimationAction } | null = null;
+  let base: { clip: ResidentClip; timeScale: number } = { clip: 'idle', timeScale: 1 };
+  let overlayMs = 0;
+  let overlay = false;
+  let disposed = false;
+
+  const fadeFor = (a: ResidentClip, b: ResidentClip) =>
+    FLOOR_CLIPS.has(a) || FLOOR_CLIPS.has(b) ? 0.3 : 0.18;
+
+  const switchTo = (clip: ResidentClip, timeScale: number, once: boolean) => {
+    const next = action(clip);
+    if (!next) return;
+    if (current?.action === next && !once) {
+      next.timeScale = timeScale;
+      return;
+    }
+    next.reset();
+    next.setLoop(once ? LoopOnce : LoopRepeat, Infinity);
+    next.clampWhenFinished = once;
+    next.timeScale = timeScale;
+    next.play();
+    if (current && current.action !== next)
+      current.action.crossFadeTo(next, fadeFor(current.clip, clip), false);
+    current = { clip, action: next };
+  };
+
+  switchTo('idle', 1, false);
+
+  return {
+    root,
+    gender,
+    setOutfit(next) {
+      const old = mesh.geometry;
+      mesh.geometry = buildResidentGeometry(template, outfitLook(next));
+      mesh.computeBoundingSphere();
+      old.dispose();
+    },
+    setLocomotion(speed, exclusive = '') {
+      base = residentClipFor({ speed, exclusive });
+      if (overlay && speed >= MOVE_MIN_SPEED && exclusive !== 'hold') overlay = false;
+      if (!overlay) switchTo(base.clip, base.timeScale, false);
+    },
+    play(clip, opts = {}) {
+      const clipLen = (clips.get(clip)?.duration ?? 1) * 1000;
+      const ts = opts.timeScale ?? 1;
+      const once = ONCE_CLIPS.has(clip);
+      overlay = true;
+      overlayMs = opts.durationMs ?? (once ? clipLen / ts : (HOLD_MS[clip] ?? clipLen));
+      if (current?.clip === clip) current.action.reset();
+      switchTo(clip, ts, once);
+    },
+    update(dtMs) {
+      if (disposed) return;
+      if (overlay) {
+        overlayMs -= dtMs;
+        if (overlayMs <= 0) {
+          overlay = false;
+          switchTo(base.clip, base.timeScale, false);
+        }
+      }
+      mixer.update(dtMs / 1000);
+    },
+    markNode: (part) => rig.getObjectByName(MARK_NODES[part]),
+    anchor: (kind) => anchors[kind],
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      mixer.stopAllAction();
+      // 재질은 모든 주민이 공유(공유 표시)라 건너뛰고, 이 주민의 지오메트리·스켈레톤만 해제된다
+      disposeObject(root);
+    },
+  };
+}
+
+/** 방 상태에서 옮겨 담은 주민 한 명(스키마 객체에 직접 의존하지 않는다). x·z·ry는 부르는 쪽이 보간한 값 */
+export interface ResidentSnapshot {
+  id: string;
+  nickname: string;
+  gender: Gender;
+  outfitTop: string;
+  outfitBottom: string;
+  /** '' = 모자 없음 */
+  outfitHat: string;
+  level: number;
+  x: number;
+  z: number;
+  ry: number;
+  chased: boolean;
+  exclusive: string;
+  emote: string;
+  emoteAt: number;
+}
+
+export interface AvatarManager {
+  readonly root: Group;
+  /** 지금 방의 원격 주민 전체(매 프레임 불러도 된다). 목록에 없는 주민은 지운다 */
+  sync(residents: Iterable<ResidentSnapshot>): void;
+  /** 숨길(차단한) 주민 id */
+  setBlocked(ids: Iterable<string>): void;
+  get(id: string): ResidentView | undefined;
+  /** 이름표 자리(머리 위). 숨겼거나 아직 모델이 없으면 false */
+  labelPosition(id: string, out: Vector3): boolean;
+  update(dtMs: number, camera: Camera): void;
+  dispose(): void;
+}
+
+interface Entry {
+  snap: ResidentSnapshot;
+  outfitKey: string;
+  view: ResidentView | null;
+  lastEmoteAt: number | null;
+  prev: { x: number; z: number } | null;
+  speed: number;
+  pendingMs: number;
+}
+
+const REDUCED_STEP_MS = 120;
+const SPEED_TAU_MS = 150;
+const BLOB_RADIUS = 0.4;
+
+const outfitOf = (s: ResidentSnapshot): Outfit => ({
+  top: s.outfitTop,
+  bottom: s.outfitBottom,
+  hat: s.outfitHat === '' ? null : s.outfitHat,
+});
+const keyOf = (s: ResidentSnapshot) =>
+  `${s.gender}|${s.outfitTop}|${s.outfitBottom}|${s.outfitHat}`;
+const exclusiveOf = (s: string): ExclusiveKind => (s === 'walk' || s === 'hold' ? s : '');
+
+export function createAvatarManager(map: MapDef): AvatarManager {
+  const root = new Group();
+  root.name = 'Avatars';
+  const entries = new Map<string, Entry>();
+  let blocked = new Set<string>();
+  let disposed = false;
+
+  // 그림자는 모든 주민을 InstancedMesh 하나로(지오메트리·재질은 엔진 공용 블롭)
+  const proto = createBlobShadow(BLOB_RADIUS);
+  const makeBlobs = (capacity: number) => {
+    const im = new InstancedMesh(proto.geometry, proto.material, capacity);
+    im.name = 'AvatarBlobs';
+    im.frustumCulled = false;
+    im.renderOrder = -1;
+    im.count = 0;
+    return im;
+  };
+  let blobs = makeBlobs(8);
+  root.add(blobs);
+
+  const frustum = new Frustum();
+  const projScreen = new Matrix4();
+  const sphere = new Sphere(new Vector3(), 1.3);
+  const camPos = new Vector3();
+  const m = new Matrix4();
+  const q = new Quaternion();
+  const blobScale = new Vector3(BLOB_RADIUS * 2, 1, BLOB_RADIUS * 2);
+  const p = new Vector3();
+
+  const spawn = (id: string, e: Entry) => {
+    const { gender } = e.snap;
+    const key = e.outfitKey;
+    void createResidentView(gender, outfitOf(e.snap)).then(
+      (view) => {
+        const now = entries.get(id);
+        if (disposed || now !== e || now.view) {
+          view.dispose();
+          return;
+        }
+        e.view = view;
+        if (e.outfitKey !== key) view.setOutfit(outfitOf(e.snap));
+        root.add(view.root);
+      },
+      () => {
+        // 모델을 못 받으면 이 주민은 이름표 없이 비워 둔다(다음 sync에서 다시 시도하지 않음)
+      },
+    );
+  };
+
+  const remove = (id: string) => {
+    const e = entries.get(id);
+    if (!e) return;
+    e.view?.dispose();
+    entries.delete(id);
+  };
+
+  return {
+    root,
+    sync(residents) {
+      const seen = new Set<string>();
+      for (const s of residents) {
+        seen.add(s.id);
+        let e = entries.get(s.id);
+        if (e && e.snap.gender !== s.gender) {
+          remove(s.id);
+          e = undefined;
+        }
+        if (!e) {
+          e = {
+            snap: { ...s },
+            outfitKey: keyOf(s),
+            view: null,
+            lastEmoteAt: null,
+            prev: null,
+            speed: 0,
+            pendingMs: 0,
+          };
+          entries.set(s.id, e);
+          spawn(s.id, e);
+          e.lastEmoteAt = s.emoteAt;
+          continue;
+        }
+        const key = keyOf(s);
+        if (key !== e.outfitKey) {
+          e.outfitKey = key;
+          e.view?.setOutfit(outfitOf(s));
+        }
+        const clip = emoteClipToPlay(e.lastEmoteAt, s.emote, s.emoteAt);
+        e.lastEmoteAt = s.emoteAt;
+        if (clip) e.view?.play(clip);
+        Object.assign(e.snap, s);
+      }
+      for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
+    },
+    setBlocked(ids) {
+      blocked = new Set(ids);
+    },
+    get: (id) => entries.get(id)?.view ?? undefined,
+    labelPosition(id, out) {
+      const e = entries.get(id);
+      if (!e?.view || blocked.has(id)) return false;
+      out.set(e.snap.x, groundHeight(map, e.snap) + RESIDENT_LABEL_HEIGHT, e.snap.z);
+      return true;
+    },
+    update(dtMs, camera) {
+      camera.updateMatrixWorld();
+      projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projScreen);
+      camera.getWorldPosition(camPos);
+
+      if (entries.size > blobs.instanceMatrix.count) {
+        const capacity = Math.max(entries.size, blobs.instanceMatrix.count * 2);
+        blobs.removeFromParent();
+        blobs.dispose();
+        blobs = makeBlobs(capacity);
+        root.add(blobs);
+      }
+
+      let n = 0;
+      for (const [id, e] of entries) {
+        const view = e.view;
+        if (!view) continue;
+        const hidden = blocked.has(id);
+        view.root.visible = !hidden;
+        if (hidden) continue;
+        const s = e.snap;
+        const y = groundHeight(map, s);
+        view.root.position.set(s.x, y, s.z);
+        view.root.rotation.y = s.ry;
+
+        // 보간된 위치 변화로 속도를 추정한다(서버 값에 속도가 없다)
+        if (e.prev && dtMs > 0) {
+          const inst = Math.hypot(s.x - e.prev.x, s.z - e.prev.z) / (dtMs / 1000);
+          e.speed += (inst - e.speed) * (1 - Math.exp(-dtMs / SPEED_TAU_MS));
+        }
+        e.prev = { x: s.x, z: s.z };
+        view.setLocomotion(e.speed, exclusiveOf(s.exclusive));
+
+        sphere.center.set(s.x, y + 1, s.z);
+        const tier = animationTier(
+          camPos.distanceTo(sphere.center),
+          frustum.intersectsSphere(sphere),
+        );
+        e.pendingMs += dtMs;
+        if (tier === 'full' || (tier === 'reduced' && e.pendingMs >= REDUCED_STEP_MS)) {
+          view.update(e.pendingMs);
+          e.pendingMs = 0;
+        } else if (tier === 'none') e.pendingMs = Math.min(e.pendingMs, 1000);
+
+        p.set(s.x, y + 0.01, s.z);
+        blobs.setMatrixAt(n++, m.compose(p, q, blobScale));
+      }
+      blobs.count = n;
+      blobs.visible = n > 0;
+      blobs.instanceMatrix.needsUpdate = true;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const id of [...entries.keys()]) remove(id);
+      disposeObject(root);
+    },
+  };
+}

@@ -1,0 +1,230 @@
+import { Matrix4, Vector3, Vector4, type Camera } from 'three';
+import { AFFINITY_LEVELS } from '@psv/shared';
+import { UI_ATTR } from '@/input/actions';
+
+export type BubbleKind = 'emote' | 'phrase' | 'chat';
+
+export interface LabelInfo {
+  nickname: string;
+  /** 친밀도 단계 1~7 */
+  level: number;
+}
+
+export interface LabelLayer {
+  upsert(id: string, info: LabelInfo): void;
+  remove(id: string): void;
+  /** 머리 위 말풍선(이모티콘·문구·채팅). 글자는 textContent로만 넣는다 */
+  say(id: string, text: string, kind: BubbleKind, nowMs?: number): void;
+  /**
+   * 매 프레임: positionOf(id, out)가 머리 위 월드 좌표를 out에 넣고 true를 돌려주면 그 자리에 표시, false면 숨김.
+   * React 없이 DOM transform만 바꾼다(바뀐 것만)
+   */
+  update(
+    positionOf: (id: string, out: Vector3) => boolean,
+    nowMs?: number,
+    size?: { width: number; height: number },
+  ): void;
+  /** 이름표를 탭했을 때(차단 메뉴 등). 반환값은 해제 */
+  onTapName(cb: (id: string) => void): () => void;
+  dispose(): void;
+}
+
+const NEAR_DIST = 12;
+const FAR_DIST = 30;
+const FAR_SCALE = 0.6;
+const SCREEN_MARGIN = 1.15;
+const BUBBLE_MS: Readonly<Record<BubbleKind, number>> = { emote: 3000, phrase: 4000, chat: 5000 };
+
+const clip = new Vector4();
+
+/**
+ * 월드 좌표 → 화면 px(왼쪽 위 원점). 카메라 뒤이거나 화면에서 멀리 벗어나면 false.
+ * out.distance는 카메라까지 거리(m).
+ */
+export function projectToScreen(
+  world: Vector3,
+  viewProj: Matrix4,
+  cameraPos: Vector3,
+  width: number,
+  height: number,
+  out: { x: number; y: number; distance: number },
+): boolean {
+  clip.set(world.x, world.y, world.z, 1).applyMatrix4(viewProj);
+  if (clip.w <= 1e-6) return false;
+  const nx = clip.x / clip.w;
+  const ny = clip.y / clip.w;
+  if (Math.abs(nx) > SCREEN_MARGIN || Math.abs(ny) > SCREEN_MARGIN) return false;
+  out.x = ((nx + 1) / 2) * width;
+  out.y = ((1 - ny) / 2) * height;
+  out.distance = world.distanceTo(cameraPos);
+  return true;
+}
+
+/** 거리별 이름표 크기. 30m 밖은 0(숨김) */
+export function labelScale(distance: number): number {
+  if (distance > FAR_DIST) return 0;
+  if (distance <= NEAR_DIST) return 1;
+  return 1 - ((distance - NEAR_DIST) / (FAR_DIST - NEAR_DIST)) * (1 - FAR_SCALE);
+}
+
+/** 친밀도 단계 이름. top = 7단계(집사) 전용 모양 */
+export function titleFor(level: number): { name: string; top: boolean } {
+  const max = AFFINITY_LEVELS.at(-1);
+  const def =
+    AFFINITY_LEVELS.find((l) => l.level === level) ?? (level > 1 ? max : AFFINITY_LEVELS[0]);
+  return { name: def?.name ?? '', top: def !== undefined && def === max };
+}
+
+interface Label {
+  el: HTMLDivElement;
+  name: HTMLSpanElement;
+  title: HTMLSpanElement;
+  tag: HTMLDivElement;
+  bubble: HTMLDivElement;
+  bubbleUntil: number;
+  shown: boolean;
+  bubbleShown: boolean;
+  transform: string;
+  z: number;
+}
+
+const TAG_STYLE =
+  'display:flex;flex-direction:column;align-items:center;gap:1px;padding:2px 8px 3px;border-radius:10px;' +
+  'background:rgba(29,26,47,0.62);color:#fff;pointer-events:auto;cursor:pointer;white-space:nowrap;' +
+  'font-weight:800;line-height:1.1;text-shadow:0 1px 0 rgba(0,0,0,0.35);';
+const TOP_TAG_STYLE =
+  'background:linear-gradient(180deg,#ffe27a,#e8a917);color:#3a2200;text-shadow:none;' +
+  'box-shadow:0 0 0 2px #fff6c9,0 2px 6px rgba(0,0,0,0.3);';
+const BUBBLE_STYLE =
+  'margin-bottom:4px;max-width:180px;padding:4px 9px;border-radius:12px;background:#fff;color:#1d1a2f;' +
+  'font-weight:800;font-size:13px;line-height:1.25;text-align:center;word-break:keep-all;overflow-wrap:anywhere;' +
+  'box-shadow:0 2px 0 rgba(0,0,0,0.18);';
+
+export function createLabelLayer(container: HTMLElement, camera: Camera): LabelLayer {
+  const layer = document.createElement('div');
+  layer.style.cssText =
+    'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:4;' +
+    "font-family:'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;";
+  container.append(layer);
+
+  const labels = new Map<string, Label>();
+  const tapListeners = new Set<(id: string) => void>();
+  const viewProj = new Matrix4();
+  const camPos = new Vector3();
+  const world = new Vector3();
+  const screen = { x: 0, y: 0, distance: 0 };
+
+  const onClick = (e: Event) => {
+    const tag = (e.target as Element | null)?.closest?.('[data-label-id]');
+    const id = tag?.getAttribute('data-label-id');
+    if (id) for (const cb of tapListeners) cb(id);
+  };
+  layer.addEventListener('click', onClick);
+
+  const make = (id: string): Label => {
+    const el = document.createElement('div');
+    el.setAttribute('data-label', '');
+    el.style.cssText =
+      'position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;' +
+      'transform-origin:50% 100%;will-change:transform;';
+    const bubble = document.createElement('div');
+    bubble.setAttribute('data-bubble', '');
+    bubble.style.cssText = BUBBLE_STYLE + 'display:none;';
+    const tag = document.createElement('div');
+    tag.setAttribute(UI_ATTR, '');
+    tag.setAttribute('data-label-id', id);
+    tag.style.cssText = TAG_STYLE;
+    const name = document.createElement('span');
+    name.style.fontSize = '13px';
+    const title = document.createElement('span');
+    title.style.cssText = 'font-size:10px;opacity:0.9;';
+    tag.append(name, title);
+    el.append(bubble, tag);
+    layer.append(el);
+    return {
+      el,
+      name,
+      title,
+      tag,
+      bubble,
+      bubbleUntil: 0,
+      shown: false,
+      bubbleShown: false,
+      transform: '',
+      z: -1,
+    };
+  };
+
+  return {
+    upsert(id, info) {
+      let l = labels.get(id);
+      if (!l) {
+        l = make(id);
+        labels.set(id, l);
+      }
+      const t = titleFor(info.level);
+      if (l.name.textContent !== info.nickname) l.name.textContent = info.nickname;
+      if (l.title.textContent !== t.name) {
+        l.title.textContent = t.name;
+        l.tag.style.cssText = TAG_STYLE + (t.top ? TOP_TAG_STYLE : '');
+      }
+    },
+    remove(id) {
+      labels.get(id)?.el.remove();
+      labels.delete(id);
+    },
+    say(id, text, kind, nowMs = performance.now()) {
+      const l = labels.get(id);
+      if (!l) return;
+      l.bubble.textContent = text;
+      l.bubble.style.fontSize = kind === 'emote' ? '24px' : '13px';
+      l.bubble.style.background = kind === 'emote' ? 'transparent' : '#fff';
+      l.bubble.style.boxShadow = kind === 'emote' ? 'none' : '0 2px 0 rgba(0,0,0,0.18)';
+      l.bubbleUntil = nowMs + BUBBLE_MS[kind];
+    },
+    update(positionOf, nowMs = performance.now(), size) {
+      const width = size?.width ?? container.clientWidth;
+      const height = size?.height ?? container.clientHeight;
+      camera.updateMatrixWorld();
+      viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      camera.getWorldPosition(camPos);
+      for (const [id, l] of labels) {
+        let visible =
+          positionOf(id, world) && projectToScreen(world, viewProj, camPos, width, height, screen);
+        const scale = visible ? labelScale(screen.distance) : 0;
+        visible &&= scale > 0;
+        if (visible !== l.shown) {
+          l.el.style.display = visible ? 'flex' : 'none';
+          l.shown = visible;
+        }
+        const bubbleOn = visible && nowMs < l.bubbleUntil;
+        if (bubbleOn !== l.bubbleShown) {
+          l.bubble.style.display = bubbleOn ? 'block' : 'none';
+          l.bubbleShown = bubbleOn;
+        }
+        if (!visible) continue;
+        const transform = `translate3d(${Math.round(screen.x)}px,${Math.round(screen.y)}px,0) translate(-50%,-100%) scale(${scale.toFixed(2)})`;
+        if (transform !== l.transform) {
+          l.el.style.transform = transform;
+          l.transform = transform;
+        }
+        // 가까운 이름표가 위에
+        const z = Math.max(0, 1000 - Math.round(screen.distance * 10));
+        if (z !== l.z) {
+          l.el.style.zIndex = String(z);
+          l.z = z;
+        }
+      }
+    },
+    onTapName(cb) {
+      tapListeners.add(cb);
+      return () => tapListeners.delete(cb);
+    },
+    dispose() {
+      layer.removeEventListener('click', onClick);
+      tapListeners.clear();
+      labels.clear();
+      layer.remove();
+    },
+  };
+}

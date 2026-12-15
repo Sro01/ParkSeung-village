@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { UI_ATTR } from '@/input/actions';
+import { createLabelLayer, labelScale, projectToScreen, titleFor } from './labels';
+
+function camera() {
+  const cam = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+  cam.position.set(0, 2, 10);
+  cam.lookAt(0, 2, 0);
+  cam.updateMatrixWorld();
+  return cam;
+}
+
+function viewProj(cam: PerspectiveCamera) {
+  return new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+}
+
+describe('projectToScreen', () => {
+  const cam = camera();
+  const vp = viewProj(cam);
+  const out = { x: 0, y: 0, distance: 0 };
+
+  it('정면 점은 화면 가운데', () => {
+    expect(projectToScreen(new Vector3(0, 2, 0), vp, cam.position, 844, 390, out)).toBe(true);
+    expect(out.x).toBeCloseTo(422);
+    expect(out.y).toBeCloseTo(195);
+    expect(out.distance).toBeCloseTo(10);
+  });
+
+  it('위쪽 점은 화면 위(y가 작다)', () => {
+    projectToScreen(new Vector3(0, 3, 0), vp, cam.position, 844, 390, out);
+    expect(out.y).toBeLessThan(195);
+  });
+
+  it('카메라 뒤는 숨김', () => {
+    expect(projectToScreen(new Vector3(0, 2, 20), vp, cam.position, 844, 390, out)).toBe(false);
+  });
+
+  it('화면 밖(옆으로 멀리)은 숨김', () => {
+    expect(projectToScreen(new Vector3(100, 2, 0), vp, cam.position, 844, 390, out)).toBe(false);
+  });
+});
+
+describe('labelScale', () => {
+  it('가까우면 1, 멀수록 작아지고 상한 밖은 0', () => {
+    expect(labelScale(5)).toBe(1);
+    expect(labelScale(20)).toBeLessThan(1);
+    expect(labelScale(20)).toBeGreaterThan(0);
+    expect(labelScale(40)).toBe(0);
+  });
+});
+
+describe('titleFor', () => {
+  it('친밀도 단계 이름, 7단계는 집사', () => {
+    expect(titleFor(1)).toEqual({ name: '낯선 주민', top: false });
+    expect(titleFor(7)).toEqual({ name: '집사', top: true });
+    expect(titleFor(99).name).toBe('집사');
+  });
+});
+
+describe('createLabelLayer', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('채팅 문구는 글자로만 들어간다(HTML 주입 없음)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layer = createLabelLayer(container, camera());
+    layer.upsert('a', { nickname: '<b>철수</b>', level: 1 });
+    layer.say('a', '<img src=x onerror=alert(1)>', 'chat', 0);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(container.textContent).toContain('<b>철수</b>');
+    layer.dispose();
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it('이름표에 data-ui, 탭하면 onTapName(id)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layer = createLabelLayer(container, camera());
+    const onTap = vi.fn();
+    layer.onTapName(onTap);
+    layer.upsert('a', { nickname: '영희', level: 7 });
+    const tag = container.querySelector(`[${UI_ATTR}]`);
+    expect(tag).not.toBeNull();
+    tag?.dispatchEvent(new Event('click', { bubbles: true }));
+    expect(onTap).toHaveBeenCalledWith('a');
+    expect(container.textContent).toContain('집사');
+    layer.dispose();
+  });
+
+  it('말풍선은 시간이 지나면 사라지고, 보이지 않는 주민의 표는 숨긴다', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const cam = camera();
+    const layer = createLabelLayer(container, cam);
+    layer.upsert('a', { nickname: '영희', level: 2 });
+    layer.say('a', '애옹', 'phrase', 1000);
+    const at = new Vector3(0, 2, 0);
+    layer.update((id, out) => (id === 'a' ? (out.copy(at), true) : false), 1500, {
+      width: 844,
+      height: 390,
+    });
+    const bubble = container.querySelector<HTMLElement>('[data-bubble]');
+    expect(bubble?.style.display).not.toBe('none');
+    layer.update((_, out) => (out.copy(at), true), 1000 + 60_000, { width: 844, height: 390 });
+    expect(bubble?.style.display).toBe('none');
+    layer.update(() => false, 1000 + 60_001, { width: 844, height: 390 });
+    const label = container.querySelector<HTMLElement>('[data-label]');
+    expect(label?.style.display).toBe('none');
+    layer.dispose();
+  });
+});

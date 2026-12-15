@@ -1,0 +1,318 @@
+import {
+  AnimationMixer,
+  Group,
+  LoopOnce,
+  LoopRepeat,
+  Mesh,
+  MeshStandardMaterial,
+  type AnimationAction,
+  type AnimationClip,
+  type Object3D,
+} from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { CatStateName, Vec2 } from '@psv/shared';
+import { loadGltf } from '../assets';
+import { disposeObject } from '../dispose';
+import { createBlobShadow } from '../engine';
+
+export const CAT_URL = '/models/seungjil.glb';
+
+/** 씅질이 glb의 클립 20개(shared-list Task 12) */
+export const CAT_CLIPS = [
+  'idle',
+  'walk',
+  'run',
+  'sit',
+  'loaf',
+  'groom',
+  'nap',
+  'meow',
+  'eat',
+  'patReact',
+  'petReact',
+  'purr',
+  'rub',
+  'followWalk',
+  'held',
+  'lapSit',
+  'hiss',
+  'bite',
+  'wailFollow',
+  'hide',
+] as const;
+export type CatClip = (typeof CAT_CLIPS)[number];
+
+/** 서버 CatState.state → 기본 클립(shared-list Task 6 대응표). 움직임에 따른 바꿈은 catClipFor */
+export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loop: boolean }>> = {
+  idle: { clip: 'idle', loop: true },
+  wander: { clip: 'walk', loop: true },
+  goHome: { clip: 'walk', loop: true },
+  approach: { clip: 'walk', loop: true },
+  nap: { clip: 'nap', loop: true },
+  groom: { clip: 'groom', loop: true },
+  loaf: { clip: 'loaf', loop: true },
+  demand: { clip: 'meow', loop: true },
+  eat: { clip: 'eat', loop: true },
+  reactPat: { clip: 'patReact', loop: false },
+  reactPet: { clip: 'petReact', loop: false },
+  purr: { clip: 'purr', loop: true },
+  rub: { clip: 'rub', loop: false },
+  chase: { clip: 'wailFollow', loop: true },
+  follow: { clip: 'followWalk', loop: true },
+  held: { clip: 'held', loop: true },
+  lapSit: { clip: 'lapSit', loop: true },
+  hiss: { clip: 'hiss', loop: false },
+  bite: { clip: 'bite', loop: false },
+};
+
+const MOVING_SPEED = 0.15;
+// 걷기 클립은 자연 속도가 0.52m/s라 1.6m/s 배회를 걷기로 맞추려면 많이 빨리 돌려야 한다. 이보다 빠르면 run
+const WALK_MAX_SPEED = 1.8;
+// 대응표 그대로: 추격은 우다다(3m/s 이상)일 때만 run, 그 아래는 울며 따라오기
+const CHASE_RUN_SPEED = 3;
+const GAIT: Readonly<
+  Record<'walk' | 'followWalk' | 'wailFollow' | 'run', { natural: number; max: number }>
+> = {
+  walk: { natural: 0.52, max: 2.4 },
+  followWalk: { natural: 0.52, max: 2.4 },
+  wailFollow: { natural: 0.52, max: 3.2 },
+  run: { natural: 2.5, max: 1.8 },
+};
+const MIN_TIME_SCALE = 0.6;
+const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set(['sit', 'loaf', 'nap', 'hide', 'lapSit']);
+
+const gait = (clip: keyof typeof GAIT, speed: number) => ({
+  clip,
+  loop: true,
+  timeScale: Math.min(GAIT[clip].max, Math.max(MIN_TIME_SCALE, speed / GAIT[clip].natural)),
+});
+
+/** 상태와 실제 이동 속도(m/s) → 재생할 클립·반복 여부·재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
+export function catClipFor(
+  state: CatStateName,
+  speed: number,
+): { clip: CatClip; loop: boolean; timeScale: number } {
+  const moving = speed >= MOVING_SPEED;
+  switch (state) {
+    case 'wander':
+    case 'goHome':
+    case 'approach':
+      return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('walk', speed);
+    case 'chase':
+      if (speed >= CHASE_RUN_SPEED) return gait('run', speed);
+      return moving ? gait('wailFollow', speed) : { clip: 'meow', loop: true, timeScale: 1 };
+    case 'follow':
+      if (!moving) return { clip: 'idle', loop: true, timeScale: 1 };
+      return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('followWalk', speed);
+    case 'demand':
+      if (moving) return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('walk', speed);
+      return { clip: 'meow', loop: true, timeScale: 1 };
+    default:
+      return { ...CAT_STATE_CLIPS[state], timeScale: 1 };
+  }
+}
+
+/** a에서 b로 짧은 쪽으로 k(0~1)만큼 돈 각도 */
+export function smoothAngle(a: number, b: number, k: number): number {
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + diff * k;
+}
+
+export interface CatView {
+  /** 씬에 넣는 그룹(몸·그림자). 그룹 자체는 원점에 두고 setPose로 움직인다 */
+  readonly root: Group;
+  readonly state: CatStateName;
+  /** speed를 주면 그 값으로, 없으면 setPose 변화로 추정한 속도로 걷기·달리기를 고른다 */
+  setState(state: CatStateName, opts?: { speed?: number }): void;
+  /** 서버 위치·방향(틱마다). 프레임 사이는 부드럽게 따라간다. 5m 넘게 뛰면 바로 옮긴다 */
+  setPose(pos: Vec2, y: number, facing: number): void;
+  /** held·lapSit 때 주민의 받침 노드(ResidentView.anchor)에 붙인다. null이면 떼어 제자리로 */
+  attachTo(anchor: Object3D | null): void;
+  /** 상태가 바뀔 때(소리는 조립 쪽이 이 콜백에서 낸다). 반환값은 해제 */
+  onStateChange(cb: (next: CatStateName, prev: CatStateName) => void): () => void;
+  update(dtMs: number): void;
+  dispose(): void;
+}
+
+const POSE_TAU_MS = 100;
+const FACING_TAU_MS = 90;
+const SPEED_TAU_MS = 200;
+const SNAP_DIST = 5;
+const STILL_AFTER_MS = 350;
+
+/** 검정 털 가장자리에 옅은 푸른 테두리(시선과 면이 비스듬할수록 밝게). 셰이더 몇 줄이라 추가 드로우콜 없음 */
+function addRim(material: MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      float psvRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+      totalEmissiveRadiance += vec3(0.10, 0.13, 0.20) * psvRim;`,
+    );
+  };
+  material.customProgramCacheKey = () => 'psvCatRim';
+}
+
+export async function createCatView(): Promise<CatView> {
+  const gltf = await loadGltf(CAT_URL);
+  const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
+
+  const root = new Group();
+  root.name = 'CatView';
+  const body = cloneSkinned(gltf.scene);
+  body.name = 'Seungjil';
+  // 털 재질만 복제해 테두리 셰이더를 단다(원본은 미니게임과 공유)
+  body.traverse((o) => {
+    if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
+    if (o.material.name !== 'SeungjilFur') return;
+    const fur = o.material.clone();
+    addRim(fur);
+    o.material = fur;
+  });
+  const blob = createBlobShadow(0.28);
+  root.add(body, blob);
+
+  const mixer = new AnimationMixer(body);
+  const actions = new Map<string, AnimationAction>();
+  const actionOf = (clip: CatClip) => {
+    let a = actions.get(clip);
+    const c = clips.get(clip);
+    if (!a && c) {
+      a = mixer.clipAction(c);
+      actions.set(clip, a);
+    }
+    return a;
+  };
+
+  let state: CatStateName = 'idle';
+  let forcedSpeed: number | undefined;
+  let current: { clip: CatClip; action: AnimationAction; loop: boolean } | null = null;
+  let onceDone = false;
+  const listeners = new Set<(next: CatStateName, prev: CatStateName) => void>();
+
+  const cur = { x: 0, y: 0, z: 0, facing: 0 };
+  const target = { x: 0, y: 0, z: 0, facing: 0 };
+  let hasPose = false;
+  let clock = 0;
+  let lastMoveAt = 0;
+  let speed = 0;
+  let attached: Object3D | null = null;
+  let disposed = false;
+
+  const play = (clip: CatClip, loop: boolean, timeScale: number) => {
+    const next = actionOf(clip);
+    if (!next) return;
+    if (current?.action === next && current.loop === loop) {
+      next.timeScale = timeScale;
+      return;
+    }
+    next.reset();
+    next.setLoop(loop ? LoopRepeat : LoopOnce, Infinity);
+    next.clampWhenFinished = !loop;
+    next.timeScale = timeScale;
+    next.play();
+    if (current && current.action !== next) {
+      const floor = FLOOR_CLIPS.has(current.clip) || FLOOR_CLIPS.has(clip);
+      current.action.crossFadeTo(next, floor ? 0.35 : 0.18, false);
+    }
+    current = { clip, action: next, loop };
+  };
+
+  const applyPose = () => {
+    body.position.set(cur.x, cur.y, cur.z);
+    body.rotation.y = cur.facing;
+    blob.position.set(cur.x, cur.y + 0.01, cur.z);
+  };
+
+  const refreshClip = () => {
+    if (onceDone) {
+      play('idle', true, 1);
+      return;
+    }
+    const pick = catClipFor(state, forcedSpeed ?? speed);
+    play(pick.clip, pick.loop, pick.timeScale);
+  };
+
+  play('idle', true, 1);
+
+  return {
+    root,
+    get state() {
+      return state;
+    },
+    setState(next, opts = {}) {
+      forcedSpeed = opts.speed;
+      if (next === state) return;
+      const prev = state;
+      state = next;
+      onceDone = false;
+      refreshClip();
+      for (const cb of listeners) cb(next, prev);
+    },
+    setPose(pos, y, facing) {
+      if (!hasPose) {
+        Object.assign(cur, { x: pos.x, y, z: pos.z, facing });
+        hasPose = true;
+      } else {
+        const d = Math.hypot(pos.x - target.x, pos.z - target.z);
+        if (d > 1e-4) {
+          const dt = Math.max(16, clock - lastMoveAt);
+          const inst = d / (dt / 1000);
+          speed += (Math.min(inst, 12) - speed) * Math.min(1, dt / SPEED_TAU_MS);
+          lastMoveAt = clock;
+        }
+      }
+      Object.assign(target, { x: pos.x, y, z: pos.z, facing });
+      if (Math.hypot(target.x - cur.x, target.z - cur.z) > SNAP_DIST) Object.assign(cur, target);
+      if (!attached) applyPose();
+    },
+    attachTo(anchor) {
+      if (anchor === attached) return;
+      attached = anchor;
+      if (anchor) {
+        anchor.add(body);
+        body.position.set(0, 0, 0);
+        body.rotation.set(0, 0, 0);
+        blob.visible = false;
+      } else {
+        root.add(body);
+        Object.assign(cur, target);
+        blob.visible = true;
+        applyPose();
+      }
+    },
+    onStateChange(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    update(dtMs) {
+      if (disposed) return;
+      clock += dtMs;
+      if (clock - lastMoveAt > STILL_AFTER_MS) speed *= Math.exp(-dtMs / SPEED_TAU_MS);
+      if (!attached && hasPose) {
+        const k = 1 - Math.exp(-dtMs / POSE_TAU_MS);
+        cur.x += (target.x - cur.x) * k;
+        cur.y += (target.y - cur.y) * k;
+        cur.z += (target.z - cur.z) * k;
+        cur.facing = smoothAngle(cur.facing, target.facing, 1 - Math.exp(-dtMs / FACING_TAU_MS));
+        applyPose();
+      }
+      if (current && !current.loop && !onceDone) {
+        const len = current.action.getClip().duration;
+        if (current.action.time >= len - 1e-3) onceDone = true;
+      }
+      refreshClip();
+      mixer.update(dtMs / 1000);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      listeners.clear();
+      mixer.stopAllAction();
+      if (attached) root.add(body);
+      attached = null;
+      // 씅질이 glb 원본은 앱 내내 캐시: 복제본과 복제한 털 재질만 해제된다
+      disposeObject(root);
+    },
+  };
+}
