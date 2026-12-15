@@ -1,6 +1,6 @@
 import { levelForPoints } from '@psv/game-core';
 import { MAPS } from '@psv/shared';
-import { LogOut, Settings as SettingsIcon, Smile, Trophy, Users } from 'lucide-react';
+import { BookOpen, LogOut, Settings as SettingsIcon, Shirt, Smile, Trophy, Users } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { bindSandboxMinimap, useSandboxHud } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
@@ -95,6 +95,8 @@ function ActionArea() {
   const setChatOpen = useSandboxHud((s) => s.setChatOpen);
   const openRankings = useSessionStore((s) => s.openRankings);
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
+  const openWardrobe = useSessionStore((s) => s.openWardrobe);
+  const openCollection = useSessionStore((s) => s.openCollection);
   return (
     <div
       data-ui
@@ -103,6 +105,12 @@ function ActionArea() {
       <div className="flex gap-2">
         <GameButton variant="secondary" aria-label="이모티콘·채팅" onClick={() => setChatOpen(true)}>
           <Smile aria-hidden />
+        </GameButton>
+        <GameButton variant="secondary" aria-label="옷장" onClick={openWardrobe}>
+          <Shirt aria-hidden />
+        </GameButton>
+        <GameButton variant="secondary" aria-label="도감" onClick={openCollection}>
+          <BookOpen aria-hidden />
         </GameButton>
         <GameButton variant="secondary" aria-label="랭킹" onClick={openRankings}>
           <Trophy aria-hidden />

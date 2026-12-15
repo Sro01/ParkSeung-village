@@ -13,6 +13,7 @@ import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameCanvas } from '@/ui/components/GameCanvas';
 import { GameToaster } from '@/ui/components/Toast';
+import { Collection } from '@/ui/screens/Collection';
 import { Lobby } from '@/ui/screens/Lobby';
 import { MinigameHud } from '@/ui/screens/MinigameHud';
 import { MinigameResult } from '@/ui/screens/MinigameResult';
@@ -20,6 +21,7 @@ import { Onboarding } from '@/ui/screens/Onboarding';
 import { Rankings } from '@/ui/screens/Rankings';
 import { SandboxHud } from '@/ui/screens/SandboxHud';
 import { Settings } from '@/ui/screens/Settings';
+import { Wardrobe } from '@/ui/screens/Wardrobe';
 
 export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -76,6 +78,8 @@ export function App() {
           {screen === 'minigame' && <MinigameHud />}
           {screen === 'minigameResult' && <MinigameResult />}
           {screen === 'rankings' && <Rankings />}
+          {screen === 'wardrobe' && <Wardrobe />}
+          {screen === 'collection' && <Collection />}
         </main>
         <Settings />
         {isPortrait(size) && <RotateNotice />}

@@ -1,5 +1,15 @@
 import { CODE_ALPHABET, normalizeCode, VILLAGE_CODE_LENGTH, type MapId } from '@psv/shared';
-import { Building2, Copy, Home, Plus, Settings as SettingsIcon, Trophy, Users } from 'lucide-react';
+import {
+  BookOpen,
+  Building2,
+  Copy,
+  Home,
+  Plus,
+  Settings as SettingsIcon,
+  Shirt,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import type { ApiError } from '@/net/api';
 import { useProgressStore } from '@/store/progress';
@@ -61,6 +71,8 @@ export function Lobby() {
   const connecting = useRoomStore((s) => s.status === 'connecting');
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
   const openRankings = useSessionStore((s) => s.openRankings);
+  const openWardrobe = useSessionStore((s) => s.openWardrobe);
+  const openCollection = useSessionStore((s) => s.openCollection);
 
   const [error, setError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -94,6 +106,14 @@ export function Lobby() {
         <h1 className="text-outline text-3xl font-black text-white">박승마을</h1>
         <p className="min-w-0 flex-1 truncate text-lg font-extrabold">{nickname}님, 어서 와요!</p>
         {busy && <p className="text-base font-extrabold text-ink/70">들어가는 중…</p>}
+        <GameButton variant="secondary" onClick={openWardrobe}>
+          <Shirt aria-hidden />
+          옷장
+        </GameButton>
+        <GameButton variant="secondary" onClick={openCollection}>
+          <BookOpen aria-hidden />
+          도감
+        </GameButton>
         <GameButton variant="secondary" onClick={openRankings}>
           <Trophy aria-hidden />
           랭킹

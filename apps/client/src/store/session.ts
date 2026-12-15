@@ -8,7 +8,14 @@ import { refreshRankings } from './rankings';
 
 /** 화면 값. 새 화면을 만드는 담당이 여기에 값을 더하고 App.tsx의 분기에 화면을 꽂는다 */
 export type Screen =
-  'onboarding' | 'lobby' | 'sandbox' | 'minigame' | 'minigameResult' | 'rankings';
+  | 'onboarding'
+  | 'lobby'
+  | 'sandbox'
+  | 'minigame'
+  | 'minigameResult'
+  | 'rankings'
+  | 'wardrobe'
+  | 'collection';
 
 export interface RoomInfo {
   kind: RoomKind;
@@ -56,6 +63,8 @@ interface SessionState {
   returnTo: Screen;
   /** 랭킹을 닫으면 돌아갈 화면 */
   rankingsFrom: Screen;
+  /** 옷장·도감을 닫으면 돌아갈 화면 */
+  closetFrom: Screen;
   goTo(screen: Screen): void;
   setRoom(room: RoomInfo | null): void;
   setSettingsOpen(open: boolean): void;
@@ -71,6 +80,11 @@ interface SessionState {
   leaveMinigame(): void;
   openRankings(): void;
   closeRankings(): void;
+  openWardrobe(): void;
+  openCollection(): void;
+  /** 옷장·도감 닫기(연 화면으로 돌아감) */
+  closeWardrobe(): void;
+  closeCollection(): void;
   clearVillageGrowth(): void;
 }
 
@@ -88,18 +102,20 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   villageGrowth: null,
   returnTo: 'lobby',
   rankingsFrom: 'lobby',
+  closetFrom: 'lobby',
   goTo: (screen) => set({ screen }),
   setRoom: (room) => set({ room }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   enterSandbox: (room) => set({ room, screen: 'sandbox' }),
   leaveSandbox() {
-    const { screen, returnTo, rankingsFrom } = get();
+    const { screen, returnTo, rankingsFrom, closetFrom } = get();
     const away = (s: Screen): Screen => (s === 'sandbox' ? 'lobby' : s);
     set({
       room: null,
       screen: away(screen),
       returnTo: away(returnTo),
       rankingsFrom: away(rankingsFrom),
+      closetFrom: away(closetFrom),
     });
   },
 
@@ -156,8 +172,19 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     set({ screen: get().rankingsFrom });
   },
 
+  openWardrobe: () => openCloset('wardrobe'),
+  openCollection: () => openCloset('collection'),
+  closeWardrobe: () => set({ screen: get().closetFrom }),
+  closeCollection: () => set({ screen: get().closetFrom }),
+
   clearVillageGrowth: () => set({ villageGrowth: null }),
 }));
+
+function openCloset(target: 'wardrobe' | 'collection'): void {
+  const { screen } = useSessionStore.getState();
+  if (screen === 'wardrobe' || screen === 'collection') return;
+  useSessionStore.setState({ screen: target, closetFrom: screen });
+}
 
 function finishMinigame(id: MinigameId, score: number, durationMs: number, token: number): void {
   const progress = useProgressStore.getState().progress;
