@@ -1,0 +1,8 @@
+prototype/
+assets/
+assets-src/
+docs/
+dist/
+node_modules/
+pnpm-lock.yaml
+apps/client/public/
