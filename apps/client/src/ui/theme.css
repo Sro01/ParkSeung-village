@@ -1,0 +1,127 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans:
+    'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', '맑은 고딕',
+    system-ui, sans-serif;
+
+  --color-ink: #1d1a2f;
+  --color-sky: #8fd3ff;
+  --color-sky-deep: #5fb6ee;
+  --color-grass: #5cc84a;
+  --color-grass-deep: #3a9a2c;
+  --color-paper: #fff8e8;
+  --color-paper-deep: #e9d9b4;
+
+  --color-primary: #2f9bff;
+  --color-primary-deep: #1767c4;
+  --color-secondary: #ffffff;
+  --color-secondary-deep: #b9c1d3;
+  --color-danger: #ff5252;
+  --color-danger-deep: #c42d2d;
+  --color-accent: #ffd23f;
+  --color-accent-deep: #d39b00;
+  --color-royal: #b257e8;
+  --color-royal-deep: #7d2fb5;
+
+  --radius-game: 1rem;
+  --radius-game-lg: 1.5rem;
+
+  --text-shadow-game: 0 2px 0 rgb(0 0 0 / 0.28);
+}
+
+/* 테스트·기기별 조정을 위해 env()를 변수로 한 번 감싼다(인라인 스타일로 덮어 노치를 흉내 낸다) */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+@utility safe-top {
+  padding-top: var(--safe-top);
+}
+@utility safe-right {
+  padding-right: var(--safe-right);
+}
+@utility safe-bottom {
+  padding-bottom: var(--safe-bottom);
+}
+@utility safe-left {
+  padding-left: var(--safe-left);
+}
+
+/* 눌리는 블록: 아래 그림자가 두께 역할을 하고 누르면 그만큼 내려앉는다 */
+@utility game-press {
+  box-shadow: 0 5px 0 0 var(--press-color, var(--color-ink));
+  transition:
+    translate 70ms ease-out,
+    box-shadow 70ms ease-out;
+  &:active:not(:disabled),
+  &[data-pressed]:not(:disabled) {
+    translate: 0 4px;
+    box-shadow: 0 1px 0 0 var(--press-color, var(--color-ink));
+  }
+}
+
+@utility text-outline {
+  text-shadow:
+    -3px -3px 0 var(--color-ink),
+    3px -3px 0 var(--color-ink),
+    -3px 3px 0 var(--color-ink),
+    3px 3px 0 var(--color-ink),
+    0 -3px 0 var(--color-ink),
+    0 3px 0 var(--color-ink),
+    -3px 0 0 var(--color-ink),
+    3px 0 0 var(--color-ink),
+    0 7px 0 var(--color-ink);
+}
+
+@layer base {
+  html,
+  body {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    background: var(--color-sky);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-weight: 700;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable='true'] {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+  }
+
+  #root {
+    position: fixed;
+    inset: 0;
+  }
+
+  .app-root {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--app-w, 100vw);
+    height: var(--app-h, 100dvh);
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+  }
+}
