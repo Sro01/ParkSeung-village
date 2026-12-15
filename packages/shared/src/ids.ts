@@ -31,3 +31,27 @@ export const INTERACTION_IDS = [
   'napTogether',
 ] as const;
 export type InteractionId = (typeof INTERACTION_IDS)[number];
+
+/** 씅질이 상태 이름(서버 CatState.state로 동기화). 순서 = 상태 번호라 새 이름은 끝에 붙인다 */
+export const CAT_STATE_NAMES = [
+  'idle',
+  'wander',
+  'goHome',
+  'nap',
+  'groom',
+  'loaf',
+  'approach',
+  'demand',
+  'eat',
+  'reactPat',
+  'chase',
+  'follow',
+  'held',
+  'lapSit',
+  'hiss',
+  'bite',
+  'reactPet',
+  'purr',
+  'rub',
+] as const;
+export type CatStateName = (typeof CAT_STATE_NAMES)[number];

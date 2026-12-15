@@ -1,4 +1,4 @@
-import type { InteractionId } from './ids';
+import type { CatStateName, InteractionId } from './ids';
 
 export interface InteractionDef {
   id: InteractionId;
@@ -9,6 +9,10 @@ export interface InteractionDef {
   affinity: number;
   dailyLimit: number;
   needsItem: 'bugeo' | 'churu' | null;
+  /** 씅질이가 들어갈 상태. 독점이면 follow(곁에서 따라 걷기)·held(대상 위치에 붙기) */
+  catReaction: CatStateName;
+  /** 만지는 상호작용이라 물기·하악질 판정을 거치는지 */
+  touches: boolean;
 }
 
 // 하루 상한 60 안에서 단계가 오를수록 고를 수 있는 선택지가 늘도록, 한 상호작용으로 상한을 다 채우지 못하게 잡았다.
@@ -22,6 +26,8 @@ const DEFS = {
     affinity: 4,
     dailyLimit: 3,
     needsItem: 'bugeo',
+    catReaction: 'eat',
+    touches: false,
   },
   pat: {
     id: 'pat',
@@ -32,6 +38,8 @@ const DEFS = {
     affinity: 3,
     dailyLimit: 5,
     needsItem: null,
+    catReaction: 'reactPat',
+    touches: true,
   },
   giveChuru: {
     id: 'giveChuru',
@@ -42,6 +50,8 @@ const DEFS = {
     affinity: 6,
     dailyLimit: 2,
     needsItem: 'churu',
+    catReaction: 'eat',
+    touches: false,
   },
   petHead: {
     id: 'petHead',
@@ -52,6 +62,8 @@ const DEFS = {
     affinity: 3,
     dailyLimit: 4,
     needsItem: null,
+    catReaction: 'reactPet',
+    touches: true,
   },
   scratchChin: {
     id: 'scratchChin',
@@ -62,6 +74,8 @@ const DEFS = {
     affinity: 4,
     dailyLimit: 3,
     needsItem: null,
+    catReaction: 'reactPet',
+    touches: true,
   },
   rubLegs: {
     id: 'rubLegs',
@@ -72,6 +86,8 @@ const DEFS = {
     affinity: 4,
     dailyLimit: 3,
     needsItem: null,
+    catReaction: 'rub',
+    touches: false,
   },
   walk: {
     id: 'walk',
@@ -82,6 +98,8 @@ const DEFS = {
     affinity: 10,
     dailyLimit: 1,
     needsItem: null,
+    catReaction: 'follow',
+    touches: false,
   },
   scratchBack: {
     id: 'scratchBack',
@@ -92,6 +110,8 @@ const DEFS = {
     affinity: 5,
     dailyLimit: 3,
     needsItem: null,
+    catReaction: 'reactPet',
+    touches: true,
   },
   hold: {
     id: 'hold',
@@ -102,6 +122,8 @@ const DEFS = {
     affinity: 10,
     dailyLimit: 1,
     needsItem: null,
+    catReaction: 'held',
+    touches: false,
   },
   scratchCrown: {
     id: 'scratchCrown',
@@ -112,6 +134,8 @@ const DEFS = {
     affinity: 6,
     dailyLimit: 2,
     needsItem: null,
+    catReaction: 'purr',
+    touches: true,
   },
   lapSit: {
     id: 'lapSit',
@@ -122,6 +146,8 @@ const DEFS = {
     affinity: 8,
     dailyLimit: 1,
     needsItem: null,
+    catReaction: 'lapSit',
+    touches: false,
   },
   napTogether: {
     id: 'napTogether',
@@ -132,7 +158,18 @@ const DEFS = {
     affinity: 10,
     dailyLimit: 1,
     needsItem: null,
+    catReaction: 'lapSit',
+    touches: false,
   },
 } satisfies { [K in InteractionId]: InteractionDef & { id: K } };
 
 export const INTERACTIONS: Readonly<Record<InteractionId, InteractionDef>> = DEFS;
+
+/** exclusive: true인 상호작용 id(산책·안기 등 한 사람이 데려가는 것) */
+export type ExclusiveInteractionId = {
+  [K in InteractionId]: (typeof DEFS)[K]['exclusive'] extends true ? K : never;
+}[InteractionId];
+
+export function isExclusiveInteraction(id: InteractionId): id is ExclusiveInteractionId {
+  return INTERACTIONS[id].exclusive;
+}

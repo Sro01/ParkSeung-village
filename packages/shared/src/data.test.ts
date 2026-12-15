@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   AFFINITY_LEVELS,
   BODY_PARTS,
+  CAT_STATE_NAMES,
   CODE_ALPHABET,
   DAILY_AFFINITY_CAP,
   DEFAULT_OUTFIT,
@@ -75,6 +76,21 @@ describe('상호작용', () => {
       expect(INTERACTIONS[id].id).toBe(id);
       expect(INTERACTIONS[id].minLevel).toBe(expected[id]);
     }
+  });
+
+  test('모든 상호작용의 catReaction이 CAT_STATE_NAMES 안', () => {
+    for (const def of Object.values(INTERACTIONS)) {
+      expect(CAT_STATE_NAMES).toContain(def.catReaction);
+    }
+  });
+
+  test('독점 상호작용의 씅질이 반응은 따라 걷기 또는 안기기, 만지는 판정 없음', () => {
+    for (const def of Object.values(INTERACTIONS).filter((d) => d.exclusive)) {
+      expect(['follow', 'held']).toContain(def.catReaction);
+      expect(def.touches).toBe(false);
+    }
+    expect(INTERACTIONS.walk.catReaction).toBe('follow');
+    expect(INTERACTIONS.hold.catReaction).toBe('held');
   });
 
   test('필요 아이템: 북어 드리기는 북어, 츄르 주기는 츄르, 나머지는 없음', () => {

@@ -4,6 +4,7 @@ import {
   MAPS,
   MINIGAME_IDS,
   PARKSEUNG_PROP_KINDS,
+  PLAYER_WALK_SPEED,
   PROP_FOOTPRINTS,
   VILLAGE_DECORATIONS,
   cellOf,
@@ -194,10 +195,10 @@ describe('박승마을', () => {
     expect(map.groundBugeoSpots.length).toBeGreaterThanOrEqual(6);
   });
 
-  test('끝에서 끝까지 4m/s로 60초 이내(대각선 240m 이하)', () => {
+  test('끝에서 끝까지 걷기 속도로 60초 이내', () => {
     const w = map.widthCells * map.cellSize;
     const d = map.depthCells * map.cellSize;
-    expect(Math.hypot(w, d)).toBeLessThanOrEqual(240);
+    expect(Math.hypot(w, d)).toBeLessThanOrEqual(PLAYER_WALK_SPEED * 60);
   });
 
   test('101동 포털이 있고 평지', () => {

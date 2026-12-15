@@ -145,10 +145,7 @@ class MinHeap {
   }
 }
 
-/**
- * 8방향 격자 A*. 돌려주는 점 목록에 출발점은 없고 마지막 점은 항상 to 그대로다.
- * 같은 칸이면 [to]. 출발·도착이 막힌 칸(격자 밖 포함)이거나 길이 없으면 null.
- */
+/** 8방향 격자 A*. 출발점 빼고 to로 끝나는 점 목록, 막힌 끝점·길 없음이면 null. */
 export function findPath(map: MapDef, from: Vec2, to: Vec2): Vec2[] | null {
   if (!isWalkable(map, from) || !isWalkable(map, to)) return null;
   const s = cellOf(map, from);
