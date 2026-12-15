@@ -1,0 +1,31 @@
+import type { Vec2 } from '@psv/shared';
+
+const LEFT = ['KeyA', 'ArrowLeft'];
+const RIGHT = ['KeyD', 'ArrowRight'];
+const UP = ['KeyW', 'ArrowUp'];
+const DOWN = ['KeyS', 'ArrowDown'];
+
+export const MOVE_KEYS: ReadonlySet<string> = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN]);
+export const ACT_KEYS: ReadonlySet<string> = new Set(['KeyE', 'Space']);
+export const MINIMAP_KEY = 'KeyM';
+
+const any = (pressed: ReadonlySet<string>, codes: string[]) => codes.some((c) => pressed.has(c));
+
+/** 눌린 키(KeyboardEvent.code) → move. 반대 키는 상쇄, 대각선은 길이 1. */
+export function keysToMove(pressed: ReadonlySet<string>): Vec2 {
+  const x = Number(any(pressed, RIGHT)) - Number(any(pressed, LEFT));
+  const z = Number(any(pressed, DOWN)) - Number(any(pressed, UP));
+  const len = Math.hypot(x, z);
+  return len === 0 ? { x: 0, z: 0 } : { x: x / len, z: z / len };
+}
+
+/** 채팅 입력처럼 글자를 치는 곳의 키는 게임 입력으로 쓰지 않는다. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT')
+  );
+}
