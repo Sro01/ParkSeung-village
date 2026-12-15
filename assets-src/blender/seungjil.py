@@ -25,19 +25,20 @@ V = Vector
 
 # ---------- 색 (선형 RGB) ----------
 
-FUR_BASE = C.srgb((17, 18, 23))
-FUR_SHEEN = C.srgb((50, 57, 78))
-FUR_WARM = C.srgb((36, 29, 27))
-SOCKET = C.srgb((6, 6, 8))
-PUPIL = C.srgb((4, 5, 4))
-IRIS_RIM = C.srgb((96, 102, 58))
-IRIS_MID = C.srgb((140, 140, 90))
-IRIS_GLOW = C.srgb((124, 142, 64))
-EAR_INNER = C.srgb((58, 56, 62))
+FUR_BASE = C.srgb((10, 10, 12))
+FUR_SHEEN = C.srgb((34, 38, 52))
+FUR_WARM = C.srgb((17, 13, 12))
+SOCKET = C.srgb((4, 4, 5))
+PUPIL = C.srgb((3, 3, 3))
+IRIS_RIM = C.srgb((108, 110, 70))
+IRIS_MID = C.srgb((150, 148, 100))
+IRIS_GLOW = C.srgb((96, 100, 52))
+EAR_INNER = C.srgb((46, 44, 50))
 WHITE = C.srgb((236, 236, 230))
-NOSE = C.srgb((30, 27, 29))
-BRIDGE = C.srgb((46, 48, 60))
-PAD = C.srgb((34, 36, 46))
+NOSE = C.srgb((7, 6, 7))
+BRIDGE = C.srgb((22, 23, 29))
+PAD = C.srgb((13, 13, 16))
+BROW = C.srgb((120, 120, 118))
 MOUTH = C.srgb((120, 34, 44))
 TONGUE = C.srgb((214, 104, 116))
 
@@ -54,9 +55,9 @@ class Fur:
 
     def color(self, normal, index):
         k = max(normal.dot(SHEEN_DIR), 0.0)
-        amount = min((0.08 + 0.92 * k * k) * self.sheen, 1.0)
+        amount = min((0.03 + 0.55 * k ** 3) * self.sheen, 1.0)
         base = [b + (w - b) * self.warm for b, w in zip(FUR_BASE, FUR_WARM)]
-        jitter = 1.0 + 0.10 * (((index * 7919) % 13) / 12.0 - 0.5)
+        jitter = 1.0 + 0.12 * (((index * 7919) % 13) / 12.0 - 0.5)
         return tuple((b + (s - b) * amount) * jitter * (1.0 - self.dark)
                      for b, s in zip(base, FUR_SHEEN))
 
@@ -176,21 +177,26 @@ def hl(x, y, z):
     return HEAD_C + V((x * HEAD_SX, y, z))
 
 
-# 머리 수평 단면: (z, 앞중앙 y, 앞옆, 볼, 옆, 뒤옆, 뒤중앙 y). 오른손 쪽(+x)만 적고 대칭.
+# 머리 수평 단면: (z, 앞중앙 y, 앞옆, 볼, 옆 반폭, 옆 y, 뒤중앙 y). 왼쪽(+x)만 적고 대칭.
+# 정면 윤곽은 납작한 정수리 → 눈 아래에서 가장 넓은 볼 → 좁은 턱으로 모이는 쐐기꼴.
 HEAD_RINGS = [
-    (-0.108, -0.075, (0.020, -0.072), (0.052, -0.046), (0.064, -0.005), (0.050, 0.030), 0.040),
-    (-0.085, -0.098, (0.030, -0.094), (0.086, -0.063), (0.100, -0.008), (0.070, 0.055), 0.068),
-    (-0.052, -0.108, (0.030, -0.104), (0.104, -0.071), (0.120, -0.006), (0.080, 0.075), 0.092),
-    (-0.027, -0.108, (0.012, -0.106), (0.104, -0.076), (0.121, 0.000), (0.082, 0.085), 0.105),
-    (0.030, -0.114, (0.012, -0.112), (0.104, -0.082), (0.119, 0.000), (0.080, 0.090), 0.110),
-    (0.072, -0.103, (0.030, -0.100), (0.098, -0.070), (0.113, 0.000), (0.076, 0.084), 0.106),
-    (0.103, -0.080, (0.030, -0.078), (0.084, -0.052), (0.098, 0.000), (0.066, 0.068), 0.088),
-    (0.117, -0.048, (0.028, -0.048), (0.060, -0.030), (0.070, 0.000), (0.048, 0.042), 0.056),
+    (-0.112, -0.078, (0.014, -0.076), (0.026, -0.058), 0.030, -0.020, 0.020),
+    (-0.100, -0.094, (0.022, -0.091), (0.046, -0.066), 0.056, -0.012, 0.045),
+    (-0.084, -0.102, (0.028, -0.098), (0.070, -0.068), 0.084, -0.008, 0.066),
+    (-0.064, -0.107, (0.030, -0.103), (0.090, -0.071), 0.106, -0.006, 0.082),
+    (-0.044, -0.108, (0.026, -0.105), (0.102, -0.074), 0.119, -0.004, 0.094),
+    (-0.027, -0.108, (0.012, -0.106), (0.104, -0.076), 0.123, 0.000, 0.103),
+    (0.030, -0.114, (0.012, -0.112), (0.104, -0.082), 0.121, 0.000, 0.110),
+    (0.058, -0.110, (0.024, -0.108), (0.102, -0.078), 0.118, 0.000, 0.110),
+    (0.084, -0.098, (0.030, -0.095), (0.094, -0.066), 0.110, 0.000, 0.104),
+    (0.104, -0.078, (0.030, -0.076), (0.080, -0.050), 0.096, 0.000, 0.090),
+    (0.116, -0.052, (0.028, -0.051), (0.062, -0.034), 0.076, 0.000, 0.066),
+    (0.121, -0.030, (0.020, -0.030), (0.040, -0.020), 0.050, 0.000, 0.040),
 ]
-EYE_RING = 3  # 이 단면과 다음 단면 사이의 앞옆~볼 면에 눈구멍을 낸다
+EYE_RING = 5  # 이 단면과 다음 단면 사이의 앞옆~볼 면에 눈구멍을 낸다
 
-EYE_HALF_W = 0.0245
-EYE_H = 0.034
+EYE_HALF_W = 0.0215
+EYE_H = 0.030
 EYE_TILT = math.radians(6.5)
 EYE_U, EYE_V = 0.042, 0.027
 SOCKET_DEPTH = 0.008
@@ -199,8 +205,11 @@ LID_REST_T = 0.06  # 윗눈꺼풀 아랫선(눈 높이 비율). 클수록 눈을
 
 
 def head_ring(spec):
-    z, fy, fl, cl, sl, bl, by = spec
-    half = [(0.0, fy), fl, cl, sl, bl, (0.0, by)]
+    z, fy, fl, cl, w, ys, by = spec
+    # 볼 모서리와 뒤통수는 타원 호로 둥글린다
+    cheek = (cl[0] + (w - cl[0]) * 0.72, ys + (cl[1] - ys) * 0.68)
+    back = [(w * math.cos(math.radians(a)), ys + (by - ys) * math.sin(math.radians(a))) for a in (32, 62)]
+    half = [(0.0, fy), fl, cl, cheek, (w, ys)] + back + [(0.0, by)]
     pts = half + [(-x, y) for x, y in reversed(half[1:-1])]
     return [hl(x, y, z) for x, y in pts]
 
@@ -246,7 +255,7 @@ def mirror_bone(bone):
             V((-tail[0], tail[1], tail[2])))
 
 
-FRONT_X, HIND_X = 0.078, 0.098
+FRONT_X, HIND_X = 0.082, 0.105
 
 TAIL_BASE = V((0.0, 0.325, 0.425))
 TAIL_DIR = V((0.0, math.cos(math.radians(28)), math.sin(math.radians(28))))
@@ -291,6 +300,18 @@ HIND_CONTACT = V((0.0, -0.037, -0.115))   # 뒷발 본 머리(뒤꿈치) → 발
 
 # ---------- 메시 ----------
 
+def ring_round(center, u, v, w, h, n=12, power=2.6):
+    """u·v 평면 위의 둥근 사각(초타원) 단면. n점."""
+    pts = []
+    for i in range(n):
+        a = 2 * math.pi * (i + 0.5) / n
+        c, sn = math.cos(a), math.sin(a)
+        x = w * math.copysign(abs(c) ** (2 / power), c)
+        y = h * math.copysign(abs(sn) ** (2 / power), sn)
+        pts.append(V(center) + V(u) * x + V(v) * y)
+    return pts
+
+
 def ring_oct(center, u, v, w, h, chamfer=0.4):
     """u·v 평면 위의 모서리 깎은 사각 단면(8점)."""
     c = min(w, h) * chamfer
@@ -314,8 +335,8 @@ def build_head(b):
         c = sum((verts[i] for i in face), V()) / len(face) - HEAD_C
         # 사진처럼 미간~콧등 가운데 띠는 가장 어둡게, 볼과 이마 옆은 윤기 있게
         if abs(c.x) < 0.02 and c.y < 0 and c.z > -0.03:
-            return Fur(sheen=0.35)
-        return Fur(sheen=1.25)
+            return Fur(sheen=0.5)
+        return Fur(sheen=1.15)
 
     b.add(verts, faces, [color_of(f) for f in faces], {"Head": 1})
 
@@ -365,7 +386,7 @@ def build_eye(b):
     b.add(lid, [(0, 1, 2, 3)], Fur(sheen=0.9), {"LidL": 1}, orient=n, mirror=True)
 
 
-MUZZLE_Y = -0.142  # 주둥이 앞면. 얼굴 면(-0.108)에서 조금만 나온다
+MUZZLE_Y = -0.137  # 주둥이 앞면. 얼굴 면(-0.108)에서 조금만 나온다
 
 
 def build_muzzle(b):
@@ -380,7 +401,7 @@ def build_muzzle(b):
     colors = []
     for f in faces:
         c = sum((verts[i] for i in f), V()) / len(f) - HEAD_C
-        if abs(c.x) < 0.019 and c.z > -0.050:
+        if abs(c.x) < 0.015 and c.z > -0.050:
             colors.append(BRIDGE)  # 사진의 회색빛 콧등
         elif c.y < my + 0.001:
             colors.append(PAD)
@@ -399,8 +420,8 @@ def build_muzzle(b):
         b.add(quad, [(0, 1, 2, 3)], SOCKET, head_w, orient=-Y)
 
     # 코(가죽): 뒤집힌 삼각형
-    nose = [hl(0.018, my - 0.003, -0.044), hl(-0.018, my - 0.003, -0.044), hl(0.0, my - 0.004, -0.063),
-            hl(0.016, my + 0.012, -0.039), hl(-0.016, my + 0.012, -0.039), hl(0.0, my + 0.010, -0.061)]
+    nose = [hl(0.014, my - 0.003, -0.045), hl(-0.014, my - 0.003, -0.045), hl(0.0, my - 0.004, -0.060),
+            hl(0.012, my + 0.012, -0.040), hl(-0.012, my + 0.012, -0.040), hl(0.0, my + 0.010, -0.058)]
     nose_faces = [(0, 2, 1), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5), (3, 4, 5)]
     b.add(nose, nose_faces, NOSE, head_w)
 
@@ -464,19 +485,21 @@ def build_ear(b):
         b.add(blade, [(0, 1, 2)], WHITE, w, orient=front_n, mirror=True)
 
 
-def whisker(start, direction, length, droop, radius):
+def whisker(start, direction, length, droop, radius, sweep=0.0):
+    """가늘어지는 삼각 단면 수염. droop=끝이 처지는 정도, sweep=끝이 뒤로 휘는 정도."""
     direction = V(direction).normalized()
-    steps = 4
+    steps = 5
     points = []
     for i in range(steps + 1):
         t = i / steps
-        points.append(V(start) + direction * (length * t) + V((0, 0, -droop * length * t * t)))
+        points.append(V(start) + direction * (length * t)
+                      + V((0, sweep * length * t * t, -droop * length * t * t)))
     rings = []
     for i, p in enumerate(points):
         tangent = (points[min(i + 1, steps)] - points[max(i - 1, 0)]).normalized()
         side = tangent.cross(Z).normalized()
         up = side.cross(tangent)
-        r = radius * (1.0 - 0.7 * i / steps)
+        r = radius * (1.0 - 0.75 * i / steps)
         rings.append([p + up * r, p + (side * 0.87 - up * 0.5) * r, p + (-side * 0.87 - up * 0.5) * r])
     return C.loft(rings)
 
@@ -485,13 +508,26 @@ def build_whiskers(b):
     w = {"Head": 1}
     y = MUZZLE_Y + 0.008
     specs = [
-        (hl(0.036, y, -0.058), (0.94, -0.26, 0.10), 0.135, 0.45, 0.0021),
-        (hl(0.037, y, -0.064), (0.90, -0.30, -0.12), 0.160, 0.60, 0.0021),
-        (hl(0.037, y, -0.070), (0.80, -0.32, -0.36), 0.155, 0.60, 0.0021),
-        (hl(0.036, y, -0.076), (0.60, -0.32, -0.62), 0.125, 0.45, 0.0021),
+        # 시작점, 방향, 길이, 처짐, 굵기, 뒤로 휨
+        (hl(0.034, y, -0.055), (0.90, -0.34, 0.26), 0.110, 0.30, 0.0012, 0.10),
+        (hl(0.036, y, -0.058), (0.96, -0.24, 0.08), 0.150, 0.48, 0.0013, 0.16),
+        (hl(0.037, y, -0.062), (0.93, -0.30, -0.08), 0.172, 0.62, 0.0013, 0.10),
+        (hl(0.037, y, -0.066), (0.86, -0.34, -0.24), 0.165, 0.66, 0.0013, 0.18),
+        (hl(0.037, y, -0.070), (0.76, -0.30, -0.42), 0.150, 0.58, 0.0012, 0.08),
+        (hl(0.036, y, -0.074), (0.62, -0.34, -0.60), 0.128, 0.46, 0.0012, 0.14),
+        (hl(0.034, y, -0.077), (0.44, -0.30, -0.78), 0.096, 0.30, 0.0011, 0.06),
     ]
-    for start, direction, length, droop, radius in specs:
-        verts, faces = whisker(start, direction, length, droop, radius)
+    brows = [
+        (hl(0.034, -0.115, 0.034), (0.42, -0.62, 0.66), 0.034, -0.30, 0.0008, 0.36),
+        (hl(0.046, -0.111, 0.036), (0.66, -0.52, 0.54), 0.040, -0.24, 0.0008, 0.40),
+    ]
+    for start, direction, length, droop, radius, sweep in brows:
+        verts, faces = whisker(start, direction, length, droop, radius, sweep)
+        first = len(b.verts)
+        b.add(verts, faces, BROW, w, mirror=True)
+        WHISKER_VERTS.update(range(first, len(b.verts)))
+    for start, direction, length, droop, radius, sweep in specs:
+        verts, faces = whisker(start, direction, length, droop, radius, sweep)
         first = len(b.verts)
         b.add(verts, faces, WHITE, w, mirror=True)
         WHISKER_VERTS.update(range(first, len(b.verts)))
@@ -501,23 +537,24 @@ WHISKER_VERTS = set()  # 바닥 뚫림 점검에서 뺀다(엎드리면 수염 �
 
 
 def build_torso(b):
+    # (y, 중심 높이, 반폭, 반높이). 등 높이는 그대로 두고 배 쪽으로 깊게, 옆으로 통통하게
     stations = [
-        (0.345, 0.390, 0.046, 0.045, {"Hips": 1}),
-        (0.300, 0.385, 0.092, 0.085, {"Hips": 1}),
-        (0.200, 0.376, 0.108, 0.096, {"Hips": 1}),
-        (0.080, 0.370, 0.102, 0.092, {"Hips": 0.35, "Spine": 0.65}),
-        (-0.060, 0.364, 0.112, 0.102, {"Spine": 0.3, "Chest": 0.7}),
-        (-0.160, 0.362, 0.112, 0.100, {"Chest": 1}),
-        (-0.205, 0.362, 0.096, 0.090, {"Chest": 1}),
-        (-0.238, 0.364, 0.064, 0.066, {"Chest": 1}),
+        (0.350, 0.392, 0.046, 0.045, {"Hips": 1}),
+        (0.305, 0.375, 0.100, 0.092, {"Hips": 1}),
+        (0.200, 0.360, 0.124, 0.110, {"Hips": 1}),
+        (0.080, 0.352, 0.120, 0.112, {"Hips": 0.35, "Spine": 0.65}),
+        (-0.060, 0.346, 0.126, 0.120, {"Spine": 0.3, "Chest": 0.7}),
+        (-0.160, 0.346, 0.124, 0.118, {"Chest": 1}),
+        (-0.215, 0.346, 0.110, 0.108, {"Chest": 1}),
+        (-0.252, 0.352, 0.074, 0.076, {"Chest": 1}),
     ]
-    rings = [ring_oct((0, y, zc), X, Z, w, h) for y, zc, w, h, _ in stations]
-    weights = [st[4] for st in stations for _ in range(8)]
+    rings = [ring_round((0, y, zc), X, Z, w, h) for y, zc, w, h, _ in stations]
+    weights = [st[4] for st in stations for _ in range(12)]
     verts, faces = C.loft(rings)
     colors = []
     for f in faces:
         c = sum((verts[i] for i in f), V()) / len(f)
-        colors.append(Fur(warm=0.25, sheen=0.8) if c.y < -0.15 and c.z < 0.42 else Fur())
+        colors.append(Fur(warm=0.5, sheen=0.8) if c.y < -0.15 and c.z < 0.40 else Fur())
     b.add(verts, faces, colors, weights)
 
 
@@ -525,13 +562,13 @@ def build_neck(b):
     axis = V((0, -0.72, 0.69)).normalized()
     side = axis.cross(X).normalized()
     stations = [
-        (V((0, -0.135, 0.385)), 0.090, 0.092, {"Chest": 1}),
-        (V((0, -0.205, 0.438)), 0.084, 0.080, {"Chest": 0.4, "Neck": 0.6}),
-        (V((0, -0.255, 0.490)), 0.078, 0.070, {"Neck": 0.55, "Head": 0.45}),
-        (V((0, -0.300, 0.530)), 0.064, 0.058, {"Head": 1}),
+        (V((0, -0.135, 0.375)), 0.105, 0.105, {"Chest": 1}),
+        (V((0, -0.205, 0.432)), 0.094, 0.088, {"Chest": 0.4, "Neck": 0.6}),
+        (V((0, -0.255, 0.488)), 0.086, 0.074, {"Neck": 0.55, "Head": 0.45}),
+        (V((0, -0.300, 0.530)), 0.070, 0.060, {"Head": 1}),
     ]
-    rings = [ring_oct(c, X, side, w, h) for c, w, h, _ in stations]
-    weights = [st[3] for st in stations for _ in range(8)]
+    rings = [ring_round(c, X, side, w, h) for c, w, h, _ in stations]
+    weights = [st[3] for st in stations for _ in range(12)]
     verts, faces = C.loft(rings)
     b.add(verts, faces, Fur(), weights)
 
@@ -555,35 +592,39 @@ def build_tail(b):
 
 
 def build_legs(b):
+    # (중심, x 반폭, y 반폭). 위쪽은 몸 안에서 시작해 둥글게 부풀었다가 발목으로 가늘어진다
     front = [
-        ((FRONT_X - 0.002, -0.165, 0.378), 0.038, 0.058, {"FrontUpperL": 1}),
-        ((FRONT_X, -0.150, 0.300), 0.038, 0.052, {"FrontUpperL": 1}),
-        ((FRONT_X, -0.128, 0.215), 0.031, 0.040, {"FrontUpperL": 0.5, "FrontLowerL": 0.5}),
-        ((FRONT_X, -0.140, 0.130), 0.027, 0.031, {"FrontLowerL": 1}),
-        ((FRONT_X, -0.152, 0.058), 0.025, 0.028, {"FrontLowerL": 0.5, "FrontPawL": 0.5}),
-        ((FRONT_X, -0.168, 0.036), 0.031, 0.040, {"FrontPawL": 1}),
-        ((FRONT_X, -0.172, 0.000), 0.033, 0.044, {"FrontPawL": 1}),
+        ((FRONT_X - 0.004, -0.165, 0.392), 0.024, 0.044, {"FrontUpperL": 1}),
+        ((FRONT_X, -0.158, 0.335), 0.042, 0.060, {"FrontUpperL": 1}),
+        ((FRONT_X, -0.146, 0.280), 0.040, 0.052, {"FrontUpperL": 1}),
+        ((FRONT_X, -0.128, 0.215), 0.037, 0.045, {"FrontUpperL": 0.5, "FrontLowerL": 0.5}),
+        ((FRONT_X, -0.140, 0.130), 0.035, 0.038, {"FrontLowerL": 1}),
+        ((FRONT_X, -0.152, 0.058), 0.033, 0.035, {"FrontLowerL": 0.5, "FrontPawL": 0.5}),
+        ((FRONT_X, -0.170, 0.036), 0.038, 0.047, {"FrontPawL": 1}),
+        ((FRONT_X, -0.176, 0.000), 0.039, 0.050, {"FrontPawL": 1}),
     ]
     hind = [
-        ((HIND_X - 0.008, 0.215, 0.408), 0.040, 0.066, {"HindUpperL": 1}),
-        ((HIND_X, 0.195, 0.330), 0.046, 0.078, {"HindUpperL": 1}),
-        ((HIND_X, 0.135, 0.225), 0.034, 0.048, {"HindUpperL": 0.5, "HindLowerL": 0.5}),
-        ((HIND_X, 0.205, 0.165), 0.027, 0.034, {"HindLowerL": 1}),
-        ((HIND_X, 0.265, 0.115), 0.024, 0.028, {"HindLowerL": 0.5, "HindFootL": 0.5}),
-        ((HIND_X, 0.250, 0.052), 0.024, 0.028, {"HindFootL": 1}),
-        ((HIND_X, 0.232, 0.034), 0.031, 0.042, {"HindFootL": 1}),
-        ((HIND_X, 0.228, 0.000), 0.033, 0.046, {"HindFootL": 1}),
+        ((HIND_X - 0.012, 0.215, 0.420), 0.022, 0.050, {"HindUpperL": 1}),
+        ((HIND_X - 0.004, 0.205, 0.372), 0.042, 0.084, {"HindUpperL": 1}),
+        ((HIND_X, 0.192, 0.315), 0.050, 0.094, {"HindUpperL": 1}),
+        ((HIND_X, 0.165, 0.262), 0.046, 0.076, {"HindUpperL": 1}),
+        ((HIND_X, 0.135, 0.218), 0.037, 0.052, {"HindUpperL": 0.5, "HindLowerL": 0.5}),
+        ((HIND_X, 0.205, 0.165), 0.029, 0.036, {"HindLowerL": 1}),
+        ((HIND_X, 0.262, 0.112), 0.026, 0.030, {"HindLowerL": 0.5, "HindFootL": 0.5}),
+        ((HIND_X, 0.250, 0.052), 0.026, 0.030, {"HindFootL": 1}),
+        ((HIND_X, 0.232, 0.034), 0.034, 0.045, {"HindFootL": 1}),
+        ((HIND_X, 0.228, 0.000), 0.036, 0.049, {"HindFootL": 1}),
     ]
     for stations in (front, hind):
-        rings = [ring_oct(c, X, Y, wx, wy) for c, wx, wy, _ in stations]
-        weights = [st[3] for st in stations for _ in range(8)]
+        rings = [ring_round(c, X, Y, wx, wy, 10, 2.4) for c, wx, wy, _ in stations]
+        weights = [st[3] for st in stations for _ in range(10)]
         verts, faces = C.loft(rings)
         b.add(verts, faces, Fur(), weights, mirror=True)
 
 
 def build_model():
     arm = C.create_armature("Seungjil", [(n, p, tuple(h), tuple(t)) for n, p, h, t in BONES])
-    fur = C.make_material("SeungjilFur", (1, 1, 1), roughness=0.45, vertex_color="Color")
+    fur = C.make_material("SeungjilFur", (1, 1, 1), roughness=0.58, vertex_color="Color")
     eye = C.make_material("SeungjilEye", (1, 1, 1), roughness=0.25, vertex_color="Color",
                           emissive=IRIS_GLOW, emissive_strength=1.0)
     b = Builder()
@@ -762,19 +803,19 @@ def pose_stand():
 
 def pose_sit():
     p = rest_pose()
-    p["hips_pos"] = V((0, -0.10, -0.255))
+    p["hips_pos"] = V((0, -0.10, -0.240))
     p["hips"] = V((-46, 0, 0))
     p["spine"] = V((-8, 0, 0))
     p["chest"] = V((-2, 0, 0))
     p["neck"] = V((20, 0, 0))
     p["head"] = V((36, 0, 0))
-    for leg, x in (("FL", 0.048), ("FR", -0.048)):
+    for leg, x in (("FL", 0.040), ("FR", -0.040)):
         p[leg] = V((x, -0.165, 0.0))
-        p[leg + "_shift"] = V((-0.014 if x > 0 else 0.014, 0.0, -0.085))
-    for leg, x in (("HL", 0.128), ("HR", -0.128)):
-        p[leg] = V((x, 0.000, 0.042))
+        p[leg + "_shift"] = V((-0.026 if x > 0 else 0.026, 0.0, -0.108))
+    for leg, x in (("HL", 0.146), ("HR", -0.146)):
+        p[leg] = V((x, -0.010, 0.046))
         p[leg + "_foot"] = V((-66, 0, 0))
-        p[leg + "_pole"] = V((0.15 if x > 0 else -0.15, -1, 0.9))
+        p[leg + "_pole"] = V((0.32 if x > 0 else -0.32, -1, 0.9))
     tail_curl(p, (40, -18, -14, -10, -6), (40, 32, 26, 20, 14))
     return p
 
@@ -790,7 +831,7 @@ def pose_photo():
 def pose_loaf():
     """식빵 굽기: 배를 바닥에 붙이고 네 발을 몸 밑에 접어 넣는다."""
     p = rest_pose()
-    p["hips_pos"] = V((0, -0.02, -0.250))
+    p["hips_pos"] = V((0, -0.02, -0.214))
     p["hips"] = V((3, 0, 0))
     p["spine"] = V((-2, 0, 0))
     p["chest"] = V((-4, 0, 0))
@@ -800,7 +841,7 @@ def pose_loaf():
         p[leg] = V((x, -0.195, 0.0))
         p[leg + "_pole"] = V((0, 1, -0.25))
     for leg, x in (("HL", 0.118), ("HR", -0.118)):
-        p[leg] = V((x, 0.085, 0.042))
+        p[leg] = V((x, 0.085, 0.046))
         p[leg + "_foot"] = V((-66, 0, 0))
         p[leg + "_pole"] = V((0.1 if x > 0 else -0.1, -1, 0.7))
     tail_curl(p, (-34, 0, 0, 0, 0), (62, 42, 34, 26, 20))
@@ -811,7 +852,7 @@ def pose_loaf():
 def pose_nap():
     """낮잠: 식빵 자세에서 턱을 바닥까지 내리고 눈을 감는다."""
     p = pose_loaf()
-    p["hips_pos"] = V((0, -0.02, -0.238))
+    p["hips_pos"] = V((0, -0.02, -0.202))
     p["hips"] = V((2, 6, 0))
     p["chest"] = V((0, 0, 0))
     p["neck"] = V((24, 0, 10))
@@ -839,7 +880,7 @@ def pose_lap():
 def pose_hide():
     """숨기: 납작 엎드려 귀를 눕히고 눈만 크게 뜬다."""
     p = pose_loaf()
-    p["hips_pos"] = V((0, -0.02, -0.252))
+    p["hips_pos"] = V((0, -0.02, -0.210))
     p["chest"] = V((0, 0, 0))
     p["neck"] = V((36, 0, 0))
     p["head"] = V((-28, 0, 0))
@@ -907,7 +948,7 @@ def pose_pat():
 def pose_hiss():
     """하악질: 등을 둥글게 세우고 귀를 뒤로 눕히고 송곳니를 드러낸다."""
     p = pose_stand()
-    p["hips_pos"] = V((0, 0.030, 0.000))
+    p["hips_pos"] = V((0, 0.030, -0.014))
     p["hips"] = V((-18, 0, 0))
     p["spine"] = V((16, 0, 0))
     p["chest"] = V((15, 0, 0))
@@ -1006,7 +1047,7 @@ def walk_pose(t, stride=0.26, tail=(-30, 12, 14, 16, 18)):
     p["neck"].z -= chest_yaw * 0.6
     p["head"].z -= chest_yaw * 0.4
     p["hips"].y += 2.0 * math.sin(2 * math.pi * t)
-    p["hips_pos"].z += -0.014 + 0.005 * math.cos(4 * math.pi * t)
+    p["hips_pos"].z += -0.024 + 0.005 * math.cos(4 * math.pi * t)
     p["hips_pos"].x += 0.005 * math.sin(2 * math.pi * (t - 0.1))
     p["neck"].x += 2.0 * math.cos(4 * math.pi * (t - 0.05))
     sway_tail(p, t, 1.0, 5.0, 0.1)
@@ -1054,7 +1095,7 @@ def clip_run(t):
     p = pose_stand()
     gait(p, t, RUN_PHASES, 0.34, {"F": 0.30, "H": 0.34}, {"F": 0.10, "H": 0.11}, toe=40.0)
     stretch = math.sin(2 * math.pi * (t - 0.12))
-    p["hips_pos"].z += -0.026 + 0.022 * math.sin(2 * math.pi * (t - 0.30))
+    p["hips_pos"].z += -0.040 + 0.022 * math.sin(2 * math.pi * (t - 0.30))
     p["hips"].x += 6.0 * math.sin(2 * math.pi * (t - 0.02))
     p["spine"].x += -7.0 * stretch
     p["chest"].x += -5.0 * stretch
