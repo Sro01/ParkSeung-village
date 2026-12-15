@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { AFFINITY_LEVELS } from './affinity';
-import { GENDERS, MAP_IDS, ROOM_KINDS } from './ids';
-import type { Gender } from './ids';
+import type { AffinitySource } from './affinity';
+import { PAT_MAX_TAPS_PER_SEC } from './constants';
+import { GENDERS, INTERACTION_IDS, MAP_IDS, ROOM_KINDS } from './ids';
+import type { BodyPart, Gender, InteractionId } from './ids';
+import { isExclusiveInteraction } from './interactions';
+import type { ExclusiveInteractionId } from './interactions';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
 import type { Outfit, OutfitSlot } from './wardrobe';
@@ -61,10 +65,17 @@ export const joinOptionsSchema = z.object({
   gender: z.enum(GENDERS),
   outfit: outfitSchema,
   level: levelSchema,
+  /** 북어를 손에 들고 있는지(기기 저장 신고). 3단계 이상이면 씅질이가 먼저 다가온다 */
+  holdingBugeo: z.boolean().optional(),
 });
 export type JoinOptions = z.infer<typeof joinOptionsSchema>;
 
 const finite = z.number().finite();
+const noBody = z.object({}).nullish();
+
+/** 궁디팡팡 결과 상한: 한 번에 60탭, 창은 10초까지 */
+export const PAT_RESULT_MAX_TAPS = 60;
+export const PAT_RESULT_MAX_WINDOW_MS = 10_000;
 
 /** 클라→서버 메시지. 모양이 틀린 메시지는 서버가 조용히 버린다. */
 export const clientMessageSchemas = {
@@ -83,17 +94,64 @@ export const clientMessageSchemas = {
       }),
   }),
   profile: z.object({ outfit: outfitSchema, level: levelSchema }),
+  /** 북어를 들었는지 바뀔 때 */
+  holding: z.object({ bugeo: z.boolean() }),
+  interact: z.object({ interaction: z.enum(INTERACTION_IDS) }),
+  /** 궁디팡팡 연타 결과(추격 해제·요구 달래기) */
+  patResult: z
+    .object({
+      taps: z.number().int().min(0).max(PAT_RESULT_MAX_TAPS),
+      windowMs: z.number().int().min(1).max(PAT_RESULT_MAX_WINDOW_MS),
+    })
+    .refine((m) => m.taps <= (PAT_MAX_TAPS_PER_SEC * m.windowMs) / 1000),
+  requestExclusive: z.object({
+    kind: z
+      .enum(INTERACTION_IDS)
+      .refine((id): id is ExclusiveInteractionId => isExclusiveInteraction(id)),
+  }),
+  endExclusive: noBody,
+  /** 요구("북어!")를 무시하기로 함 → 추격 시작 */
+  ignoreDemand: noBody,
 } as const;
 /** 클라이언트가 보내는 모양. */
 export type ClientMessages = {
   [K in keyof typeof clientMessageSchemas]: z.input<(typeof clientMessageSchemas)[K]>;
 };
 
+/**
+ * 씅질이 이벤트(`@psv/game-core`의 `CatEvent`와 같은 모양). `playerId`는 공개 id다.
+ * 서버가 방 전체에 `catEvent`로 그대로 보낸다.
+ */
+export type CatEventMessage =
+  | { type: 'demand'; playerId: string }
+  | { type: 'chaseStart'; playerId: string }
+  | { type: 'chaseEnd'; playerId: string; reason: 'released' | 'gaveUp' | 'left' }
+  | { type: 'bite'; playerId: string; part: BodyPart }
+  | { type: 'hiss'; playerId: string }
+  | { type: 'exclusiveStart'; playerId: string; interaction: ExclusiveInteractionId }
+  | { type: 'exclusiveEnd'; playerId: string; reason: 'timeout' | 'ended' | 'left' }
+  | { type: 'meow' };
+
+/** 상호작용이 받아들여지지 않은 까닭 */
+export type InteractRejectReason =
+  'level' | 'distance' | 'chased' | 'daily' | 'busy' | 'bitten' | 'hissed';
+
+/** 서버→클라 토스트 종류 */
+export type ToastMessage =
+  | { kind: 'rescued'; params: { rescuer: string; rescued: string } }
+  | { kind: 'chaseReleased'; params: Record<string, never> }
+  | { kind: 'catGaveUp'; params: Record<string, never> };
+
 /** 서버→클라 메시지. `from`은 보낸 주민의 공개 id(`PlayerState.id`)다. */
 export interface ServerMessages {
   phrase: { from: string; id: string };
   chat: { from: string; text: string };
-  toast: { kind: string; params: Record<string, string | number> };
+  toast: ToastMessage;
+  catEvent: CatEventMessage;
+  /** 그 주민에게만: 클라가 `applyAffinity(progress, source, now)`로 자기 진행에 반영한다 */
+  affinityGrant: { source: AffinitySource };
+  /** 보낸 주민에게만: interact 처리 결과. ok면 씅질이가 받아들였다(북어·츄르는 이때 하나 쓴다) */
+  interactResult: { interaction: InteractionId; ok: boolean; reason?: InteractRejectReason };
   /** 이동이 거부됐을 때 그 주민에게만: 서버가 아는 위치로 되돌린다. */
   position: { x: number; z: number; ry: number };
 }

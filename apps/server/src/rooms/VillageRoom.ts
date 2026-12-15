@@ -1,5 +1,6 @@
 import { defineRoom, Room, ServerError, type Client, type Deferred } from '@colyseus/core';
 import {
+  AFFINITY_LEVELS,
   CHANNEL_CAPACITY,
   CHASE_SPEED_FACTOR,
   clientMessageSchemas,
@@ -26,9 +27,11 @@ import {
   type ServerMessages,
   type Vec2,
 } from '@psv/shared';
+import { createRng, type CatPlayerView } from '@psv/game-core';
 import type { z } from 'zod';
 import type { Db } from '../db/database';
 import { addVillageMember, getVillage } from '../db/villages';
+import { CAT_TICK_MS, CatController } from './catController';
 import { TokenBucket, type RateRule } from './rateLimit';
 import { PlayerState, RoomState } from './state';
 
@@ -53,6 +56,12 @@ const RATES: Record<MessageType, RateRule> = {
   phrase: { burst: 3, perSec: 1 },
   chat: { burst: 1, perSec: 1 / 1.5 },
   profile: { burst: 3, perSec: 0.5 },
+  holding: { burst: 5, perSec: 2 },
+  interact: { burst: 3, perSec: 2 },
+  patResult: { burst: 2, perSec: 1 },
+  requestExclusive: { burst: 2, perSec: 0.5 },
+  endExclusive: { burst: 2, perSec: 1 },
+  ignoreDemand: { burst: 2, perSec: 1 },
 };
 
 const MAP_LABELS: Record<MapId, string> = { parkseung: '박승마을', dong101: '101동' };
@@ -67,12 +76,16 @@ export interface JoinAuth {
   kind: RoomKind;
   map: MapId;
   code: string | null;
+  holdingBugeo: boolean;
 }
 
 /** 서버 메모리에만 두는 주민 정보. 키는 공개 id(세션 id). */
 export interface Member {
   playerId: string;
   exposed: BodyPart[];
+  /** 지금 연결돼 있는지(재접속 유예 중이면 false: 씅질이는 없는 사람으로 본다) */
+  connected: boolean;
+  holdingBugeo: boolean;
   moveBudget: number;
   budgetAt: number;
   limits: Record<MessageType, TokenBucket>;
@@ -99,7 +112,7 @@ function authorize(db: Db, options: unknown): JoinAuth {
     // 없는 코드로 새 마을을 몰래 만들지 않는다. 형식이 틀린 코드도 같은 "없는 마을"이다.
     if (code === null || !getVillage(db, code)) throw joinError('NO_VILLAGE');
   }
-  return { ...o, nickname, code };
+  return { ...o, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
 }
 
 const roomOptionsSchema = joinOptionsSchema.pick({ kind: true, map: true, code: true });
@@ -146,12 +159,19 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   readonly members = new Map<string, Member>();
   /** 연결이 끊긴 뒤 같은 자리로 돌아올 수 있는 시간(초). */
   reconnectGraceSec = RECONNECT_GRACE_SEC;
+  /** 서버 시각. 테스트가 가짜 시계로 바꿔 150초·60초·날짜 변경을 돌린다 */
+  now: () => number = () => Date.now();
+  /** false면 타이머가 돌아도 씅질이 틱을 건너뛴다(테스트가 tickCat()으로 직접 돌림) */
+  autoTick = true;
+  /** 방 하나의 씅질이(onCreate에서 만든다) */
+  cat!: CatController;
 
   kind: RoomKind = 'public';
   mapId: MapId = 'parkseung';
   code: string | null = null;
   #channel = 0;
   readonly #reconnections = new Map<string, Deferred<Client>>();
+  #catTimer: NodeJS.Timeout | undefined;
 
   override onCreate(options: unknown) {
     const o = roomOptionsSchema.parse(options);
@@ -161,6 +181,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.maxClients = o.kind === 'public' ? CHANNEL_CAPACITY : FRIEND_CAPACITY;
     this.maxMessagesPerSecond = MAX_MESSAGES_PER_SEC;
     this.setPatchRate(PATCH_RATE_MS);
+    // 방마다 다른 씨앗: 같은 날이라도 방마다 씅질이의 자잘한 움직임은 다르다
+    this.cat = new CatController(this.catPort(), MAPS[o.map], createRng(this.roomId), this.now());
 
     const mapLabel = MAP_LABELS[o.map];
     if (this.code === null) {
@@ -199,6 +221,76 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       player.level = msg.level;
       member.exposed = exposedParts(msg.outfit);
     });
+    this.handle('holding', (_client, member, _player, msg) => {
+      member.holdingBugeo = msg.bugeo;
+    });
+    this.handle('interact', (client, _member, _player, msg, now) => {
+      this.cat.interact(client.sessionId, msg.interaction, now);
+    });
+    this.handle('requestExclusive', (client, _member, _player, msg, now) => {
+      this.cat.interact(client.sessionId, msg.kind, now);
+    });
+    this.handle('patResult', (client, _member, _player, msg, now) => {
+      this.cat.patResult(client.sessionId, msg.taps, msg.windowMs, now);
+    });
+    this.handle('endExclusive', (client, _member, _player, _msg, now) => {
+      this.cat.endExclusive(client.sessionId, now);
+    });
+    this.handle('ignoreDemand', (client, _member, _player, _msg, now) => {
+      this.cat.ignoreDemand(client.sessionId, now);
+    });
+  }
+
+  /** 씅질이 한 틱(10Hz). 연결된 주민만 씅질이에게 보인다 */
+  tickCat(): void {
+    const views: CatPlayerView[] = [];
+    for (const [id, member] of this.members) {
+      const p = this.state.players.get(id);
+      if (!p || !member.connected) continue;
+      views.push({
+        id,
+        pos: { x: p.x, z: p.z },
+        level: p.level,
+        exposed: member.exposed,
+        holdingBugeo: member.holdingBugeo,
+      });
+    }
+    this.cat.tick(this.now(), views);
+  }
+
+  get catTicking(): boolean {
+    return this.#catTimer !== undefined;
+  }
+
+  // 빈 방(재접속 유예 중인 사람만 남은 경우 포함)에서는 씅질이를 멈춰 CPU를 아낀다.
+  private updateCatTicking(): void {
+    const anyone = [...this.members.values()].some((m) => m.connected);
+    if (anyone && this.#catTimer === undefined) {
+      this.cat.resume(this.now());
+      this.#catTimer = setInterval(() => {
+        if (this.autoTick) this.tickCat();
+      }, CAT_TICK_MS);
+    } else if (!anyone && this.#catTimer !== undefined) {
+      clearInterval(this.#catTimer);
+      this.#catTimer = undefined;
+    }
+  }
+
+  private catPort() {
+    return {
+      state: this.state,
+      playerIdOf: (publicId: string) => this.members.get(publicId)?.playerId,
+      send: <K extends keyof ServerMessages>(
+        publicId: string,
+        type: K,
+        message: ServerMessages[K],
+      ) => {
+        this.clients.get(publicId)?.send(type, message);
+      },
+      broadcast: <K extends keyof ServerMessages>(type: K, message: ServerMessages[K]) => {
+        this.broadcast(type, message);
+      },
+    };
   }
 
   override onJoin(client: VillageClient) {
@@ -209,7 +301,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     }
     activeRooms.get(auth.playerId)?.evict(auth.playerId);
 
-    const now = Date.now();
+    const now = this.now();
     const spawn = this.spawnPoint();
     const player = new PlayerState();
     player.id = client.sessionId;
@@ -225,16 +317,25 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.members.set(client.sessionId, {
       playerId: auth.playerId,
       exposed: exposedParts(auth.outfit),
+      connected: true,
+      holdingBugeo: auth.holdingBugeo,
       moveBudget: 0,
       budgetAt: now,
       limits: createLimits(now),
     });
     activeRooms.set(auth.playerId, this);
     if (this.code !== null) addVillageMember(this.db, this.code, auth.playerId, now);
+    if (auth.level >= AFFINITY_LEVELS.length) this.cat.greet(client.sessionId, now);
+    this.updateCatTicking();
   }
 
   override onDrop(client: VillageClient) {
-    if (!this.members.has(client.sessionId)) return;
+    const member = this.members.get(client.sessionId);
+    if (!member) return;
+    // 유예 동안 씅질이가 묶여 있지 않게 독점·추격을 먼저 푼다(Review Focus 1)
+    member.connected = false;
+    this.cat.playerLeft(client.sessionId, this.now());
+    this.updateCatTicking();
     const reconnection = this.allowReconnection(client, this.reconnectGraceSec);
     // 아직 완전히 들어오기 전이면 거절된 약속이 온다. 그 경우는 onLeave가 정리한다.
     reconnection.catch(() => undefined);
@@ -243,8 +344,14 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
 
   override onReconnect(client: VillageClient) {
     this.#reconnections.delete(client.sessionId);
+    const member = this.members.get(client.sessionId);
     // 유예 중에 같은 플레이어가 새로 들어와 자리가 정리됐다.
-    if (!this.members.has(client.sessionId)) client.leave(ROOM_CLOSE_REPLACED);
+    if (!member) {
+      client.leave(ROOM_CLOSE_REPLACED);
+      return;
+    }
+    member.connected = true;
+    this.updateCatTicking();
   }
 
   override onLeave(client: VillageClient) {
@@ -252,6 +359,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   }
 
   override onDispose() {
+    if (this.#catTimer !== undefined) clearInterval(this.#catTimer);
+    this.#catTimer = undefined;
     if (this.#channel > 0) usedChannels.get(this.mapId)?.delete(this.#channel);
     for (const sessionId of [...this.members.keys()]) this.removeMember(sessionId);
   }
@@ -270,9 +379,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   private removeMember(sessionId: string): void {
     const member = this.members.get(sessionId);
     if (!member) return;
+    this.cat.playerLeft(sessionId, this.now());
     this.members.delete(sessionId);
     this.state.players.delete(sessionId);
     if (activeRooms.get(member.playerId) === this) activeRooms.delete(member.playerId);
+    this.updateCatTicking();
   }
 
   private handle<K extends MessageType>(
@@ -292,7 +403,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       if (type === 'chat' && this.kind !== 'friend') return;
       const parsed = clientMessageSchemas[type].safeParse(raw);
       if (!parsed.success) return;
-      const now = Date.now();
+      const now = this.now();
       if (!member.limits[type].take(now)) return;
       fn(client, member, player, parsed.data as Received<K>, now);
     });

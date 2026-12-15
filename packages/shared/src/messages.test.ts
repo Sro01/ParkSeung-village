@@ -86,3 +86,53 @@ describe('cleanChatText', () => {
     expect(cleanChatText('😹'.repeat(60))).toBe('😹'.repeat(60));
   });
 });
+
+describe('씅질이 메시지', () => {
+  test('interact는 정의된 상호작용만', () => {
+    expect(clientMessageSchemas.interact.safeParse({ interaction: 'pat' }).success).toBe(true);
+    expect(clientMessageSchemas.interact.safeParse({ interaction: 'kick' }).success).toBe(false);
+  });
+
+  test('독점 요청은 독점 상호작용만', () => {
+    expect(clientMessageSchemas.requestExclusive.safeParse({ kind: 'walk' }).success).toBe(true);
+    expect(clientMessageSchemas.requestExclusive.safeParse({ kind: 'hold' }).success).toBe(true);
+    expect(clientMessageSchemas.requestExclusive.safeParse({ kind: 'pat' }).success).toBe(false);
+  });
+
+  test('팡팡 결과는 범위 안이고 초당 20회 이하', () => {
+    const ok = (taps: number, windowMs: number) =>
+      clientMessageSchemas.patResult.safeParse({ taps, windowMs }).success;
+    expect(ok(10, 3000)).toBe(true);
+    expect(ok(0, 3000)).toBe(true);
+    expect(ok(60, 3000)).toBe(true);
+    expect(ok(61, 10_000)).toBe(false);
+    expect(ok(61, 3000)).toBe(false);
+    expect(ok(10, 400)).toBe(false);
+    expect(ok(10, 0)).toBe(false);
+    expect(ok(10, 10_001)).toBe(false);
+    expect(ok(1.5, 3000)).toBe(false);
+  });
+
+  test('본문 없는 메시지는 비어 있거나 빈 객체', () => {
+    expect(clientMessageSchemas.endExclusive.safeParse(undefined).success).toBe(true);
+    expect(clientMessageSchemas.endExclusive.safeParse({}).success).toBe(true);
+    expect(clientMessageSchemas.ignoreDemand.safeParse(null).success).toBe(true);
+    expect(clientMessageSchemas.ignoreDemand.safeParse('x').success).toBe(false);
+  });
+
+  test('북어 들기 신고, 입장 옵션의 holdingBugeo는 선택', () => {
+    expect(clientMessageSchemas.holding.safeParse({ bugeo: true }).success).toBe(true);
+    expect(clientMessageSchemas.holding.safeParse({ bugeo: 'yes' }).success).toBe(false);
+    const base = {
+      kind: 'public',
+      map: 'parkseung',
+      playerId: 'p1',
+      nickname: '주민',
+      gender: 'male',
+      outfit: DEFAULT_OUTFIT,
+      level: 1,
+    };
+    expect(joinOptionsSchema.safeParse(base).success).toBe(true);
+    expect(joinOptionsSchema.parse({ ...base, holdingBugeo: true }).holdingBugeo).toBe(true);
+  });
+});

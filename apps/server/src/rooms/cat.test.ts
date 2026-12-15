@@ -1,0 +1,598 @@
+import { defineServer } from '@colyseus/core';
+import type { Room as ClientRoom } from '@colyseus/sdk';
+import { boot, type ColyseusTestServer } from '@colyseus/testing';
+import { dailyCatPlan, dayKey } from '@psv/game-core';
+import {
+  CHASE_GIVEUP_MS,
+  DEFAULT_OUTFIT,
+  EXCLUSIVE_COOLDOWN_MS,
+  EXCLUSIVE_MAX_MS,
+  isWalkable,
+  MAPS,
+  VILLAGE_ROOM,
+  type CatMood,
+  type JoinOptions,
+  type Vec2,
+} from '@psv/shared';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { getDb, type Db } from '../db/database';
+import type { RoomState } from './state';
+import { defineVillageRoom, type VillageRoom } from './VillageRoom';
+
+let db: Db;
+let colyseus: ColyseusTestServer;
+
+beforeAll(async () => {
+  db = getDb(':memory:');
+  colyseus = await boot(
+    defineServer({
+      rooms: { [VILLAGE_ROOM]: defineVillageRoom(db) },
+      greet: false,
+      gracefullyShutdown: false,
+    }),
+  );
+});
+afterEach(async () => {
+  await colyseus.cleanup();
+});
+afterAll(async () => {
+  await colyseus.shutdown();
+  db.close();
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const DAY_MS = 24 * 3600 * 1000;
+
+type Client = ClientRoom<VillageRoom, RoomState>;
+type Logged = [type: string, message: Record<string, unknown>];
+
+interface Joined {
+  client: Client;
+  id: string;
+  log: Logged[];
+}
+
+let seq = 0;
+async function join(patch: Partial<JoinOptions> = {}): Promise<Joined> {
+  seq += 1;
+  const client = (await colyseus.sdk.joinOrCreate(VILLAGE_ROOM, {
+    kind: 'public',
+    map: 'parkseung',
+    playerId: `cat-secret-${seq}`,
+    nickname: '주민',
+    gender: 'female',
+    outfit: { ...DEFAULT_OUTFIT },
+    level: 1,
+    ...patch,
+  })) as Client;
+  const log: Logged[] = [];
+  client.onMessage('*', (type: string | number, message: Record<string, unknown>) => {
+    log.push([String(type), message]);
+  });
+  await client.waitForInitialState();
+  return { client, id: client.sessionId, log };
+}
+
+const serverRoom = (j: Joined) => colyseus.getRoomById(j.client.roomId) as unknown as VillageRoom;
+
+async function waitFor<T>(fn: () => T | undefined, timeoutMs = 2000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = fn();
+    if (v !== undefined) return v;
+    if (Date.now() > end) throw new Error('기다리던 메시지가 오지 않음');
+    await sleep(10);
+  }
+}
+
+const messages = (j: Joined, type: string) => j.log.filter(([t]) => t === type).map(([, m]) => m);
+const grants = (j: Joined) => messages(j, 'affinityGrant').map((m) => m.source);
+
+/** 테스트용 시계: 실제 시각에서 시작해 앞으로만 간다(토큰 버킷이 거꾸로 가지 않게). 자동 틱은 끈다. */
+function fakeClock(room: VillageRoom) {
+  let t = Date.now();
+  room.now = () => t;
+  room.autoTick = false;
+  return {
+    now: () => t,
+    advance(ms: number) {
+      t += ms;
+    },
+    tick(ms = 100) {
+      t += ms;
+      room.tickCat();
+    },
+  };
+}
+
+/** 씅질이에게서 dist 안쪽(기본 1.2m)의 통행 칸에 주민을 놓는다 */
+function placeNearCat(room: VillageRoom, id: string, dist = 1.2): Vec2 {
+  const cat = { x: room.state.cat.x, z: room.state.cat.z };
+  for (let r = dist; r > 0.2; r -= 0.2) {
+    for (let a = 0; a < 16; a++) {
+      const p = {
+        x: cat.x + Math.cos((a / 16) * 2 * Math.PI) * r,
+        z: cat.z + Math.sin((a / 16) * 2 * Math.PI) * r,
+      };
+      if (isWalkable(MAPS.parkseung, p)) {
+        const s = room.state.players.get(id)!;
+        s.x = p.x;
+        s.z = p.z;
+        return p;
+      }
+    }
+  }
+  throw new Error('씅질이 곁에 통행 칸이 없음');
+}
+
+/** 같은 줄에서 연속으로 통행 가능한 len칸의 첫 칸 가운데 */
+function openRun(len: number): Vec2 {
+  const rows = MAPS.parkseung.blocked;
+  for (let cz = 0; cz < rows.length; cz++) {
+    const start = (rows[cz] ?? '').indexOf('.'.repeat(len));
+    if (start >= 0) return { x: start + 0.5, z: cz + 0.5 };
+  }
+  throw new Error('통행 가능한 줄 없음');
+}
+
+/** 씅질이에게서 멀리(15m 넘게) 떨어진 통행 칸 */
+function placeFar(room: VillageRoom, id: string): void {
+  const map = MAPS.parkseung;
+  const cat = { x: room.state.cat.x, z: room.state.cat.z };
+  for (let cz = 1; cz < map.blocked.length; cz++) {
+    for (let cx = 1; cx < (map.blocked[cz]?.length ?? 0); cx++) {
+      const p = { x: cx + 0.5, z: cz + 0.5 };
+      if (isWalkable(map, p) && Math.hypot(p.x - cat.x, p.z - cat.z) > 15) {
+        const s = room.state.players.get(id)!;
+        s.x = p.x;
+        s.z = p.z;
+        return;
+      }
+    }
+  }
+}
+
+async function send(j: Joined, room: VillageRoom, type: string, message?: unknown) {
+  const before = j.log.length;
+  j.client.send(type, message);
+  await room.waitForMessage(type);
+  return before;
+}
+
+async function interact(j: Joined, room: VillageRoom, interaction: string) {
+  const before = j.log.length;
+  j.client.send('interact', { interaction });
+  return waitFor(() => j.log.slice(before).find(([t]) => t === 'interactResult')?.[1]);
+}
+
+/** 오늘 이후 처음으로 기분이 mood인 날의 정오(KST) 시각 */
+function nextDayWithMood(fromMs: number, mood: CatMood): number {
+  for (let d = 1; d < 400; d++) {
+    const t = fromMs + d * DAY_MS;
+    if (dailyCatPlan(dayKey(t), MAPS.parkseung).mood === mood) return t;
+  }
+  throw new Error(`${mood}인 날이 없음`);
+}
+
+/** 그 주민이 추격당할 때까지 곁에 붙어 시간을 돌린다(요구 → 무시) */
+async function driveToChase(room: VillageRoom, clock: ReturnType<typeof fakeClock>, j: Joined) {
+  for (let i = 0; i < 6000; i++) {
+    placeNearCat(room, j.id, 1);
+    clock.tick(500);
+    const cat = room.state.cat;
+    if (cat.state === 'demand' && cat.targetId === j.id) {
+      await send(j, room, 'ignoreDemand');
+      clock.tick();
+    }
+    if (room.state.players.get(j.id)?.chased) return;
+  }
+  throw new Error('추격이 시작되지 않음');
+}
+
+describe('틱', () => {
+  test('사람이 있을 때만 돌고, 유예 중인 사람만 남으면 멈췄다가 돌아오면 다시 돈다', async () => {
+    const a = await join();
+    const room = serverRoom(a);
+    expect(room.catTicking).toBe(true);
+    const before = { x: room.state.cat.x, z: room.state.cat.z };
+    expect(isWalkable(MAPS.parkseung, before)).toBe(true);
+    a.client.reconnection.enabled = false;
+    const token = a.client.reconnectionToken;
+    await a.client.leave(false);
+    await sleep(100);
+    expect(room.catTicking).toBe(false);
+    await colyseus.sdk.reconnect(token);
+    await sleep(100);
+    expect(room.catTicking).toBe(true);
+  });
+
+  test('씅질이 위치는 여러 주민에게 같게 동기화된다', async () => {
+    const a = await join();
+    const b = await join();
+    const room = serverRoom(a);
+    for (let i = 0; i < 5; i++) {
+      await sleep(300);
+      const server = room.state.cat;
+      for (const c of [a.client.state.cat, b.client.state.cat]) {
+        // 패치 한 번(66ms) 사이 씅질이가 움직일 수 있는 거리(우다다 6m/s)에 전송 지연 여유
+        expect(Math.hypot(c.x - server.x, c.z - server.z)).toBeLessThan(1);
+        expect(c.mood).toBe(server.mood);
+      }
+    }
+  });
+
+  test('날짜가 바뀌면 기분이 그날 것으로 바뀐다', async () => {
+    const a = await join();
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    const goodDay = nextDayWithMood(clock.now(), 'good');
+    clock.advance(goodDay - clock.now());
+    clock.tick();
+    expect(room.state.cat.mood).toBe('good');
+    const grumpyDay = nextDayWithMood(clock.now(), 'grumpy');
+    clock.advance(grumpyDay - clock.now());
+    clock.tick();
+    expect(room.state.cat.mood).toBe('grumpy');
+  });
+});
+
+describe('상호작용', () => {
+  test('단계 미달·3m 밖은 거부하고 grant가 없다', async () => {
+    const a = await join({ level: 1 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    expect(await interact(a, room, 'scratchChin')).toEqual({
+      interaction: 'scratchChin',
+      ok: false,
+      reason: 'level',
+    });
+    placeFar(room, a.id);
+    clock.advance(2000);
+    expect(await interact(a, room, 'pat')).toMatchObject({ ok: false, reason: 'distance' });
+    expect(grants(a)).toEqual([]);
+  });
+
+  test('받아들여지면 그 주민에게만 affinityGrant', async () => {
+    const a = await join({ level: 1 });
+    const b = await join();
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeFar(room, b.id);
+    placeNearCat(room, a.id);
+    expect(await interact(a, room, 'giveBugeo')).toEqual({ interaction: 'giveBugeo', ok: true });
+    await waitFor(() => (grants(a).includes('giveBugeo') ? true : undefined));
+    await sleep(100);
+    expect(grants(b)).toEqual([]);
+  });
+
+  test('하루 횟수를 넘기면 거부, 같은 playerId로 다시 들어와도 유지', async () => {
+    const a = await join({ playerId: 'daily-limit-player' });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    for (let i = 0; i < 3; i++) {
+      clock.advance(2000);
+      placeNearCat(room, a.id);
+      expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: true });
+    }
+    clock.advance(2000);
+    expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: false, reason: 'daily' });
+
+    const again = await join({ playerId: 'daily-limit-player' });
+    expect(again.client.roomId).toBe(a.client.roomId);
+    clock.advance(2000);
+    placeNearCat(room, again.id);
+    expect(await interact(again, room, 'giveBugeo')).toMatchObject({ ok: false, reason: 'daily' });
+
+    clock.advance(DAY_MS);
+    clock.tick();
+    placeNearCat(room, again.id);
+    expect(await interact(again, room, 'giveBugeo')).toMatchObject({ ok: true });
+  });
+
+  test('물리면 ok:false(bitten)이고 grant가 없다', async () => {
+    const a = await join({
+      outfit: { top: 'top_short_white', bottom: 'bottom_short_khaki', hat: null },
+    });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.advance(nextDayWithMood(clock.now(), 'grumpy') - clock.now());
+    clock.tick();
+    expect(room.state.cat.mood).toBe('grumpy');
+    let bitten = false;
+    for (let i = 0; i < 10 && !bitten; i++) {
+      clock.advance(2000);
+      placeNearCat(room, a.id);
+      const result = await interact(a, room, 'pat');
+      bitten = result.reason === 'bitten';
+    }
+    expect(bitten).toBe(true);
+    const bites = messages(a, 'catEvent').filter((e) => e.type === 'bite');
+    expect(bites[0]).toMatchObject({ type: 'bite', playerId: a.id });
+    const oks = messages(a, 'interactResult').filter((m) => m.ok).length;
+    expect(grants(a).filter((s) => s === 'pat')).toHaveLength(oks);
+  });
+
+  test('첫 인사는 3m 안에 들면 하루 한 번, 환영 애옹은 방 전체에', async () => {
+    const a = await join();
+    const b = await join();
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    placeFar(room, a.id);
+    placeFar(room, b.id);
+    clock.tick();
+    expect(grants(a)).toEqual([]);
+    placeNearCat(room, a.id);
+    clock.tick();
+    await waitFor(() => (grants(a).includes('dailyGreeting') ? true : undefined));
+    await waitFor(() =>
+      messages(b, 'catEvent').some((e) => e.type === 'meow') ? true : undefined,
+    );
+    for (let i = 0; i < 5; i++) {
+      placeNearCat(room, a.id);
+      clock.tick();
+    }
+    await sleep(100);
+    expect(grants(a).filter((s) => s === 'dailyGreeting')).toHaveLength(1);
+    clock.advance(DAY_MS);
+    placeNearCat(room, a.id);
+    clock.tick();
+    placeNearCat(room, a.id);
+    clock.tick();
+    await waitFor(() =>
+      grants(a).filter((s) => s === 'dailyGreeting').length === 2 ? true : undefined,
+    );
+  });
+});
+
+describe('독점', () => {
+  async function twoWalkers() {
+    const a = await join({ level: 4 });
+    const b = await join({ level: 4 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    placeNearCat(room, b.id);
+    return { a, b, room, clock };
+  }
+
+  async function walkWinner() {
+    const ctx = await twoWalkers();
+    const { a, b, room, clock } = ctx;
+    a.client.send('requestExclusive', { kind: 'walk' });
+    b.client.send('requestExclusive', { kind: 'walk' });
+    await waitFor(() =>
+      messages(a, 'interactResult').length && messages(b, 'interactResult').length
+        ? true
+        : undefined,
+    );
+    clock.tick();
+    const walkers = [a, b].filter((j) => room.state.players.get(j.id)?.exclusive === 'walk');
+    expect(walkers).toHaveLength(1);
+    const winner = walkers[0]!;
+    const loser = winner === a ? b : a;
+    return { ...ctx, winner, loser };
+  }
+
+  test('같은 틱 두 명 산책 요청 → 한 명만 exclusive=walk, 씅질이는 따라간다', async () => {
+    const { room, winner } = await walkWinner();
+    expect(room.state.cat.state).toBe('follow');
+    expect(room.state.cat.targetId).toBe(winner.id);
+    await waitFor(() =>
+      messages(winner, 'catEvent').find(
+        (e) => e.type === 'exclusiveStart' && e.playerId === winner.id,
+      ),
+    );
+  });
+
+  test('단계가 모자라면 독점 요청 거부', async () => {
+    const a = await join({ level: 3 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    a.client.send('requestExclusive', { kind: 'walk' });
+    expect(await waitFor(() => messages(a, 'interactResult')[0])).toMatchObject({
+      ok: false,
+      reason: 'level',
+    });
+  });
+
+  test('산책 중 퇴장 → 즉시 해제, 쿨다운 동안 거부, 쿨다운 뒤 다른 주민 수락', async () => {
+    const { room, clock, winner, loser } = await walkWinner();
+    await winner.client.leave();
+    await sleep(100);
+    expect(room.state.cat.state).not.toBe('follow');
+    expect(room.state.cat.targetId).not.toBe(winner.id);
+    await waitFor(() =>
+      messages(loser, 'catEvent').find((e) => e.type === 'exclusiveEnd' && e.reason === 'left'),
+    );
+
+    clock.advance(1000);
+    placeNearCat(room, loser.id);
+    const n = messages(loser, 'interactResult').length;
+    loser.client.send('requestExclusive', { kind: 'walk' });
+    expect(await waitFor(() => messages(loser, 'interactResult')[n])).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+
+    clock.advance(EXCLUSIVE_COOLDOWN_MS);
+    clock.tick();
+    placeNearCat(room, loser.id);
+    loser.client.send('requestExclusive', { kind: 'walk' });
+    expect(await waitFor(() => messages(loser, 'interactResult')[n + 1])).toMatchObject({
+      ok: true,
+    });
+    clock.tick();
+    expect(room.state.players.get(loser.id)?.exclusive).toBe('walk');
+  });
+
+  test('산책 중 연결이 끊기면(재접속 유예 중이어도) 즉시 해제', async () => {
+    const { room, winner } = await walkWinner();
+    winner.client.reconnection.enabled = false;
+    await winner.client.leave(false);
+    await sleep(100);
+    expect(room.state.players.get(winner.id)?.exclusive).toBe('');
+    expect(room.state.cat.state).not.toBe('follow');
+  });
+
+  test('150초가 다 되면 끝나고 그 주민에게 affinityGrant walk', async () => {
+    const { room, clock, winner, loser } = await walkWinner();
+    clock.advance(EXCLUSIVE_MAX_MS);
+    clock.tick();
+    expect(room.state.players.get(winner.id)?.exclusive).toBe('');
+    await waitFor(() => (grants(winner).includes('walk') ? true : undefined));
+    await sleep(100);
+    expect(grants(loser)).not.toContain('walk');
+  });
+
+  test('시작하자마자 끝내면 grant가 없다', async () => {
+    const { room, clock, winner } = await walkWinner();
+    clock.advance(1000);
+    await send(winner, room, 'endExclusive');
+    expect(room.state.players.get(winner.id)?.exclusive).toBe('');
+    await sleep(100);
+    expect(grants(winner)).not.toContain('walk');
+  });
+});
+
+describe('추격', () => {
+  test('요구를 무시하면 추격: chased 표시, 쓰다듬기 거부·grant 없음, 이동 속도 상한 0.6배', async () => {
+    const a = await join({ level: 2 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    await driveToChase(room, clock, a);
+    const me = room.state.players.get(a.id)!;
+    expect(me.chased).toBe(true);
+    expect(room.state.cat.state).toBe('chase');
+    await waitFor(() =>
+      messages(a, 'catEvent').find((e) => e.type === 'chaseStart' && e.playerId === a.id),
+    );
+
+    const before = grants(a).length;
+    placeNearCat(room, a.id);
+    clock.advance(2000);
+    expect(await interact(a, room, 'petHead')).toMatchObject({ ok: false, reason: 'chased' });
+    await sleep(100);
+    expect(grants(a)).toHaveLength(before);
+
+    // 거리 예산을 거의 다 쓴 뒤 0.5초에 2.2m: 평소 속도면 되지만 추격 중(×0.6)엔 거부
+    const run = openRun(8);
+    me.x = run.x;
+    me.z = run.z;
+    await send(a, room, 'move', { x: run.x + 2.9, z: run.z, ry: 0 });
+    expect(me.x).toBeCloseTo(run.x + 2.9, 3);
+    clock.advance(500);
+    await send(a, room, 'move', { x: run.x + 5.1, z: run.z, ry: 0 });
+    expect(me.x).toBeCloseTo(run.x + 2.9, 3);
+  });
+
+  test('다른 주민이 북어를 드리면 해제되고 방 전체에 rescued 토스트, 구한 주민에게 grant', async () => {
+    const a = await join({ level: 2 });
+    const b = await join({ level: 1 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    placeFar(room, b.id);
+    await driveToChase(room, clock, a);
+    placeNearCat(room, b.id);
+    clock.advance(2000);
+    expect(await interact(b, room, 'giveBugeo')).toMatchObject({ ok: true });
+    expect(room.state.players.get(a.id)?.chased).toBe(false);
+    const toast = await waitFor(() => messages(a, 'toast').find((t) => t.kind === 'rescued'));
+    expect(toast).toEqual({ kind: 'rescued', params: { rescuer: b.id, rescued: a.id } });
+    await waitFor(() => messages(b, 'toast').find((t) => t.kind === 'rescued'));
+    await waitFor(() => (grants(b).includes('giveBugeo') ? true : undefined));
+  });
+
+  test('추격 대상이 직접 북어를 드려도 grant는 없고, 북어 뒤 팡팡으로 풀면 chaseReleased', async () => {
+    const a = await join({ level: 2 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    await driveToChase(room, clock, a);
+    placeNearCat(room, a.id);
+    clock.advance(2000);
+    const before = grants(a).length;
+    expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: true });
+    expect(room.state.players.get(a.id)?.chased).toBe(true);
+    await send(a, room, 'patResult', { taps: 12, windowMs: 3000 });
+    expect(room.state.players.get(a.id)?.chased).toBe(false);
+    await waitFor(() => messages(a, 'toast').find((t) => t.kind === 'chaseReleased'));
+    await sleep(100);
+    expect(grants(a)).toHaveLength(before);
+  });
+
+  test('60초가 지나면 gaveUp, 그 주민에게만 catGaveUp 토스트', async () => {
+    const a = await join({ level: 2 });
+    const b = await join();
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    placeFar(room, b.id);
+    await driveToChase(room, clock, a);
+    clock.advance(CHASE_GIVEUP_MS);
+    placeNearCat(room, a.id);
+    clock.tick();
+    expect(room.state.players.get(a.id)?.chased).toBe(false);
+    await waitFor(() => messages(a, 'toast').find((t) => t.kind === 'catGaveUp'));
+    await waitFor(() =>
+      messages(b, 'catEvent').find((e) => e.type === 'chaseEnd' && e.reason === 'gaveUp'),
+    );
+    expect(messages(b, 'toast').some((t) => t.kind === 'catGaveUp')).toBe(false);
+  });
+
+  test('추격 대상의 연결이 끊기면 즉시 풀린다', async () => {
+    const a = await join({ level: 2 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    await driveToChase(room, clock, a);
+    a.client.reconnection.enabled = false;
+    await a.client.leave(false);
+    await sleep(100);
+    expect(room.state.players.get(a.id)?.chased).toBe(false);
+    expect(room.state.cat.state).not.toBe('chase');
+  });
+});
+
+describe('견고함', () => {
+  test('틀린 모양의 씅질이 메시지에도 방이 살아 있다', async () => {
+    const a = await join();
+    const room = serverRoom(a);
+    for (const [type, payload] of [
+      ['interact', { interaction: 'kick' }],
+      ['interact', 'pat'],
+      ['patResult', { taps: 1000, windowMs: 1 }],
+      ['patResult', { taps: -1, windowMs: 3000 }],
+      ['requestExclusive', { kind: 'pat' }],
+      ['endExclusive', 'x'],
+      ['ignoreDemand', [1]],
+      ['holding', { bugeo: 'yes' }],
+    ] as const) {
+      a.client.send(type, payload);
+    }
+    a.client.send('holding', { bugeo: true });
+    await room.waitForMessage('holding');
+    expect(room.members.get(a.id)?.holdingBugeo).toBe(true);
+    expect(room.clients).toHaveLength(1);
+  });
+
+  test('브로드캐스트·상태 어디에도 원본 playerId가 없다', async () => {
+    const a = await join({ level: 4, playerId: 'super-secret-cat-player' });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    clock.tick();
+    await interact(a, room, 'pat');
+    a.client.send('requestExclusive', { kind: 'walk' });
+    await waitFor(() => (messages(a, 'interactResult').length >= 2 ? true : undefined));
+    clock.tick();
+    await sleep(150);
+    expect(JSON.stringify(a.log)).not.toContain('super-secret');
+    expect(JSON.stringify(a.client.state.toJSON())).not.toContain('super-secret');
+    expect(a.log.some(([t]) => t === 'catEvent')).toBe(true);
+  });
+});
