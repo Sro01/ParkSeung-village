@@ -1,0 +1,153 @@
+import { borderFences, buildBlocked } from './grid';
+import type { MapDef, MapProp, ParkseungPropKind } from './types';
+
+// 서쪽 입구 아치 → 동서로 곧은 메인 도로(가운데 z=20 노란 중앙선) → 동쪽 광장(전광판)
+const SIZE = { widthCells: 100, depthCells: 40, cellSize: 1 };
+const ROAD_END_X = 78;
+const NORTH_HOUSE_Z = 7.5;
+const SOUTH_HOUSE_Z = 32.5;
+const HOUSE_XS = [14.5, 25.5, 36.5, 47.5, 58.5, 69.5];
+const SOUTH = 0;
+const NORTH = Math.PI;
+const EAST = Math.PI / 2;
+const WEST = -Math.PI / 2;
+
+const prop = (kind: ParkseungPropKind, x: number, z: number, rotY = SOUTH): MapProp => ({
+  kind,
+  at: { x, z },
+  rotY,
+});
+
+const NORTH_HOUSES: ParkseungPropKind[] = [
+  'house_a',
+  'house_b',
+  'house_c',
+  'house_b',
+  'house_a',
+  'house_c',
+];
+const SOUTH_HOUSES: ParkseungPropKind[] = [
+  'house_b',
+  'house_c',
+  'house_a',
+  'house_c',
+  'house_b',
+  'house_a',
+];
+
+const props: MapProp[] = [
+  // 도로 입구(서쪽 z 16~24)는 울타리 없이 열어 두되 격자 가장자리라 막혀 있다
+  ...borderFences(SIZE, (at) => at.x < 1 && at.z > 16 && at.z < 24),
+  prop('gate_arch', 5.5, 20, WEST),
+  // 집: 북쪽 줄은 남쪽(도로)을, 남쪽 줄은 북쪽(도로)을 본다
+  ...HOUSE_XS.map((x, i) => prop(NORTH_HOUSES[i] ?? 'house_a', x, NORTH_HOUSE_Z, SOUTH)),
+  ...HOUSE_XS.map((x, i) => prop(SOUTH_HOUSES[i] ?? 'house_a', x, SOUTH_HOUSE_Z, NORTH)),
+  // 집 앞 나무 두 그루씩
+  ...HOUSE_XS.flatMap((x) => [
+    prop('tree', x - 2, 13.5),
+    prop('tree', x + 2, 13.5),
+    prop('tree', x - 2, 26.5),
+    prop('tree', x + 2, 26.5),
+  ]),
+  // 집 앞 화단(번갈아)
+  ...[0, 2, 4].map((i) => prop('flowerbed', HOUSE_XS[i] ?? 0, 13.5)),
+  ...[1, 3, 5].map((i) => prop('flowerbed', HOUSE_XS[i] ?? 0, 26.5)),
+  // 인도 바깥 줄 가로등 10m 간격
+  ...[10.5, 20.5, 30.5, 40.5, 50.5, 60.5, 70.5].flatMap((x) => [
+    prop('lamp', x, 15.5),
+    prop('lamp', x, 24.5),
+  ]),
+  prop('bench', 42, 13.5, SOUTH),
+  prop('bench', 64, 26.5, NORTH),
+  prop('flowerbed', 9.5, 13.5),
+  prop('flowerbed', 9.5, 26.5),
+  // 미니게임 입구(통과형 아치)
+  prop('minigame_gate', 20, 12.5, SOUTH),
+  prop('minigame_gate', 53, 27.5, NORTH),
+  prop('minigame_gate', 87, 33.5, NORTH),
+  // 광장: 도로 끝에서 정면으로 보이는 전광판, 그 앞 분홍 벤치, 북쪽에 북어 간판
+  prop('billboard', 93.5, 20, WEST),
+  prop('bench', 90.5, 17, WEST),
+  prop('bench', 90.5, 23, WEST),
+  prop('sign_bugeo', 87.5, 11.5, WEST),
+  prop('flowerbed', 81.5, 5.5),
+  prop('flowerbed', 81.5, 34.5),
+  prop('flowerbed', 96.5, 13.5, EAST),
+  prop('tree', 79.5, 9.5),
+  prop('tree', 79.5, 30.5),
+  prop('tree', 97.5, 27.5),
+  prop('lamp', 80.5, 15.5),
+  prop('lamp', 80.5, 24.5),
+  prop('lamp', 96.5, 6.5),
+  prop('sign_dong101', 97.5, 35.5, WEST),
+];
+
+export const PARKSEUNG_MAP: MapDef = {
+  id: 'parkseung',
+  ...SIZE,
+  // 아치 양 끝 기둥(통과형 아치라 발자국 대신 따로 막음)
+  blocked: buildBlocked(SIZE, props, [
+    { min: { x: 5, z: 13 }, max: { x: 6, z: 14 } },
+    { min: { x: 5, z: 26 }, max: { x: 6, z: 27 } },
+  ]),
+  heightAt: 'flat',
+  spawn: { x: 9.5, z: 21.5 },
+  minigameEntrances: [
+    { minigame: 'flee366', at: { x: 20, z: 12.5 } },
+    { minigame: 'findSeungjil', at: { x: 53, z: 27.5 } },
+    { minigame: 'patChallenge', at: { x: 87, z: 33.5 } },
+  ],
+  catSpots: {
+    gate: { x: 9.5, z: 18.5 },
+    streetMid: { x: 47.5, z: 21.5 },
+    benchNorth: { x: 42.5, z: 14.5 },
+    plaza: { x: 86.5, z: 20.5 },
+    billboard: { x: 91.5, z: 20.5 },
+    signBugeo: { x: 86.5, z: 11.5 },
+    flowerbed: { x: 83.5, z: 6.5 },
+  },
+  hideSpots: [
+    { x: 3.5, z: 12.5 }, // 입구 아치 기둥 바깥
+    { x: 25.5, z: 2.5 }, // 북쪽 두 번째 집 뒤
+    { x: 53.5, z: 5.5 }, // 북쪽 집 사이 골목
+    { x: 74.5, z: 2.5 }, // 북쪽 마지막 집 뒤 모퉁이
+    { x: 12.5, z: 37.5 }, // 남쪽 첫 집 뒤
+    { x: 36.5, z: 37.5 }, // 남쪽 세 번째 집 뒤
+    { x: 58.5, z: 37.5 }, // 남쪽 다섯 번째 집 뒤
+    { x: 73.5, z: 27.5 }, // 남쪽 마지막 집 옆 나무 뒤
+    { x: 88.5, z: 9.5 }, // 북어 간판 뒤
+    { x: 95.5, z: 20.5 }, // 전광판 뒤
+    { x: 82.5, z: 35.5 }, // 광장 남서쪽 화단 뒤
+  ],
+  // 인덱스 = VILLAGE_DECORATIONS slot
+  decorationSlots: [
+    { x: 8.5, z: 12.5 }, // 0 화단: 입구 옆
+    { x: 40.5, z: 15.5 }, // 1 가로등 점등: 도로 가운데 가로등
+    { x: 60, z: 20 }, // 2 현수막: 도로 위를 가로지름
+    { x: 80.5, z: 6.5 }, // 3 깃발: 광장 북서 모퉁이
+    { x: 86.5, z: 24.5 }, // 4 꽃가루: 광장 가운데
+    { x: 93.5, z: 20 }, // 5 전광판 사진 교체: 전광판 자리
+    { x: 84.5, z: 30.5 }, // 6 풍선 다발: 광장 남쪽
+    { x: 30, z: 20 }, // 7 꼬마전구 줄: 도로 위
+    { x: 89.5, z: 28.5 }, // 8 북어 조형물: 광장 남동
+    { x: 83.5, z: 14.5 }, // 9 씅질이 동상: 광장 북쪽
+  ],
+  groundBugeoSpots: [
+    { x: 30.5, z: 16.5 },
+    { x: 45.5, z: 23.5 },
+    { x: 62.5, z: 16.5 },
+    { x: 15.5, z: 22.5 },
+    { x: 40.5, z: 2.5 },
+    { x: 65.5, z: 37.5 },
+    { x: 82.5, z: 26.5 },
+    { x: 95.5, z: 30.5 },
+  ],
+  props,
+  portals: [{ to: 'dong101', at: { x: 95.5, z: 34.5 } }],
+  surfaces: [
+    { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 100, z: 40 } },
+    { kind: 'sidewalk', min: { x: 0, z: 15 }, max: { x: ROAD_END_X, z: 25 } },
+    { kind: 'road', min: { x: 0, z: 17 }, max: { x: ROAD_END_X, z: 23 } },
+    { kind: 'plaza', min: { x: ROAD_END_X, z: 4 }, max: { x: 99, z: 36 } },
+  ],
+};

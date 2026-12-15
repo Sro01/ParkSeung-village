@@ -1,0 +1,307 @@
+import { describe, expect, test } from 'vitest';
+import {
+  DONG101_PROP_KINDS,
+  MAPS,
+  MINIGAME_IDS,
+  PARKSEUNG_PROP_KINDS,
+  PROP_FOOTPRINTS,
+  VILLAGE_DECORATIONS,
+  cellOf,
+  groundHeight,
+  isWalkable,
+} from '../index';
+import type { MapDef, MapId, PropKind, Vec2 } from '../index';
+import { propCells } from './grid';
+
+const PROP_KINDS_BY_MAP: Record<MapId, readonly PropKind[]> = {
+  parkseung: PARKSEUNG_PROP_KINDS,
+  dong101: DONG101_PROP_KINDS,
+};
+
+const NEIGHBORS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+function cellAt(rows: readonly string[], cx: number, cz: number): string | undefined {
+  return rows[cz]?.[cx];
+}
+
+// 스폰 칸에서 4방향으로 퍼져 닿는 칸들 ("cx,cz" 집합)
+function reachableFrom(map: MapDef, rows: readonly string[], start: Vec2): Set<string> {
+  const { cx, cz } = cellOf(map, start);
+  const seen = new Set<string>();
+  if (cellAt(rows, cx, cz) !== '.') return seen;
+  const queue: [number, number][] = [[cx, cz]];
+  seen.add(`${cx},${cz}`);
+  for (let item = queue.shift(); item; item = queue.shift()) {
+    const [x, z] = item;
+    for (const [dx, dz] of NEIGHBORS) {
+      const key = `${x + dx},${z + dz}`;
+      if (cellAt(rows, x + dx, z + dz) === '.' && !seen.has(key)) {
+        seen.add(key);
+        queue.push([x + dx, z + dz]);
+      }
+    }
+  }
+  return seen;
+}
+
+function countOpen(rows: readonly string[]): number {
+  return rows.reduce((n, r) => n + [...r].filter((c) => c === '.').length, 0);
+}
+
+function distance(a: Vec2, b: Vec2): number {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
+function stairsOf(map: MapDef): { from: Vec2; to: Vec2; topY: number } {
+  if (map.heightAt === undefined || map.heightAt === 'flat') throw new Error('계단 없음');
+  return map.heightAt.stairs;
+}
+
+// 계단 축 위에서 아래 끝(0)과 위 끝(1) 사이에 있는 정도
+function stairsT(map: MapDef, p: Vec2): number {
+  const { from, to } = stairsOf(map);
+  const ax = to.x - from.x;
+  const az = to.z - from.z;
+  return ((p.x - from.x) * ax + (p.z - from.z) * az) / (ax * ax + az * az);
+}
+
+function cellCenter(map: MapDef, cx: number, cz: number): Vec2 {
+  return { x: (cx + 0.5) * map.cellSize, z: (cz + 0.5) * map.cellSize };
+}
+
+describe('좌표 규칙', () => {
+  test('cellOf는 원점(북서쪽 모서리)에서 cellSize로 나눈 내림값', () => {
+    const map = MAPS.parkseung;
+    expect(cellOf(map, { x: 0, z: 0 })).toEqual({ cx: 0, cz: 0 });
+    expect(cellOf(map, { x: 3.99, z: 7.01 })).toEqual({ cx: 3, cz: 7 });
+    expect(cellOf(map, { x: -0.1, z: 2 })).toEqual({ cx: -1, cz: 2 });
+  });
+  test('격자 밖은 통행 불가', () => {
+    const map = MAPS.parkseung;
+    expect(isWalkable(map, { x: -1, z: 5 })).toBe(false);
+    expect(isWalkable(map, { x: 5, z: map.depthCells * map.cellSize + 1 })).toBe(false);
+    expect(isWalkable(map, { x: Number.NaN, z: 5 })).toBe(false);
+  });
+});
+
+for (const map of Object.values(MAPS)) {
+  describe(map.id, () => {
+    test('격자 크기 일관', () => {
+      expect(map.blocked).toHaveLength(map.depthCells);
+      map.blocked.forEach((r) => expect(r).toHaveLength(map.widthCells));
+      map.blocked.forEach((r) => expect(r).toMatch(/^[#.]+$/));
+    });
+
+    test('격자 가장자리는 모두 막힘', () => {
+      const last = map.depthCells - 1;
+      expect(map.blocked[0]).toBe('#'.repeat(map.widthCells));
+      expect(map.blocked[last]).toBe('#'.repeat(map.widthCells));
+      map.blocked.forEach((r) => {
+        expect(r[0]).toBe('#');
+        expect(r[map.widthCells - 1]).toBe('#');
+      });
+    });
+
+    test('스폰·입구·포털·씅질이 자리·숨는 곳·북어 자리는 모두 통행 가능', () => {
+      const points = [
+        map.spawn,
+        ...map.minigameEntrances.map((e) => e.at),
+        ...map.portals.map((p) => p.at),
+        ...Object.values(map.catSpots),
+        ...map.hideSpots,
+        ...map.groundBugeoSpots,
+      ];
+      for (const p of points) expect(isWalkable(map, p), JSON.stringify(p)).toBe(true);
+    });
+
+    test('모든 통행 칸이 스폰과 연결', () => {
+      expect(reachableFrom(map, map.blocked, map.spawn).size).toBe(countOpen(map.blocked));
+    });
+
+    test('소품 kind는 그 맵의 kind 목록 안에 있고 회전은 90도 단위', () => {
+      const kinds = PROP_KINDS_BY_MAP[map.id];
+      for (const prop of map.props) {
+        expect(kinds).toContain(prop.kind);
+        const quarter = prop.rotY / (Math.PI / 2);
+        expect(Math.abs(quarter - Math.round(quarter))).toBeLessThan(1e-9);
+      }
+    });
+
+    test('통과 불가 소품의 발자국은 격자에서 모두 막힘', () => {
+      for (const prop of map.props) {
+        if (PROP_FOOTPRINTS[prop.kind].walkable) continue;
+        const cells = propCells(map, prop);
+        expect(cells.length, prop.kind).toBeGreaterThan(0);
+        for (const { cx, cz } of cells) {
+          const cell = cellAt(map.blocked, cx, cz);
+          // 배경 소품(격자 밖)은 격자 안에 걸친 칸만 따진다
+          if (cell !== undefined) expect(cell, `${prop.kind} @ ${cx},${cz}`).toBe('#');
+        }
+      }
+    });
+
+    test('통과 가능 소품은 격자 안에 있고 통행 칸 위에 있다', () => {
+      for (const prop of map.props) {
+        if (!PROP_FOOTPRINTS[prop.kind].walkable) continue;
+        expect(isWalkable(map, prop.at), `${prop.kind} @ ${JSON.stringify(prop.at)}`).toBe(true);
+      }
+    });
+
+    test('장식 슬롯은 격자 안', () => {
+      for (const p of map.decorationSlots) {
+        const { cx, cz } = cellOf(map, p);
+        expect(cellAt(map.blocked, cx, cz)).toBeDefined();
+      }
+    });
+  });
+}
+
+describe('박승마을', () => {
+  const map = MAPS.parkseung;
+
+  test('미니게임 입구 3종, 서로 20m 이상 떨어짐', () => {
+    expect(map.minigameEntrances.map((e) => e.minigame).sort()).toEqual([...MINIGAME_IDS].sort());
+    const ats = map.minigameEntrances.map((e) => e.at);
+    ats.forEach((a, i) =>
+      ats.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(20)),
+    );
+  });
+
+  test('장식 슬롯은 장식 정의 수와 같은 10개', () => {
+    expect(map.decorationSlots).toHaveLength(10);
+    expect(map.decorationSlots).toHaveLength(VILLAGE_DECORATIONS.length);
+  });
+
+  test('씅질이 자리 5곳 이상(gate, plaza, signBugeo 포함)', () => {
+    const keys = Object.keys(map.catSpots);
+    expect(keys.length).toBeGreaterThanOrEqual(5);
+    expect(keys).toEqual(expect.arrayContaining(['gate', 'plaza', 'signBugeo']));
+  });
+
+  test('숨는 곳 8곳 이상, 서로 10m 이상 떨어짐', () => {
+    expect(map.hideSpots.length).toBeGreaterThanOrEqual(8);
+    map.hideSpots.forEach((a, i) =>
+      map.hideSpots.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(10)),
+    );
+  });
+
+  test('땅의 북어 자리 6곳 이상', () => {
+    expect(map.groundBugeoSpots.length).toBeGreaterThanOrEqual(6);
+  });
+
+  test('끝에서 끝까지 4m/s로 60초 이내(대각선 240m 이하)', () => {
+    const w = map.widthCells * map.cellSize;
+    const d = map.depthCells * map.cellSize;
+    expect(Math.hypot(w, d)).toBeLessThanOrEqual(240);
+  });
+
+  test('101동 포털이 있고 평지', () => {
+    expect(map.portals.map((p) => p.to)).toEqual(['dong101']);
+    expect(groundHeight(map, map.spawn)).toBe(0);
+    expect(groundHeight(map, map.catSpots.plaza ?? map.spawn)).toBe(0);
+  });
+
+  test('전광판·북어 간판·입구 아치가 있다', () => {
+    const kinds = map.props.map((p) => p.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['billboard', 'sign_bugeo', 'gate_arch']));
+  });
+});
+
+describe('101동 앞마당', () => {
+  const map = MAPS.dong101;
+  const { topY } = stairsOf(map);
+
+  test('씅질이 자리에 정자·모래터·로비·놀이터', () => {
+    expect(Object.keys(map.catSpots)).toEqual(
+      expect.arrayContaining(['pavilion', 'sandbox', 'lobby', 'playground']),
+    );
+  });
+
+  test('미니게임 입구 없음, 박승마을 포털 있음', () => {
+    expect(map.minigameEntrances).toEqual([]);
+    expect(map.portals.map((p) => p.to)).toEqual(['parkseung']);
+  });
+
+  test('groundHeight: 평지 0, 윗단 topY, 계단 중간은 그 사이', () => {
+    const { from, to } = stairsOf(map);
+    expect(topY).toBeGreaterThan(0);
+    expect(groundHeight(map, map.spawn)).toBe(0);
+    expect(groundHeight(map, map.catSpots.playground ?? map.spawn)).toBe(0);
+    expect(groundHeight(map, map.catSpots.pavilion ?? map.spawn)).toBe(topY);
+    expect(groundHeight(map, map.catSpots.sandbox ?? map.spawn)).toBe(topY);
+    expect(groundHeight(map, from)).toBe(0);
+    expect(groundHeight(map, to)).toBe(topY);
+    const mid = groundHeight(map, { x: (from.x + to.x) / 2, z: (from.z + to.z) / 2 });
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(topY);
+    expect(mid).toBeCloseTo(topY / 2);
+  });
+
+  test('계단은 놀이터 왼쪽으로 치우침', () => {
+    const { from } = stairsOf(map);
+    expect(from.x).toBeLessThan((map.widthCells * map.cellSize) / 2);
+  });
+
+  test('윗단과 놀이터 사이 띠에서 통행 칸은 계단 발자국뿐', () => {
+    const stairs = map.props.find((p) => p.kind === 'stairs');
+    expect(stairs).toBeDefined();
+    if (!stairs) return;
+    const stairCells = new Set(propCells(map, stairs).map(({ cx, cz }) => `${cx},${cz}`));
+    let bandOpen = 0;
+    map.blocked.forEach((row, cz) =>
+      [...row].forEach((c, cx) => {
+        const t = stairsT(map, cellCenter(map, cx, cz));
+        if (c === '.' && t > 0 && t < 1) {
+          bandOpen += 1;
+          expect(stairCells.has(`${cx},${cz}`), `${cx},${cz}`).toBe(true);
+        }
+      }),
+    );
+    expect(bandOpen).toBeGreaterThan(0);
+  });
+
+  test('계단 하나로만 윗단에 연결: 계단 칸을 막으면 정자에 못 감', () => {
+    const pavilion = map.catSpots.pavilion;
+    expect(pavilion).toBeDefined();
+    if (!pavilion) return;
+    const { cx, cz } = cellOf(map, pavilion);
+    expect(reachableFrom(map, map.blocked, map.spawn).has(`${cx},${cz}`)).toBe(true);
+    const cut = map.blocked.map((row, z) =>
+      [...row]
+        .map((c, x) => {
+          const t = stairsT(map, cellCenter(map, x, z));
+          return t > 0 && t < 1 ? '#' : c;
+        })
+        .join(''),
+    );
+    expect(reachableFrom(map, cut, map.spawn).has(`${cx},${cz}`)).toBe(false);
+  });
+
+  test('윗단 소품(정자·모래터)은 윗단에, 놀이기구는 평지에', () => {
+    const heightOf = (kind: PropKind): number[] =>
+      map.props.filter((p) => p.kind === kind).map((p) => groundHeight(map, p.at));
+    for (const kind of ['pavilion', 'sandbox'] as const) {
+      expect(heightOf(kind).length).toBeGreaterThan(0);
+      heightOf(kind).forEach((h) => expect(h).toBe(topY));
+    }
+    for (const kind of ['swing', 'seesaw', 'spring_rider', 'slide_tower', 'statue'] as const) {
+      expect(heightOf(kind).length).toBeGreaterThan(0);
+      heightOf(kind).forEach((h) => expect(h).toBe(0));
+    }
+  });
+
+  test('구조도 순서: 윗단 → 놀이터 → 로비 → 도로(남쪽으로 갈수록 z 증가)', () => {
+    const z = (key: string): number => map.catSpots[key]?.z ?? Number.NaN;
+    expect(z('pavilion')).toBeLessThan(z('playground'));
+    expect(z('playground')).toBeLessThan(z('lobby'));
+    expect(z('lobby')).toBeLessThan(map.spawn.z + 1);
+    const pav = map.catSpots.pavilion;
+    const sand = map.catSpots.sandbox;
+    expect(pav && sand && pav.x < sand.x).toBe(true);
+  });
+});

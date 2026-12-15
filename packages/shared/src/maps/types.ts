@@ -1,0 +1,234 @@
+import type { MapId, MinigameId } from '../ids';
+
+/** 미터 단위. x는 동쪽(오른쪽), z는 남쪽(화면 아래)으로 커진다. 원점은 격자 북서쪽 모서리. */
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export const PARKSEUNG_PROP_KINDS = [
+  'gate_arch',
+  'billboard',
+  'sign_bugeo',
+  'house_a',
+  'house_b',
+  'house_c',
+  'tree',
+  'lamp',
+  'bench',
+  'flowerbed',
+  'fence',
+  'minigame_gate',
+  'sign_dong101',
+] as const;
+export type ParkseungPropKind = (typeof PARKSEUNG_PROP_KINDS)[number];
+
+export const DONG101_PROP_KINDS = [
+  'apt_101',
+  'planter_blue',
+  'parking_car',
+  'pillar',
+  'statue',
+  'monument',
+  'hedge',
+  'flowerbed_pink',
+  'bench',
+  'tree',
+  'lamp',
+  'fence',
+  'swing',
+  'seesaw',
+  'spring_rider',
+  'slide_tower',
+  'stairs',
+  'pine',
+  'pavilion',
+  'sandbox',
+  'exercise_walker',
+  'exercise_twister',
+  'exercise_pullup',
+  'sign_parkseung',
+] as const;
+export type Dong101PropKind = (typeof DONG101_PROP_KINDS)[number];
+
+/** 3D 소품 glb의 노드 이름과 1:1. */
+export type PropKind = ParkseungPropKind | Dong101PropKind;
+
+/**
+ * 소품 크기(m). w는 모델 로컬 X(좌우), d는 로컬 Z(앞뒤), h는 높이. 원점은 바닥 중앙(맵에서 y = groundHeight(map, at)), 앞면은 로컬 +Z.
+ * walkable이 false면 발자국(w×d 사각형이 걸치는 칸)이 격자에서 막힌다.
+ */
+export interface PropFootprint {
+  w: number;
+  d: number;
+  h: number;
+  walkable: boolean;
+  label: string;
+}
+
+export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
+  gate_arch: {
+    w: 14,
+    d: 1,
+    h: 5.5,
+    walkable: true,
+    label: '입구 아치 "박승마을" 간판(양면). 양 끝 기둥 칸은 맵이 따로 막는다',
+  },
+  billboard: {
+    w: 8,
+    d: 1,
+    h: 7,
+    walkable: false,
+    label: '전광판(씅질이 사진 + "이장님 박씅질", 분홍→보라). 앞면 화면, 다리 2개',
+  },
+  sign_bugeo: {
+    w: 3,
+    d: 0.4,
+    h: 2.6,
+    walkable: false,
+    label: '"북어 트릿 필수!" 나무 간판(기둥 2개)',
+  },
+  house_a: { w: 7, d: 7, h: 6, walkable: false, label: '블록형 집 A(빨간 박공지붕), 문은 앞면' },
+  house_b: { w: 7, d: 7, h: 5.5, walkable: false, label: '블록형 집 B(갈색 지붕, 다른 벽색)' },
+  house_c: { w: 7, d: 7, h: 7.5, walkable: false, label: '블록형 집 C(2층, 납작 지붕)' },
+  tree: {
+    w: 1,
+    d: 1,
+    h: 4.5,
+    walkable: false,
+    label: '둥근 나무(발자국은 줄기, 수관 지름 약 2.5)',
+  },
+  lamp: { w: 0.4, d: 0.4, h: 4, walkable: false, label: '가로등(검은 기둥 + 흰 등갓)' },
+  bench: { w: 2, d: 0.6, h: 0.9, walkable: false, label: '벤치(박승마을은 분홍, 101동은 나무)' },
+  flowerbed: { w: 3, d: 1, h: 0.5, walkable: false, label: '낮은 화단(꽃)' },
+  fence: { w: 2, d: 0.2, h: 1, walkable: false, label: '경계 울타리 한 칸(이어 붙여 씀)' },
+  minigame_gate: {
+    w: 3,
+    d: 1,
+    h: 3.2,
+    walkable: true,
+    label: '미니게임 입구 아치(통과형, 간판 글자는 클라이언트가 입힘)',
+  },
+  sign_dong101: {
+    w: 1.2,
+    d: 0.3,
+    h: 2.2,
+    walkable: false,
+    label: '"101동 →" 이동 표지판(반전 뒤에만 보임)',
+  },
+  apt_101: {
+    w: 40,
+    d: 14,
+    h: 45,
+    walkable: false,
+    label: '배경 고층 아파트("101동" 표지), 격자 밖 북쪽',
+  },
+  planter_blue: { w: 1, d: 0.4, h: 0.4, walkable: false, label: '연석 위 파란 꽃 화분' },
+  parking_car: { w: 2, d: 4.5, h: 1.5, walkable: false, label: '주차된 승용차(앞이 로컬 +Z)' },
+  pillar: { w: 0.6, d: 0.6, h: 5, walkable: false, label: '흰 원기둥 + 금색 띠 3줄' },
+  statue: { w: 1.2, d: 1.2, h: 2.6, walkable: false, label: '석상(받침대 포함)' },
+  monument: { w: 1, d: 0.6, h: 2.2, walkable: false, label: '세로 표지석(글자 면이 앞)' },
+  hedge: {
+    w: 4,
+    d: 2,
+    h: 0.9,
+    walkable: false,
+    label: '로프 울타리 두른 회양목 화단 한 덩어리(이어 붙여 씀)',
+  },
+  flowerbed_pink: {
+    w: 4,
+    d: 2,
+    h: 0.6,
+    walkable: false,
+    label: '분홍 꽃(꽃잔디) 화단, 짙은 나무 테두리. hedge와 같은 크기라 섞어 깐다',
+  },
+  swing: { w: 4, d: 2, h: 2.5, walkable: false, label: '그네(좌석 2개)' },
+  seesaw: { w: 3.5, d: 0.8, h: 1, walkable: false, label: '시소' },
+  spring_rider: { w: 0.8, d: 0.8, h: 1, walkable: false, label: '스프링말(노랑·빨강)' },
+  slide_tower: {
+    w: 8,
+    d: 6,
+    h: 4.5,
+    walkable: false,
+    label: '놀이탑: 주황·베이지 버섯지붕 2개 + 초록 터널 미끄럼틀',
+  },
+  stairs: {
+    w: 3,
+    d: 6,
+    h: 2.4,
+    walkable: true,
+    label:
+      '돌계단. 로컬 -Z(뒤)로 2.4m 올라감. 원점은 계단 한가운데 높이 1.2 지점(아래 끝 = +Z 3m·-1.2m)',
+  },
+  pine: { w: 1, d: 1, h: 7, walkable: false, label: '비탈 소나무(발자국은 줄기)' },
+  pavilion: {
+    w: 6,
+    d: 5,
+    h: 3.5,
+    walkable: true,
+    label: '정자(초록 기와지붕, 기둥 4개, 바닥 높이 0). 안으로 들어갈 수 있음',
+  },
+  sandbox: { w: 14, d: 8, h: 0.2, walkable: true, label: '모래터(낮은 테두리, 안으로 들어감)' },
+  exercise_walker: { w: 1.5, d: 1, h: 1.8, walkable: false, label: '야외 운동기구: 걷기' },
+  exercise_twister: { w: 1.5, d: 1, h: 1.6, walkable: false, label: '야외 운동기구: 허리 돌리기' },
+  exercise_pullup: { w: 1.5, d: 1, h: 2.4, walkable: false, label: '야외 운동기구: 철봉' },
+  sign_parkseung: { w: 1.2, d: 0.3, h: 2.2, walkable: false, label: '"박승마을 ←" 표지판' },
+};
+
+export interface MapProp {
+  kind: PropKind;
+  /** 소품 원점(바닥 중앙) 위치 */
+  at: Vec2;
+  /** 라디안, +Y축 회전(three.js와 같음). 0이면 앞면이 남쪽(+z), π/2면 동쪽(+x). 90도 단위만 쓴다 */
+  rotY: number;
+}
+
+/** 지면 칠하기(사각형, 뒤에 온 것이 위에 덮임). 통행과는 무관한 그림 정보 */
+export const SURFACE_KINDS = [
+  'grass',
+  'road',
+  'sidewalk',
+  'plaza',
+  'paving',
+  'sand',
+  'dirt',
+  'slope',
+  'parking',
+] as const;
+export type SurfaceKind = (typeof SURFACE_KINDS)[number];
+
+export interface Surface {
+  kind: SurfaceKind;
+  min: Vec2;
+  max: Vec2;
+}
+
+export interface Stairs {
+  /** 계단 아래 끝 가운데(높이 0) */
+  from: Vec2;
+  /** 계단 위 끝 가운데(높이 topY) */
+  to: Vec2;
+  topY: number;
+}
+
+export interface MapDef {
+  id: MapId;
+  widthCells: number;
+  depthCells: number;
+  cellSize: number;
+  /** 행(z)마다 '#'=막힘 '.'=통행, 길이 widthCells. blocked[cz][cx] */
+  blocked: readonly string[];
+  heightAt?: 'flat' | { stairs: Stairs };
+  spawn: Vec2;
+  minigameEntrances: readonly { minigame: MinigameId; at: Vec2 }[];
+  /** 씅질이가 하루를 보내는 이름 있는 자리 */
+  catSpots: Readonly<Record<string, Vec2>>;
+  hideSpots: readonly Vec2[];
+  /** 인덱스 = 장식 slot(VILLAGE_DECORATIONS). 장식은 충돌이 없다 */
+  decorationSlots: readonly Vec2[];
+  groundBugeoSpots: readonly Vec2[];
+  props: readonly MapProp[];
+  /** 다른 맵으로 가는 자리(통행 칸). 열림 조건은 클라이언트·서버가 판단 */
+  portals: readonly { to: MapId; at: Vec2 }[];
+  surfaces: readonly Surface[];
+}
