@@ -1,0 +1,717 @@
+import { describe, expect, test } from 'vitest';
+import { EXCLUSIVE_COOLDOWN_MS, EXCLUSIVE_MAX_MS, MAPS, isWalkable } from '@psv/shared';
+import type { MapDef, Vec2 } from '@psv/shared';
+import { dailyCatPlan } from '../catDay';
+import type { CatDayPlan } from '../catDay';
+import { findPath } from '../pathfinding';
+import { createRng } from '../rng';
+import { dayKey } from '../time';
+import { CAT_STATE_NAMES, CAT_TUNING, CatBrain } from './brain';
+import type { CatEvent, CatPlayerView } from './brain';
+
+const map = MAPS.parkseung;
+const DAY_MS = 86_400_000;
+const T0 = Date.UTC(2026, 11, 16, 3);
+
+function findDay(pred: (p: CatDayPlan) => boolean, m: MapDef = map, skip = 0): string {
+  let seen = 0;
+  for (let i = 0; i < 5000; i++) {
+    const k = dayKey(Date.UTC(2026, 0, 1) + i * DAY_MS);
+    if (pred(dailyCatPlan(k, m)) && seen++ >= skip) return k;
+  }
+  throw new Error('조건에 맞는 날이 없음');
+}
+
+const streetDay = findDay((p) => p.homeSpot === 'streetMid');
+const grumpyStreetDay = findDay((p) => p.homeSpot === 'streetMid' && p.mood === 'grumpy');
+const goodStreetDay = findDay((p) => p.homeSpot === 'streetMid' && p.mood === 'good');
+
+const always = (): number => 0;
+const never = (): number => 0.99;
+
+function pv(id: string, pos: Vec2, extra: Partial<CatPlayerView> = {}): CatPlayerView {
+  return { id, pos: { x: pos.x, z: pos.z }, level: 1, exposed: [], holdingBugeo: false, ...extra };
+}
+
+function beside(brain: CatBrain, d = 1.5): Vec2 {
+  const p = { x: brain.pos.x + d, z: brain.pos.z };
+  return isWalkable(map, p) ? p : { x: brain.pos.x - d, z: brain.pos.z };
+}
+
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+class Sim {
+  now = T0;
+  readonly log: { at: number; e: CatEvent }[] = [];
+  constructor(
+    readonly brain: CatBrain,
+    public players: () => CatPlayerView[],
+  ) {}
+
+  step(ms = 100): CatEvent[] {
+    this.now += ms;
+    const ev = this.brain.tick(ms, this.now, this.players());
+    for (const e of ev) this.log.push({ at: this.now, e });
+    return ev;
+  }
+
+  runFor(ms: number): CatEvent[] {
+    const out: CatEvent[] = [];
+    const end = this.now + ms;
+    while (this.now < end) out.push(...this.step());
+    return out;
+  }
+
+  runUntil(pred: (e: CatEvent) => boolean, maxMs: number): CatEvent | null {
+    const end = this.now + maxMs;
+    while (this.now < end) {
+      const hit = this.step().find(pred);
+      if (hit) return hit;
+    }
+    return null;
+  }
+}
+
+function demandSim(day = streetDay, rand: () => number = always): Sim {
+  const brain = new CatBrain(map, day, rand);
+  const a = beside(brain, 2);
+  return new Sim(brain, () => [pv('a', a)]);
+}
+
+function toDemand(sim: Sim): void {
+  const ev = sim.runUntil((e) => e.type === 'demand', 10_000);
+  expect(ev).toEqual({ type: 'demand', playerId: 'a' });
+  expect(sim.brain.state).toBe('demand');
+  expect(sim.brain.targetId).toBe('a');
+}
+
+function toChase(sim: Sim): number {
+  toDemand(sim);
+  const at = sim.now;
+  sim.brain.ignoreDemand('a', at);
+  expect(sim.step()).toContainEqual({ type: 'chaseStart', playerId: 'a' });
+  expect(sim.brain.state).toBe('chase');
+  return at;
+}
+
+const FREE_STATES = ['idle', 'wander', 'goHome', 'nap', 'groom', 'loaf'];
+
+describe('CatBrain 기본', () => {
+  test('처음엔 오늘의 자리에서 시작하고 사람이 없어도 돈다', () => {
+    const brain = new CatBrain(map, streetDay, createRng(1));
+    expect(brain.homeSpot).toBe('streetMid');
+    expect(brain.pos).toEqual(map.catSpots.streetMid);
+    expect(brain.mood).toBe(dailyCatPlan(streetDay, map).mood);
+    const sim = new Sim(brain, () => []);
+    expect(() => sim.runFor(120_000)).not.toThrow();
+    expect(isWalkable(map, brain.pos)).toBe(true);
+    expect(FREE_STATES).toContain(brain.state);
+    expect(brain.targetId).toBeNull();
+  });
+
+  test('평소엔 집 자리 주변을 맴돈다', () => {
+    const brain = new CatBrain(map, streetDay, createRng('home'));
+    const sim = new Sim(brain, () => []);
+    const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
+    let far = 0;
+    for (let i = 0; i < 3000; i++) {
+      sim.step();
+      far = Math.max(far, dist(brain.pos, home));
+    }
+    expect(far).toBeLessThan(CAT_TUNING.homeRadius + 1);
+  });
+});
+
+describe('요구', () => {
+  test('가까이 온 주민에게 가끔 demand → 무시하면 chaseStart', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    sim.brain.ignoreDemand('a', sim.now);
+    expect(sim.brain.state).toBe('chase');
+    expect(sim.step()).toEqual([{ type: 'chaseStart', playerId: 'a' }]);
+  });
+
+  test('요구를 다른 주민이 무시했다고 해도 대상이 아니면 그대로', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    sim.brain.ignoreDemand('b', sim.now);
+    expect(sim.step()).toEqual([]);
+    expect(sim.brain.state).toBe('demand');
+  });
+
+  test('요구 시간 초과 → chaseStart', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    const at = sim.now;
+    const ev = sim.runUntil((e) => e.type === 'chaseStart', 20_000);
+    expect(ev).toEqual({ type: 'chaseStart', playerId: 'a' });
+    expect(sim.now - at).toBe(CAT_TUNING.demandTimeoutMs);
+  });
+
+  test('요구 중 북어 → eat, 추격 없음', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    expect(sim.brain.receiveBugeo('a', sim.now)).toEqual([]);
+    expect(sim.brain.state).toBe('eat');
+    const ev = sim.runFor(30_000);
+    expect(ev.filter((e) => e.type === 'chaseStart')).toEqual([]);
+    expect(sim.brain.state).not.toBe('chase');
+  });
+
+  test('같은 주민에게는 쿨다운 동안 다시 요구하지 않는다', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    sim.brain.receiveBugeo('a', sim.now);
+    const resolvedAt = sim.now;
+    let a = beside(sim.brain, 2);
+    sim.players = () => {
+      if (dist(a, sim.brain.pos) > 3) a = beside(sim.brain, 2);
+      return [pv('a', a)];
+    };
+    expect(
+      sim.runFor(CAT_TUNING.demandCooldownMs - 1_000).filter((e) => e.type === 'demand'),
+    ).toEqual([]);
+    const again = sim.runUntil((e) => e.type === 'demand', 20_000);
+    expect(again).toEqual({ type: 'demand', playerId: 'a' });
+    expect(sim.now - resolvedAt).toBeGreaterThanOrEqual(CAT_TUNING.demandCooldownMs);
+  });
+
+  test('요구 중에 다른 주민이 북어를 주면 요구가 풀린다', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    sim.brain.receiveBugeo('b', sim.now);
+    expect(sim.brain.state).toBe('eat');
+    expect(sim.runFor(20_000).filter((e) => e.type === 'chaseStart')).toEqual([]);
+  });
+
+  test('요구 대상이 나가면 추격 없이 평소로', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    expect(sim.brain.playerLeft('a', sim.now)).toEqual([]);
+    sim.players = () => [];
+    expect(sim.runFor(20_000)).toEqual([]);
+    expect(FREE_STATES).toContain(sim.brain.state);
+  });
+
+  test('3단계 이상이 북어를 들고 있으면 먼저 다가가 기다린다(요구가 아님)', () => {
+    const brain = new CatBrain(map, streetDay, always);
+    const spot = { x: brain.pos.x + 6, z: brain.pos.z };
+    const sim = new Sim(brain, () => [pv('a', spot, { level: 3, holdingBugeo: true })]);
+    sim.step();
+    expect(brain.state).toBe('approach');
+    expect(brain.targetId).toBe('a');
+    const ev = sim.runFor(CAT_TUNING.welcomeWaitMs - 500);
+    expect(ev.filter((e) => e.type === 'demand' || e.type === 'chaseStart')).toEqual([]);
+    expect(dist(brain.pos, spot)).toBeLessThan(1.5);
+    expect(brain.targetId).toBe('a');
+    brain.receiveBugeo('a', sim.now);
+    expect(brain.state).toBe('eat');
+  });
+
+  test('2단계는 북어를 들고 있어도 먼저 다가가지 않는다', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    const spot = { x: brain.pos.x + 6, z: brain.pos.z };
+    const sim = new Sim(brain, () => [pv('a', spot, { level: 2, holdingBugeo: true })]);
+    sim.runFor(5_000);
+    expect(brain.targetId).toBeNull();
+  });
+});
+
+describe('추격', () => {
+  test('본인이 북어 + 3초 안 10탭 → released', () => {
+    const sim = demandSim();
+    toChase(sim);
+    expect(sim.brain.receiveBugeo('a', sim.now)).toEqual([]);
+    expect(sim.brain.state).toBe('eat');
+    sim.runFor(1_000);
+    expect(sim.brain.patResult('a', 10, 3_000, sim.now)).toEqual([
+      { type: 'chaseEnd', playerId: 'a', reason: 'released' },
+    ]);
+    expect(sim.brain.state).toBe('reactPat');
+  });
+
+  test('북어 없이 팡팡만 → 계속, 북어 뒤 9탭도 계속', () => {
+    const sim = demandSim();
+    toChase(sim);
+    expect(sim.brain.patResult('a', 12, 2_000, sim.now)).toEqual([]);
+    expect(sim.brain.state).toBe('chase');
+    sim.brain.receiveBugeo('a', sim.now);
+    expect(sim.brain.patResult('a', 9, 3_000, sim.now)).toEqual([]);
+    sim.runFor(2_000);
+    expect(sim.brain.state).toBe('chase');
+    expect(sim.brain.patResult('a', 10, 2_900, sim.now)).toEqual([
+      { type: 'chaseEnd', playerId: 'a', reason: 'released' },
+    ]);
+  });
+
+  test('다른 주민이 북어를 주면 즉시 released (367일째의 구원)', () => {
+    const sim = demandSim();
+    toChase(sim);
+    expect(sim.brain.receiveBugeo('b', sim.now)).toEqual([
+      { type: 'chaseEnd', playerId: 'a', reason: 'released' },
+    ]);
+    expect(sim.brain.state).toBe('eat');
+    expect(sim.brain.targetId).toBeNull();
+  });
+
+  test('60초 지나면 gaveUp', () => {
+    const sim = demandSim();
+    const start = toChase(sim);
+    const ev = sim.runUntil((e) => e.type === 'chaseEnd', 70_000);
+    expect(ev).toEqual({ type: 'chaseEnd', playerId: 'a', reason: 'gaveUp' });
+    expect(sim.now - start).toBe(60_000);
+  });
+
+  test('대상이 방을 나가면 chaseEnd(left)', () => {
+    const sim = demandSim();
+    toChase(sim);
+    expect(sim.brain.playerLeft('a', sim.now)).toEqual([
+      { type: 'chaseEnd', playerId: 'a', reason: 'left' },
+    ]);
+    sim.players = () => [];
+    expect(sim.step()).toEqual([]);
+  });
+
+  test('대상이 players에서 빠지기만 해도 chaseEnd(left)', () => {
+    const sim = demandSim();
+    toChase(sim);
+    sim.players = () => [pv('b', { x: 30.5, z: 20.5 })];
+    expect(sim.step()).toEqual([{ type: 'chaseEnd', playerId: 'a', reason: 'left' }]);
+  });
+
+  test('추격 중에는 독점 요청을 버린다', () => {
+    const sim = demandSim();
+    toChase(sim);
+    sim.brain.requestExclusive('b', 'walk', sim.now);
+    sim.players = () => [pv('a', beside(sim.brain, 2)), pv('b', beside(sim.brain, -2))];
+    expect(sim.runFor(1_000).filter((e) => e.type === 'exclusiveStart')).toEqual([]);
+    expect(sim.brain.state).toBe('chase');
+  });
+
+  test('추격은 대상을 따라다니고, 멀어지면 우다다로 따라잡는다', () => {
+    const sim = demandSim();
+    const brain = sim.brain;
+    toChase(sim);
+    const start = { x: brain.pos.x + 1.5, z: 21.5 };
+    const t0 = sim.now;
+    // 감속 전 속도로 달아나 거리를 벌려 본다
+    const playerAt = (): Vec2 => ({ x: start.x + (4 * (sim.now - t0)) / 1000, z: start.z });
+    sim.players = () => [pv('a', playerAt())];
+    let maxGap = 0;
+    let maxSpeed = 0;
+    for (let i = 0; i < 100; i++) {
+      sim.step();
+      maxGap = Math.max(maxGap, dist(brain.pos, playerAt()));
+      maxSpeed = Math.max(maxSpeed, brain.speed);
+    }
+    expect(brain.state).toBe('chase');
+    expect(maxGap).toBeLessThan(CAT_TUNING.catchUpDist + 1);
+    expect(maxSpeed).toBeCloseTo(CAT_TUNING.runSpeed);
+    expect(dist(brain.pos, playerAt())).toBeLessThan(CAT_TUNING.catchUpDist + 1);
+  });
+
+  test('추격이 끝난 뒤 평소 상태로 돌아오고 독점도 받는다', () => {
+    const sim = demandSim();
+    toChase(sim);
+    sim.brain.receiveBugeo('b', sim.now);
+    sim.runFor(5_000);
+    expect(FREE_STATES.concat(['approach', 'demand'])).toContain(sim.brain.state);
+    expect(sim.brain.state).not.toBe('chase');
+    sim.brain.requestExclusive('a', 'hold', sim.now);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'a',
+      interaction: 'hold',
+    });
+  });
+});
+
+describe('독점', () => {
+  function exclusiveSim(rand: () => number = never): Sim {
+    const brain = new CatBrain(map, streetDay, rand);
+    const a = { x: brain.pos.x + 2, z: brain.pos.z };
+    const b = { x: brain.pos.x - 2, z: brain.pos.z };
+    return new Sim(brain, () => [pv('a', a, { level: 4 }), pv('b', b, { level: 5 })]);
+  }
+
+  function start(sim: Sim, id = 'a', kind: 'walk' | 'hold' = 'walk'): number {
+    sim.brain.requestExclusive(id, kind, sim.now);
+    expect(sim.step()).toContainEqual({ type: 'exclusiveStart', playerId: id, interaction: kind });
+    return sim.now;
+  }
+
+  test('같은 틱에 두 명이 산책 요청 → 한 명만 exclusiveStart', () => {
+    for (const seed of ['x', 'y', 'z', 'w']) {
+      const sim = exclusiveSim(createRng(seed));
+      sim.step();
+      sim.brain.requestExclusive('a', 'walk', sim.now);
+      sim.brain.requestExclusive('b', 'walk', sim.now);
+      expect(sim.brain.state).not.toBe('follow');
+      const starts = sim.step().filter((e) => e.type === 'exclusiveStart');
+      expect(starts).toHaveLength(1);
+      expect(sim.brain.state).toBe('follow');
+      expect(sim.brain.targetId).toBe(starts[0]?.type === 'exclusiveStart' && starts[0].playerId);
+    }
+  });
+
+  test('독점은 150초 정확히 timeout', () => {
+    const sim = exclusiveSim();
+    const s = start(sim);
+    const ev = sim.runUntil((e) => e.type === 'exclusiveEnd', EXCLUSIVE_MAX_MS + 1_000);
+    expect(ev).toEqual({ type: 'exclusiveEnd', playerId: 'a', reason: 'timeout' });
+    expect(sim.now - s).toBe(EXCLUSIVE_MAX_MS);
+  });
+
+  test('쿨다운 중 요청 거부, 쿨다운 뒤 수락', () => {
+    const sim = exclusiveSim();
+    start(sim);
+    expect(sim.brain.endExclusive('a', sim.now)).toEqual([
+      { type: 'exclusiveEnd', playerId: 'a', reason: 'ended' },
+    ]);
+    const ended = sim.now;
+    sim.runFor(EXCLUSIVE_COOLDOWN_MS - 100);
+    sim.brain.requestExclusive('b', 'hold', sim.now);
+    expect(sim.step().filter((e) => e.type === 'exclusiveStart')).toEqual([]);
+    expect(sim.now - ended).toBe(EXCLUSIVE_COOLDOWN_MS);
+    sim.brain.requestExclusive('b', 'hold', sim.now);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'b',
+      interaction: 'hold',
+    });
+  });
+
+  test('독점 중 다른 주민의 요청·종료는 무시', () => {
+    const sim = exclusiveSim();
+    start(sim, 'a', 'walk');
+    sim.brain.requestExclusive('b', 'hold', sim.now);
+    expect(sim.step().filter((e) => e.type === 'exclusiveStart')).toEqual([]);
+    expect(sim.brain.endExclusive('b', sim.now)).toEqual([]);
+    expect(sim.brain.targetId).toBe('a');
+    expect(sim.brain.state).toBe('follow');
+  });
+
+  test('독점 중 대상이 나가면 즉시 exclusiveEnd(left), 쿨다운 후 다른 요청 수락', () => {
+    const sim = exclusiveSim();
+    start(sim, 'a', 'hold');
+    expect(sim.brain.playerLeft('a', sim.now)).toEqual([
+      { type: 'exclusiveEnd', playerId: 'a', reason: 'left' },
+    ]);
+    expect(sim.brain.state).not.toBe('held');
+    expect(sim.brain.targetId).toBeNull();
+    expect(isWalkable(map, sim.brain.pos)).toBe(true);
+    const b = { x: sim.brain.pos.x - 2, z: sim.brain.pos.z };
+    sim.players = () => [pv('b', b)];
+    sim.runFor(EXCLUSIVE_COOLDOWN_MS);
+    sim.brain.requestExclusive('b', 'walk', sim.now);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'b',
+      interaction: 'walk',
+    });
+  });
+
+  test('독점 중 대상이 players에서 빠지기만 해도(playerLeft 미호출) 풀린다', () => {
+    const sim = exclusiveSim();
+    start(sim, 'a', 'hold');
+    const b = { x: sim.brain.pos.x - 2, z: sim.brain.pos.z };
+    sim.players = () => [pv('b', b)];
+    expect(sim.step()).toEqual([{ type: 'exclusiveEnd', playerId: 'a', reason: 'left' }]);
+    expect(sim.brain.targetId).toBeNull();
+    expect(isWalkable(map, sim.brain.pos)).toBe(true);
+  });
+
+  test('hold 중 pos는 대상 위치를 따른다', () => {
+    const sim = exclusiveSim();
+    let a = { x: sim.brain.pos.x + 2, z: sim.brain.pos.z };
+    sim.players = () => [pv('a', a)];
+    start(sim, 'a', 'hold');
+    expect(sim.brain.state).toBe('held');
+    expect(sim.brain.pos).toEqual(a);
+    a = { x: a.x + 7.3, z: a.z - 1.1 };
+    sim.step();
+    expect(sim.brain.pos).toEqual(a);
+  });
+
+  test('walk 중엔 대상 옆을 따라 걷는다', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    const start0 = { x: brain.pos.x + 1.5, z: 21.5 };
+    const sim = new Sim(brain, () => [pv('a', start0)]);
+    brain.requestExclusive('a', 'walk', sim.now);
+    sim.step();
+    const t0 = sim.now;
+    const playerAt = (): Vec2 => ({ x: start0.x + (4 * (sim.now - t0)) / 1000, z: start0.z });
+    sim.players = () => [pv('a', playerAt())];
+    let maxGap = 0;
+    for (let i = 0; i < 80; i++) {
+      sim.step();
+      maxGap = Math.max(maxGap, dist(brain.pos, playerAt()));
+    }
+    expect(brain.state).toBe('follow');
+    expect(maxGap).toBeLessThan(CAT_TUNING.catchUpDist + 1);
+  });
+
+  test('독점이 시작되면 진행 중이던 요구는 추격 없이 취소된다', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    sim.brain.requestExclusive('a', 'walk', sim.now);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'a',
+      interaction: 'walk',
+    });
+    expect(sim.runFor(20_000).filter((e) => e.type === 'chaseStart')).toEqual([]);
+  });
+});
+
+describe('만지기·반응·마중', () => {
+  test('반팔 + grumpy 날 만지면 bite 이벤트에 노출 부위 포함', () => {
+    const brain = new CatBrain(map, grumpyStreetDay, always);
+    expect(brain.mood).toBe('grumpy');
+    const exposed = ['leftArm', 'rightArm'] as const;
+    const sim = new Sim(brain, () => [pv('a', beside(brain), { exposed: [...exposed] })]);
+    sim.step();
+    const ev = brain.touch('a', sim.now);
+    expect(ev).toHaveLength(1);
+    const bite = ev[0];
+    expect(bite?.type).toBe('bite');
+    if (bite?.type === 'bite') {
+      expect(bite.playerId).toBe('a');
+      expect(exposed).toContain(bite.part);
+    }
+    expect(brain.state).toBe('bite');
+  });
+
+  test('긴팔이면 grumpy여도 물지 않고 가끔 하악질만', () => {
+    const brain = new CatBrain(map, grumpyStreetDay, always);
+    const sim = new Sim(brain, () => [pv('a', beside(brain))]);
+    sim.step();
+    expect(brain.touch('a', sim.now)).toEqual([{ type: 'hiss', playerId: 'a' }]);
+    expect(brain.state).toBe('hiss');
+  });
+
+  test('기분 좋은 날 긴팔로 만지면 이벤트 없이 반응만', () => {
+    const brain = new CatBrain(map, goodStreetDay, always);
+    const sim = new Sim(brain, () => [pv('a', beside(brain))]);
+    sim.step();
+    expect(brain.touch('a', sim.now)).toEqual([]);
+    expect(brain.state).toBe('reactPet');
+    sim.runFor(3_000);
+    expect(brain.state).not.toBe('reactPet');
+  });
+
+  test('react: 상호작용마다 반응 상태, 무릎에 앉기는 대상 위치에', () => {
+    const brain = new CatBrain(map, goodStreetDay, never);
+    const a = beside(brain);
+    const sim = new Sim(brain, () => [pv('a', a)]);
+    sim.step();
+    expect(brain.react('scratchCrown', 'a', sim.now)).toEqual([]);
+    expect(brain.state).toBe('purr');
+    sim.runFor(5_000);
+    brain.react('rubLegs', 'a', sim.now);
+    expect(brain.state).toBe('rub');
+    sim.runFor(3_000);
+    brain.react('lapSit', 'a', sim.now);
+    sim.step();
+    expect(brain.state).toBe('lapSit');
+    expect(brain.pos).toEqual(a);
+    expect(brain.targetId).toBe('a');
+    sim.runFor(15_000);
+    expect(brain.state).not.toBe('lapSit');
+    brain.react('giveChuru', 'a', sim.now);
+    expect(brain.state).toBe('eat');
+  });
+
+  test('추격·독점이 아닐 때의 팡팡 결과는 reactPat', () => {
+    const brain = new CatBrain(map, goodStreetDay, never);
+    const sim = new Sim(brain, () => [pv('a', beside(brain))]);
+    sim.step();
+    expect(brain.patResult('a', 10, 3_000, sim.now)).toEqual([]);
+    expect(brain.state).toBe('reactPat');
+  });
+
+  test('greet: 집사 주민에게 다가가 meow', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    const a = { x: brain.pos.x + 15, z: brain.pos.z };
+    const sim = new Sim(brain, () => [pv('a', a, { level: 7 })]);
+    brain.greet('a', sim.now);
+    sim.step();
+    expect(brain.state).toBe('approach');
+    expect(brain.targetId).toBe('a');
+    const ev = sim.runUntil((e) => e.type === 'meow', 20_000);
+    expect(ev).toEqual({ type: 'meow' });
+    expect(dist(brain.pos, a)).toBeLessThan(1.5);
+    expect(brain.state).toBe('rub');
+  });
+});
+
+describe('하루 바뀜', () => {
+  test('setDay 뒤 mood·homeSpot이 바뀌고 새 자리로 간다', () => {
+    const d1 = streetDay;
+    const p1 = dailyCatPlan(d1, map);
+    const d2 = findDay((p) => p.homeSpot === 'plaza' && p.mood !== p1.mood);
+    const brain = new CatBrain(map, d1, createRng('day'));
+    const sim = new Sim(brain, () => []);
+    sim.runFor(5_000);
+    brain.setDay(d2);
+    expect(brain.homeSpot).toBe('plaza');
+    expect(brain.mood).toBe(dailyCatPlan(d2, map).mood);
+    sim.runFor(120_000);
+    expect(dist(brain.pos, map.catSpots.plaza ?? { x: 0, z: 0 })).toBeLessThan(
+      CAT_TUNING.homeRadius + 1,
+    );
+  });
+
+  test('setDay는 진행 중인 독점을 끊지 않는다', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    const a = beside(brain, 2);
+    const sim = new Sim(brain, () => [pv('a', a, { level: 5 })]);
+    brain.requestExclusive('a', 'hold', sim.now);
+    sim.step();
+    expect(brain.state).toBe('held');
+    brain.setDay(findDay((p) => p.homeSpot === 'plaza'));
+    expect(sim.runFor(10_000)).toEqual([]);
+    expect(brain.state).toBe('held');
+    expect(brain.targetId).toBe('a');
+  });
+});
+
+describe('결정성·장시간', () => {
+  const KINDS = [
+    'pat',
+    'petHead',
+    'scratchChin',
+    'rubLegs',
+    'scratchBack',
+    'scratchCrown',
+    'lapSit',
+    'napTogether',
+    'giveChuru',
+    'giveBugeo',
+  ] as const;
+
+  interface Walker {
+    id: string;
+    pos: Vec2;
+    path: Vec2[];
+    present: boolean;
+    level: number;
+  }
+
+  /** 주민 3명이 길을 따라 돌아다니며 아무 상호작용이나 하는 10분짜리 시나리오 */
+  function scenario(seed: string, m: MapDef, ticks: number) {
+    const rand = createRng(`world:${seed}`);
+    const brain = new CatBrain(
+      m,
+      findDay(() => true, m),
+      createRng(`cat:${seed}`),
+    );
+    const randomSpot = (): Vec2 => {
+      for (;;) {
+        const p = { x: rand() * m.widthCells, z: rand() * m.depthCells };
+        if (isWalkable(m, p)) return p;
+      }
+    };
+    const near = (): Vec2 => {
+      for (let i = 0; i < 20; i++) {
+        const p = { x: brain.pos.x + (rand() - 0.5) * 8, z: brain.pos.z + (rand() - 0.5) * 8 };
+        if (isWalkable(m, p)) return p;
+      }
+      return randomSpot();
+    };
+    const walkers: Walker[] = ['a', 'b', 'c'].map((id, i) => ({
+      id,
+      pos: randomSpot(),
+      path: [],
+      present: true,
+      level: 1 + i * 3,
+    }));
+    const events: CatEvent[] = [];
+    const states = new Set<string>();
+    let chased: string | null = null;
+    let now = T0;
+    for (let t = 0; t < ticks; t++) {
+      now += 100;
+      for (const w of walkers) {
+        if (!w.present) {
+          if (rand() < 0.01) w.present = true;
+          continue;
+        }
+        if (w.path.length === 0) {
+          w.path = findPath(m, w.pos, rand() < 0.6 ? near() : randomSpot()) ?? [];
+        }
+        let left = (w.id === chased ? 2.4 : 4) * 0.1;
+        while (left > 0 && w.path.length > 0) {
+          const next = w.path[0] ?? w.pos;
+          const d = dist(w.pos, next);
+          if (d <= left) {
+            w.pos = next;
+            w.path.shift();
+            left -= d;
+          } else {
+            w.pos = {
+              x: w.pos.x + ((next.x - w.pos.x) * left) / d,
+              z: w.pos.z + ((next.z - w.pos.z) * left) / d,
+            };
+            left = 0;
+          }
+        }
+        const r = rand();
+        const kind = KINDS[Math.floor(rand() * KINDS.length)] ?? 'pat';
+        if (r < 0.0005) brain.requestExclusive(w.id, rand() < 0.5 ? 'walk' : 'hold', now);
+        else if (r < 0.003) events.push(...brain.endExclusive(w.id, now));
+        else if (r < 0.006) events.push(...brain.receiveBugeo(w.id, now));
+        else if (r < 0.009)
+          events.push(...brain.patResult(w.id, 8 + Math.floor(rand() * 5), 3_000, now));
+        else if (r < 0.012) events.push(...brain.touch(w.id, now));
+        else if (r < 0.015) events.push(...brain.react(kind, w.id, now));
+        else if (r < 0.0155) {
+          w.present = false;
+          w.path = [];
+          events.push(...brain.playerLeft(w.id, now));
+        } else if (r < 0.016) brain.greet(w.id, now);
+      }
+      if (t === Math.floor(ticks / 2)) brain.setDay(findDay(() => true, m, 3));
+      const ev = brain.tick(
+        100,
+        now,
+        walkers
+          .filter((w) => w.present)
+          .map((w) =>
+            pv(w.id, w.pos, { level: w.level, exposed: ['leftArm'], holdingBugeo: w.level >= 4 }),
+          ),
+      );
+      for (const e of ev) {
+        if (e.type === 'demand' && rand() < 0.5) brain.ignoreDemand(e.playerId, now);
+        if (e.type === 'chaseStart') chased = e.playerId;
+        if (e.type === 'chaseEnd') chased = null;
+      }
+      events.push(...ev);
+      states.add(brain.state);
+      if (brain.state !== 'held' && !isWalkable(m, brain.pos)) {
+        throw new Error(`통행 불가 위치 ${JSON.stringify(brain.pos)} at ${t} (${brain.state})`);
+      }
+      if (!Number.isFinite(brain.facing)) throw new Error('facing NaN');
+    }
+    return { events, states, pos: brain.pos, state: brain.state };
+  }
+
+  test('같은 시드·같은 입력이면 이벤트 열이 같다', () => {
+    const a = scenario('det', map, 3_000);
+    const b = scenario('det', map, 3_000);
+    expect(a.events.length).toBeGreaterThan(0);
+    expect(b).toEqual(a);
+  });
+
+  test.each([
+    ['parkseung', MAPS.parkseung],
+    ['dong101', MAPS.dong101],
+  ])('10분(6,000틱) 주민 3명 시나리오: 예외 없음·통행 가능·알려진 상태 (%s)', (_, m) => {
+    const { events, states } = scenario(`long:${m.id}`, m, 6_000);
+    for (const s of states) expect(CAT_STATE_NAMES).toContain(s);
+    expect(states.size).toBeGreaterThan(4);
+    const types = new Set(events.map((e) => e.type));
+    expect(types.has('demand')).toBe(true);
+    expect(types.has('exclusiveStart')).toBe(true);
+  });
+});

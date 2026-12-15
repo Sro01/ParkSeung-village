@@ -8,3 +8,5 @@ export * from './chase';
 export * from './village';
 export * from './scores';
 export * from './progressMerge';
+export { findPath } from './pathfinding';
+export * from './cat/brain';

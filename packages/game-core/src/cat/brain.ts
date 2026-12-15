@@ -1,0 +1,836 @@
+import { EXCLUSIVE_COOLDOWN_MS, EXCLUSIVE_MAX_MS, INTERACTIONS, isWalkable } from '@psv/shared';
+import type { BodyPart, CatMood, InteractionId, MapDef, Vec2 } from '@psv/shared';
+import { biteChance, pickBitePart } from '../biting';
+import { dailyCatPlan } from '../catDay';
+import type { CatDayPlan } from '../catDay';
+import { chaseOutcome } from '../chase';
+import type { ChaseState } from '../chase';
+import { pickExclusiveWinner } from '../exclusive';
+import { findPath, nearestWalkable, segmentClear } from '../pathfinding';
+
+/** 계획의 16개 뒤에 반응 구분용 reactPet·purr·rub를 더했다(순서 유지). */
+export const CAT_STATE_NAMES = [
+  'idle',
+  'wander',
+  'goHome',
+  'nap',
+  'groom',
+  'loaf',
+  'approach',
+  'demand',
+  'eat',
+  'reactPat',
+  'chase',
+  'follow',
+  'held',
+  'lapSit',
+  'hiss',
+  'bite',
+  'reactPet',
+  'purr',
+  'rub',
+] as const;
+export type CatStateName = (typeof CAT_STATE_NAMES)[number];
+
+export interface CatPlayerView {
+  id: string;
+  pos: Vec2;
+  level: number;
+  exposed: BodyPart[];
+  holdingBugeo: boolean;
+}
+
+export type ExclusiveKind = 'walk' | 'hold';
+
+export type CatEvent =
+  | { type: 'demand'; playerId: string }
+  | { type: 'chaseStart'; playerId: string }
+  | { type: 'chaseEnd'; playerId: string; reason: 'released' | 'gaveUp' | 'left' }
+  | { type: 'bite'; playerId: string; part: BodyPart }
+  | { type: 'hiss'; playerId: string }
+  | { type: 'exclusiveStart'; playerId: string; interaction: ExclusiveKind }
+  | { type: 'exclusiveEnd'; playerId: string; reason: 'timeout' | 'ended' | 'left' }
+  | { type: 'meow' };
+
+/** 씅질이 행동 수치(거리 m, 속도 m/s, 시간 ms) */
+export const CAT_TUNING = {
+  walkSpeed: 1.6,
+  runSpeed: 6,
+  /** 추격 기본 속도: 감속된 주민(4×0.6=2.4)보다 조금 느리다 */
+  chaseSpeed: 2.2,
+  /** 산책 기본 속도: 주민 걷기 속도 */
+  followSpeed: 4,
+  /** 따라가는 대상이 이보다 멀어지면 우다다, caughtUpDist 안으로 들어오면 다시 기본 속도 */
+  catchUpDist: 5,
+  caughtUpDist: 1.5,
+  /** 따라가거나 다가갈 때 대상과 남기는 거리 */
+  stopDist: 0.9,
+  homeRadius: 6,
+  wanderRadius: 5,
+  demandRadius: 4,
+  demandRollMs: 3_000,
+  demandChance: { good: 0.08, normal: 0.12, grumpy: 0.18 },
+  demandTimeoutMs: 12_000,
+  demandCooldownMs: 180_000,
+  demandGapMs: 20_000,
+  welcomeMinLevel: 3,
+  welcomeRadius: 8,
+  welcomeWaitMs: 10_000,
+  welcomeCooldownMs: 60_000,
+  approachTimeoutMs: 20_000,
+  approachRunDist: 8,
+  greetExpireMs: 30_000,
+  hissChanceGrumpy: 0.4,
+  zoomiesChance: { good: 0.25, normal: 0.12, grumpy: 0.05 },
+  eatMs: INTERACTIONS.giveBugeo.durationMs,
+  reactMs: 1_600,
+  biteMs: 800,
+  hissMs: 1_200,
+  rubMs: 2_200,
+  repathDist: 1,
+  repathMinMs: 300,
+  maxDtMs: 1_000,
+} as const;
+
+type FreeState = 'idle' | 'wander' | 'goHome' | 'nap' | 'groom' | 'loaf';
+type RestState = 'idle' | 'nap' | 'groom' | 'loaf';
+
+// grumpy인 날은 혼자 있으려고 덜 돌아다니고 오래 눕는다.
+const FREE_WEIGHTS: Readonly<
+  Record<CatMood, readonly (readonly [RestState | 'wander', number])[]>
+> = {
+  good: [
+    ['wander', 4],
+    ['idle', 2],
+    ['groom', 2],
+    ['loaf', 2],
+    ['nap', 1],
+  ],
+  normal: [
+    ['wander', 3],
+    ['idle', 3],
+    ['groom', 2],
+    ['loaf', 2],
+    ['nap', 2],
+  ],
+  grumpy: [
+    ['loaf', 3],
+    ['nap', 3],
+    ['groom', 2],
+    ['idle', 2],
+    ['wander', 1],
+  ],
+};
+
+const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
+  idle: [3_000, 7_000],
+  groom: [4_000, 8_000],
+  loaf: [8_000, 20_000],
+  nap: [20_000, 45_000],
+};
+
+const WANDER_MAX_MS = 30_000;
+const GO_HOME_MAX_MS = 120_000;
+const AFTER_ACTIVITY_IDLE_MS = 1_500;
+
+type Activity =
+  | { kind: 'free' }
+  | { kind: 'approach'; playerId: string; purpose: 'demand' | 'greet' | 'welcome'; until: number }
+  | { kind: 'demand'; playerId: string; until: number }
+  | { kind: 'welcome'; playerId: string; until: number }
+  | { kind: 'chase'; chase: ChaseState; fed: boolean }
+  | { kind: 'exclusive'; playerId: string; interaction: ExclusiveKind; startedAt: number };
+
+interface Reaction {
+  state: CatStateName;
+  until: number;
+  /** 있으면 반응하는 동안 그 주민 위치에 붙는다(무릎에 앉기) */
+  anchorId: string | null;
+}
+
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * 방마다 하나씩 도는 씅질이 상태 기계. 시각·난수는 모두 인자로 받아 같은 입력이면 같은 결과를 낸다.
+ * 이동은 findPath 경로를 따라 속도×dt, facing은 +Z가 0이고 +X가 π/2인 라디안(three.js rotation.y).
+ */
+export class CatBrain {
+  private readonly map: MapDef;
+  private readonly rand: () => number;
+  private plan: CatDayPlan;
+  private _pos: Vec2;
+  private _facing = 0;
+  private _speed = 0;
+  private activity: Activity = { kind: 'free' };
+  private free: { state: FreeState; until: number; run: boolean } = {
+    state: 'idle',
+    until: 0,
+    run: false,
+  };
+  private reaction: Reaction | null = null;
+  private path: Vec2[] = [];
+  private pathGoal: Vec2 | null = null;
+  private repathAt = 0;
+  private running = false;
+  private players = new Map<string, CatPlayerView>();
+  private pending: CatEvent[] = [];
+  private requests: { playerId: string; kind: ExclusiveKind }[] = [];
+  private exclusiveCooldownUntil = 0;
+  private demandGapUntil = 0;
+  private readonly demandCooldown = new Map<string, number>();
+  private readonly demandRollAt = new Map<string, number>();
+  private readonly welcomeCooldown = new Map<string, number>();
+  private greets: { playerId: string; expiresAt: number }[] = [];
+
+  constructor(map: MapDef, dayKey: string, rand: () => number) {
+    this.map = map;
+    this.rand = rand;
+    this.plan = dailyCatPlan(dayKey, map);
+    this._pos = this.homePos();
+  }
+
+  get state(): CatStateName {
+    if (this.reaction) return this.reaction.state;
+    const a = this.activity;
+    switch (a.kind) {
+      case 'free':
+        return this.free.state;
+      case 'approach':
+        return 'approach';
+      case 'demand':
+        return 'demand';
+      case 'welcome':
+        return 'idle';
+      case 'chase':
+        return 'chase';
+      case 'exclusive':
+        return a.interaction === 'walk' ? 'follow' : 'held';
+    }
+  }
+
+  get pos(): Vec2 {
+    return { x: this._pos.x, z: this._pos.z };
+  }
+
+  get facing(): number {
+    return this._facing;
+  }
+
+  /** 지난 틱의 실제 이동 속도(m/s). 클립 timeScale·걷기/달리기 구분용 */
+  get speed(): number {
+    return this._speed;
+  }
+
+  get targetId(): string | null {
+    const a = this.activity;
+    switch (a.kind) {
+      case 'free':
+        return this.reaction?.anchorId ?? null;
+      case 'chase':
+        return a.chase.targetId;
+      default:
+        return a.playerId;
+    }
+  }
+
+  get mood(): CatMood {
+    return this.plan.mood;
+  }
+
+  /** 오늘 머무는 자리(map.catSpots 키) */
+  get homeSpot(): string {
+    return this.plan.homeSpot;
+  }
+
+  tick(dtMs: number, nowMs: number, players: readonly CatPlayerView[]): CatEvent[] {
+    const events = this.pending;
+    this.pending = [];
+    this.players = new Map(players.map((p) => [p.id, p]));
+    for (const id of this.trackedIds()) {
+      if (!this.players.has(id)) events.push(...this.release(id, nowMs));
+    }
+    this.resolveExclusive(nowMs, events);
+    this.updateActivity(nowMs, events);
+    if (this.reaction && nowMs >= this.reaction.until) this.reaction = null;
+    if (this.activity.kind === 'free' && !this.reaction) this.updateFree(nowMs);
+    this.move(Math.min(Math.max(dtMs, 0), CAT_TUNING.maxDtMs) / 1000, nowMs, events);
+    this.prune(nowMs);
+    return events;
+  }
+
+  /** 요구 중인 대상이 무시했다고 서버가 판단하면 부른다. chaseStart는 다음 tick이 낸다. */
+  ignoreDemand(playerId: string, nowMs: number): void {
+    const a = this.activity;
+    if (a.kind === 'demand' && a.playerId === playerId)
+      this.startChase(playerId, nowMs, this.pending);
+  }
+
+  receiveBugeo(fromId: string, nowMs: number): CatEvent[] {
+    const a = this.activity;
+    if (a.kind === 'exclusive') return [];
+    if (a.kind === 'chase') {
+      if (a.chase.targetId === fromId) {
+        a.fed = true;
+        this.setReaction('eat', CAT_TUNING.eatMs, null, nowMs);
+        return [];
+      }
+      const outcome = chaseOutcome(a.chase, nowMs, { type: 'otherGaveBugeo' });
+      if (outcome === 'continue') return [];
+      const target = a.chase.targetId;
+      this.endChase(nowMs);
+      this.setReaction('eat', CAT_TUNING.eatMs, null, nowMs);
+      return [{ type: 'chaseEnd', playerId: target, reason: outcome }];
+    }
+    this.cancelSoft(nowMs);
+    this.setReaction('eat', CAT_TUNING.eatMs, null, nowMs);
+    return [];
+  }
+
+  patResult(playerId: string, taps: number, windowMs: number, nowMs: number): CatEvent[] {
+    const a = this.activity;
+    if (a.kind === 'exclusive') return [];
+    if (a.kind === 'chase') {
+      // 북어를 먼저 드려야 팡팡이 통한다
+      if (a.chase.targetId !== playerId || !a.fed) return [];
+      const outcome = chaseOutcome(a.chase, nowMs, { type: 'selfAppease', taps, windowMs });
+      if (outcome === 'continue') return [];
+      this.endChase(nowMs);
+      if (outcome === 'released') this.setReaction('reactPat', CAT_TUNING.reactMs, null, nowMs);
+      return [{ type: 'chaseEnd', playerId, reason: outcome }];
+    }
+    this.setReaction('reactPat', CAT_TUNING.reactMs, null, nowMs);
+    return [];
+  }
+
+  /** 독점 요청은 모아 두었다가 다음 tick에서 한 명만 뽑는다. 독점·추격·쿨다운 중이면 버린다. */
+  requestExclusive(playerId: string, kind: ExclusiveKind, nowMs: number): void {
+    if (this.canStartExclusive(nowMs)) this.requests.push({ playerId, kind });
+  }
+
+  endExclusive(playerId: string, nowMs: number): CatEvent[] {
+    const a = this.activity;
+    if (a.kind !== 'exclusive' || a.playerId !== playerId) return [];
+    this.endExclusiveNow(nowMs);
+    return [{ type: 'exclusiveEnd', playerId, reason: 'ended' }];
+  }
+
+  playerLeft(playerId: string, nowMs: number): CatEvent[] {
+    this.players.delete(playerId);
+    return this.release(playerId, nowMs);
+  }
+
+  /** 날짜가 바뀌면 기분·자리만 새 계획으로 바꾼다. 진행 중인 추격·독점은 그대로. */
+  setDay(dayKey: string): void {
+    this.plan = dailyCatPlan(dayKey, this.map);
+    if (this.activity.kind === 'free') {
+      this.free = { state: 'idle', until: 0, run: false };
+      this.path = [];
+    }
+  }
+
+  /** 주민이 만지는 순간: 기분·노출 부위로 물기·하악질을 판정하고, 아니면 쓰다듬기 반응 */
+  touch(playerId: string, nowMs: number): CatEvent[] {
+    if (this.busy()) return [];
+    return this.touchAs('reactPet', CAT_TUNING.reactMs, playerId, nowMs);
+  }
+
+  /** 짧은 상호작용 하나를 씅질이 상태에 반영한다. 만지는 종류는 touch와 같은 물기 판정을 거친다. */
+  react(kind: InteractionId, playerId: string, nowMs: number): CatEvent[] {
+    if (kind === 'giveBugeo') return this.receiveBugeo(playerId, nowMs);
+    if (kind === 'walk' || kind === 'hold') {
+      this.requestExclusive(playerId, kind, nowMs);
+      return [];
+    }
+    if (this.busy()) return [];
+    const ms = INTERACTIONS[kind].durationMs;
+    switch (kind) {
+      case 'pat':
+        return this.touchAs('reactPat', ms, playerId, nowMs);
+      case 'petHead':
+      case 'scratchChin':
+      case 'scratchBack':
+        return this.touchAs('reactPet', ms, playerId, nowMs);
+      case 'scratchCrown':
+        return this.touchAs('purr', ms, playerId, nowMs);
+      case 'giveChuru':
+        this.setReaction('eat', ms, null, nowMs);
+        return [];
+      case 'rubLegs':
+        this.setReaction('rub', ms, null, nowMs);
+        return [];
+      case 'lapSit':
+      case 'napTogether':
+        if (!this.players.has(playerId)) return [];
+        this.cancelSoft(nowMs);
+        this.setReaction('lapSit', ms, playerId, nowMs);
+        return [];
+    }
+  }
+
+  /** 집사 마중: 한가해지면 그 주민에게 다가가 meow를 낸다. */
+  greet(playerId: string, nowMs: number): void {
+    if (this.greets.some((g) => g.playerId === playerId)) return;
+    this.greets.push({ playerId, expiresAt: nowMs + CAT_TUNING.greetExpireMs });
+  }
+
+  private homePos(): Vec2 {
+    const spot = this.map.catSpots[this.plan.homeSpot] ?? this.map.spawn;
+    return nearestWalkable(this.map, spot) ?? { x: spot.x, z: spot.z };
+  }
+
+  private busy(): boolean {
+    return this.activity.kind === 'chase' || this.activity.kind === 'exclusive';
+  }
+
+  private canStartExclusive(nowMs: number): boolean {
+    return !this.busy() && nowMs >= this.exclusiveCooldownUntil;
+  }
+
+  private trackedIds(): Set<string> {
+    const ids = new Set<string>();
+    const target = this.targetId;
+    if (target !== null) ids.add(target);
+    for (const g of this.greets) ids.add(g.playerId);
+    for (const r of this.requests) ids.add(r.playerId);
+    return ids;
+  }
+
+  private release(playerId: string, nowMs: number): CatEvent[] {
+    this.requests = this.requests.filter((r) => r.playerId !== playerId);
+    this.greets = this.greets.filter((g) => g.playerId !== playerId);
+    this.demandRollAt.delete(playerId);
+    if (this.reaction?.anchorId === playerId) this.reaction = null;
+    const a = this.activity;
+    if (a.kind === 'chase' && a.chase.targetId === playerId) {
+      this.endChase(nowMs);
+      return [{ type: 'chaseEnd', playerId, reason: 'left' }];
+    }
+    if (a.kind === 'exclusive' && a.playerId === playerId) {
+      this.endExclusiveNow(nowMs);
+      return [{ type: 'exclusiveEnd', playerId, reason: 'left' }];
+    }
+    if (
+      (a.kind === 'approach' || a.kind === 'demand' || a.kind === 'welcome') &&
+      a.playerId === playerId
+    ) {
+      this.cancelSoft(nowMs);
+    }
+    return [];
+  }
+
+  private toFree(nowMs: number): void {
+    this.activity = { kind: 'free' };
+    this.free = { state: 'idle', until: nowMs + AFTER_ACTIVITY_IDLE_MS, run: false };
+    this.path = [];
+    this.pathGoal = null;
+    this.running = false;
+  }
+
+  /** 다가가기·요구·기다리기를 추격 없이 접는다. 요구였으면 그 주민에게 쿨다운을 건다. */
+  private cancelSoft(nowMs: number): void {
+    const a = this.activity;
+    if (a.kind !== 'approach' && a.kind !== 'demand' && a.kind !== 'welcome') return;
+    if (a.kind === 'demand' || (a.kind === 'approach' && a.purpose === 'demand')) {
+      this.demandCooldown.set(a.playerId, nowMs + CAT_TUNING.demandCooldownMs);
+      this.demandGapUntil = nowMs + CAT_TUNING.demandGapMs;
+    }
+    this.toFree(nowMs);
+  }
+
+  private startChase(playerId: string, nowMs: number, out: CatEvent[]): void {
+    this.reaction = null;
+    this.activity = { kind: 'chase', chase: { targetId: playerId, startedAt: nowMs }, fed: false };
+    this.path = [];
+    this.pathGoal = null;
+    this.running = false;
+    out.push({ type: 'chaseStart', playerId });
+  }
+
+  private endChase(nowMs: number): void {
+    const a = this.activity;
+    if (a.kind !== 'chase') return;
+    this.demandCooldown.set(a.chase.targetId, nowMs + CAT_TUNING.demandCooldownMs);
+    this.demandGapUntil = nowMs + CAT_TUNING.demandGapMs;
+    this.toFree(nowMs);
+  }
+
+  private endExclusiveNow(nowMs: number): void {
+    const a = this.activity;
+    if (a.kind !== 'exclusive') return;
+    if (a.interaction === 'hold')
+      this._pos = nearestWalkable(this.map, this._pos) ?? this.homePos();
+    this.exclusiveCooldownUntil = nowMs + EXCLUSIVE_COOLDOWN_MS;
+    this.toFree(nowMs);
+  }
+
+  private setReaction(
+    state: CatStateName,
+    ms: number,
+    anchorId: string | null,
+    nowMs: number,
+  ): void {
+    this.reaction = { state, until: nowMs + ms, anchorId };
+    this.path = [];
+  }
+
+  private touchAs(state: CatStateName, ms: number, playerId: string, nowMs: number): CatEvent[] {
+    const exposed = this.players.get(playerId)?.exposed ?? [];
+    const chance = biteChance(this.plan.mood, exposed);
+    if (chance > 0 && this.rand() < chance) {
+      const part = pickBitePart(exposed, this.rand);
+      if (part) {
+        this.setReaction('bite', CAT_TUNING.biteMs, null, nowMs);
+        return [{ type: 'bite', playerId, part }];
+      }
+    }
+    if (this.plan.mood === 'grumpy' && this.rand() < CAT_TUNING.hissChanceGrumpy) {
+      this.setReaction('hiss', CAT_TUNING.hissMs, null, nowMs);
+      return [{ type: 'hiss', playerId }];
+    }
+    this.setReaction(state, ms, null, nowMs);
+    return [];
+  }
+
+  private resolveExclusive(nowMs: number, events: CatEvent[]): void {
+    if (this.requests.length === 0) return;
+    const requests = this.requests;
+    this.requests = [];
+    if (!this.canStartExclusive(nowMs)) return;
+    const entries = requests.flatMap((r) => {
+      const p = this.players.get(r.playerId);
+      return p ? [{ playerId: r.playerId, level: p.level }] : [];
+    });
+    const winner = pickExclusiveWinner(entries, this.rand);
+    const req = requests.find((r) => r.playerId === winner);
+    if (winner === null || !req) return;
+    this.cancelSoft(nowMs);
+    this.reaction = null;
+    this.activity = {
+      kind: 'exclusive',
+      playerId: winner,
+      interaction: req.kind,
+      startedAt: nowMs,
+    };
+    this.path = [];
+    this.pathGoal = null;
+    this.running = false;
+    events.push({ type: 'exclusiveStart', playerId: winner, interaction: req.kind });
+  }
+
+  private updateActivity(nowMs: number, events: CatEvent[]): void {
+    const a = this.activity;
+    switch (a.kind) {
+      case 'exclusive':
+        if (nowMs - a.startedAt >= EXCLUSIVE_MAX_MS) {
+          this.endExclusiveNow(nowMs);
+          events.push({ type: 'exclusiveEnd', playerId: a.playerId, reason: 'timeout' });
+        }
+        return;
+      case 'chase':
+        if (chaseOutcome(a.chase, nowMs, { type: 'tick' }) === 'gaveUp') {
+          this.endChase(nowMs);
+          events.push({ type: 'chaseEnd', playerId: a.chase.targetId, reason: 'gaveUp' });
+        }
+        return;
+      case 'demand':
+        if (nowMs >= a.until) this.startChase(a.playerId, nowMs, events);
+        return;
+      case 'approach':
+        if (nowMs >= a.until) this.cancelSoft(nowMs);
+        return;
+      case 'welcome':
+        if (nowMs >= a.until || !this.players.get(a.playerId)?.holdingBugeo) this.toFree(nowMs);
+        return;
+      case 'free':
+        return;
+    }
+  }
+
+  private updateFree(nowMs: number): void {
+    this.greets = this.greets.filter((g) => g.expiresAt > nowMs);
+    const greet = this.greets.find((g) => this.players.has(g.playerId));
+    if (greet) {
+      this.greets = this.greets.filter((g) => g !== greet);
+      this.startApproach(greet.playerId, 'greet', nowMs);
+      return;
+    }
+    for (const p of this.players.values()) {
+      if (
+        p.level >= CAT_TUNING.welcomeMinLevel &&
+        p.holdingBugeo &&
+        dist(p.pos, this._pos) <= CAT_TUNING.welcomeRadius &&
+        nowMs >= (this.welcomeCooldown.get(p.id) ?? 0)
+      ) {
+        this.welcomeCooldown.set(p.id, nowMs + CAT_TUNING.welcomeCooldownMs);
+        this.startApproach(p.id, 'welcome', nowMs);
+        return;
+      }
+    }
+    if (this.free.state !== 'nap' && nowMs >= this.demandGapUntil) {
+      for (const p of this.players.values()) {
+        if (dist(p.pos, this._pos) > CAT_TUNING.demandRadius) continue;
+        if (nowMs < (this.demandCooldown.get(p.id) ?? 0)) continue;
+        if (nowMs < (this.demandRollAt.get(p.id) ?? 0)) continue;
+        this.demandRollAt.set(p.id, nowMs + CAT_TUNING.demandRollMs);
+        if (this.rand() < CAT_TUNING.demandChance[this.plan.mood]) {
+          this.startApproach(p.id, 'demand', nowMs);
+          return;
+        }
+      }
+    }
+    const moving = this.free.state === 'wander' || this.free.state === 'goHome';
+    if (nowMs >= this.free.until || (moving && this.path.length === 0)) this.chooseFree(nowMs);
+  }
+
+  private startApproach(
+    playerId: string,
+    purpose: 'demand' | 'greet' | 'welcome',
+    nowMs: number,
+  ): void {
+    this.activity = {
+      kind: 'approach',
+      playerId,
+      purpose,
+      until: nowMs + CAT_TUNING.approachTimeoutMs,
+    };
+    this.path = [];
+    this.pathGoal = null;
+    this.running = false;
+  }
+
+  private chooseFree(nowMs: number): void {
+    const home = this.homePos();
+    this.path = [];
+    this.pathGoal = null;
+    if (dist(this._pos, home) > CAT_TUNING.homeRadius) {
+      const path = findPath(this.map, this._pos, home);
+      if (path) {
+        this.path = path;
+        this.free = { state: 'goHome', until: nowMs + GO_HOME_MAX_MS, run: false };
+        return;
+      }
+    }
+    const next = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
+    if (next === 'wander') {
+      const target = this.pickWanderTarget(home);
+      const path = target ? findPath(this.map, this._pos, target) : null;
+      if (path) {
+        this.path = path;
+        const run = this.rand() < CAT_TUNING.zoomiesChance[this.plan.mood];
+        this.free = { state: 'wander', until: nowMs + WANDER_MAX_MS, run };
+        return;
+      }
+      this.free = { state: 'idle', until: nowMs + REST_MS.idle[0], run: false };
+      return;
+    }
+    const [lo, hi] = REST_MS[next];
+    this.free = { state: next, until: nowMs + lo + (hi - lo) * this.rand(), run: false };
+  }
+
+  private pickWeighted<T>(table: readonly (readonly [T, number])[]): T {
+    let total = 0;
+    for (const [, w] of table) total += w;
+    let r = this.rand() * total;
+    for (const [v, w] of table) {
+      if (r < w) return v;
+      r -= w;
+    }
+    const last = table[table.length - 1];
+    if (!last) throw new Error('빈 가중치 표');
+    return last[0];
+  }
+
+  private pickWanderTarget(home: Vec2): Vec2 | null {
+    const grumpy = this.plan.mood === 'grumpy';
+    const candidates: Vec2[] = [];
+    for (let i = 0; i < 6; i++) {
+      const angle = this.rand() * 2 * Math.PI;
+      const r = 1.5 + this.rand() * (CAT_TUNING.wanderRadius - 1.5);
+      const p = { x: home.x + Math.sin(angle) * r, z: home.z + Math.cos(angle) * r };
+      if (isWalkable(this.map, p)) candidates.push(p);
+      if (!grumpy && candidates.length > 0) break;
+    }
+    if (!grumpy || this.players.size === 0) return candidates[0] ?? null;
+    // 기분 나쁜 날은 사람에게서 가장 먼 쪽으로 간다
+    let best: Vec2 | null = null;
+    let bestD = -1;
+    for (const c of candidates) {
+      let nearest = Infinity;
+      for (const p of this.players.values()) nearest = Math.min(nearest, dist(c, p.pos));
+      if (nearest > bestD) {
+        bestD = nearest;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  private move(dt: number, nowMs: number, events: CatEvent[]): void {
+    const before = this._pos;
+    this.step(dt, nowMs, events);
+    const a = this.activity;
+    const held = a.kind === 'exclusive' && a.interaction === 'hold';
+    if (!held && !isWalkable(this.map, this._pos)) {
+      this._pos = nearestWalkable(this.map, this._pos) ?? this.homePos();
+      this.path = [];
+    }
+    const dx = this._pos.x - before.x;
+    const dz = this._pos.z - before.z;
+    const moved = Math.hypot(dx, dz);
+    this._speed = dt > 0 ? moved / dt : 0;
+    if (moved > 1e-6) this._facing = Math.atan2(dx, dz);
+  }
+
+  private step(dt: number, nowMs: number, events: CatEvent[]): void {
+    const r = this.reaction;
+    if (r) {
+      const p = r.anchorId === null ? undefined : this.players.get(r.anchorId);
+      if (p) this._pos = { x: p.pos.x, z: p.pos.z };
+      return;
+    }
+    const a = this.activity;
+    const T = CAT_TUNING;
+    switch (a.kind) {
+      case 'free':
+        if (this.free.state === 'wander' || this.free.state === 'goHome') {
+          this.advance((this.free.run ? T.runSpeed : T.walkSpeed) * dt, 0);
+        }
+        return;
+      case 'exclusive': {
+        const p = this.players.get(a.playerId);
+        if (!p) return;
+        if (a.interaction === 'hold') {
+          this._pos = { x: p.pos.x, z: p.pos.z };
+          return;
+        }
+        this.pursue(p.pos, this.pace(p.pos, T.followSpeed), dt, nowMs);
+        return;
+      }
+      case 'chase': {
+        const p = this.players.get(a.chase.targetId);
+        if (p) this.pursue(p.pos, this.pace(p.pos, T.chaseSpeed), dt, nowMs);
+        return;
+      }
+      case 'demand':
+      case 'welcome': {
+        const p = this.players.get(a.playerId);
+        if (p) this.pursue(p.pos, this.pace(p.pos, T.walkSpeed), dt, nowMs);
+        return;
+      }
+      case 'approach': {
+        const p = this.players.get(a.playerId);
+        if (!p) return;
+        const speed = dist(this._pos, p.pos) > T.approachRunDist ? T.runSpeed : T.walkSpeed;
+        this.pursue(p.pos, speed, dt, nowMs);
+        if (dist(this._pos, p.pos) <= T.stopDist + 0.05) this.arrive(a, nowMs, events);
+        return;
+      }
+    }
+  }
+
+  private arrive(
+    a: Extract<Activity, { kind: 'approach' }>,
+    nowMs: number,
+    events: CatEvent[],
+  ): void {
+    this.path = [];
+    switch (a.purpose) {
+      case 'demand':
+        this.activity = {
+          kind: 'demand',
+          playerId: a.playerId,
+          until: nowMs + CAT_TUNING.demandTimeoutMs,
+        };
+        this.demandCooldown.set(a.playerId, nowMs + CAT_TUNING.demandCooldownMs);
+        events.push({ type: 'demand', playerId: a.playerId });
+        return;
+      case 'welcome':
+        this.activity = {
+          kind: 'welcome',
+          playerId: a.playerId,
+          until: nowMs + CAT_TUNING.welcomeWaitMs,
+        };
+        this.setReaction('rub', CAT_TUNING.rubMs, null, nowMs);
+        return;
+      case 'greet':
+        this.toFree(nowMs);
+        this.setReaction('rub', CAT_TUNING.rubMs, null, nowMs);
+        events.push({ type: 'meow' });
+        return;
+    }
+  }
+
+  /** 대상이 catchUpDist보다 멀어지면 caughtUpDist 안에 들 때까지 우다다 */
+  private pace(goal: Vec2, base: number): number {
+    const d = dist(this._pos, goal);
+    if (d > CAT_TUNING.catchUpDist) this.running = true;
+    else if (d <= CAT_TUNING.caughtUpDist) this.running = false;
+    return this.running ? CAT_TUNING.runSpeed : base;
+  }
+
+  /** 움직이는 대상 쪽으로. 대상이 repathDist 넘게 움직였을 때만(최소 간격 repathMinMs) 경로를 다시 구한다. */
+  private pursue(goal: Vec2, speed: number, dt: number, nowMs: number): void {
+    if (dist(this._pos, goal) <= CAT_TUNING.stopDist) {
+      this.path = [];
+      return;
+    }
+    const stale =
+      this.path.length === 0 ||
+      this.pathGoal === null ||
+      dist(goal, this.pathGoal) > CAT_TUNING.repathDist;
+    if (stale && nowMs >= this.repathAt) {
+      this.repathAt = nowMs + CAT_TUNING.repathMinMs;
+      this.pathGoal = { x: goal.x, z: goal.z };
+      const target = nearestWalkable(this.map, goal);
+      if (!target) this.path = [];
+      else if (segmentClear(this.map, this._pos, target)) this.path = [target];
+      else this.path = findPath(this.map, this._pos, target) ?? [];
+    }
+    this.advance(speed * dt, CAT_TUNING.stopDist);
+  }
+
+  /** 경로를 따라 budget(m)만큼 간다. 마지막 점 앞 stopDist에서 멈춘다. */
+  private advance(budget: number, stopDist: number): void {
+    let left = budget;
+    while (left > 1e-9) {
+      const next = this.path[0];
+      if (!next) return;
+      const last = this.path.length === 1;
+      const d = dist(this._pos, next);
+      const usable = last ? Math.max(0, d - stopDist) : d;
+      if (usable <= left) {
+        if (last) {
+          this.stepToward(next, usable, d);
+          this.path = [];
+        } else {
+          this._pos = { x: next.x, z: next.z };
+          this.path.shift();
+        }
+        left -= usable;
+      } else {
+        this.stepToward(next, left, d);
+        left = 0;
+      }
+    }
+  }
+
+  private stepToward(target: Vec2, amount: number, d: number): void {
+    if (d < 1e-9) return;
+    this._pos = {
+      x: this._pos.x + ((target.x - this._pos.x) * amount) / d,
+      z: this._pos.z + ((target.z - this._pos.z) * amount) / d,
+    };
+  }
+
+  private prune(nowMs: number): void {
+    for (const [id, until] of this.demandCooldown) {
+      if (until <= nowMs) this.demandCooldown.delete(id);
+    }
+    for (const [id, until] of this.welcomeCooldown) {
+      if (until <= nowMs) this.welcomeCooldown.delete(id);
+    }
+    for (const id of this.demandRollAt.keys()) {
+      if (!this.players.has(id)) this.demandRollAt.delete(id);
+    }
+  }
+}
