@@ -157,6 +157,28 @@ describe('applyAffinity', () => {
     });
   });
 
+  test('저장된 날보다 이른 날짜로 불리면 초기화하지 않고 그날 기록을 이어 씀', () => {
+    const capped: PlayerProgress = {
+      ...fresh(200),
+      affinityDay: { dayKey: '2026-12-16', gained: DAILY_AFFINITY_CAP, perInteraction: { pat: 1 } },
+    };
+    const back = applyAffinity(capped, 'giveBugeo', KST_DEC15_2359);
+    expect(back.gained).toBe(0);
+    expect(back.progress).toBe(capped);
+
+    const partial: PlayerProgress = {
+      ...fresh(),
+      affinityDay: { dayKey: '2026-12-16', gained: 10, perInteraction: { pat: 1 } },
+    };
+    const r = applyAffinity(partial, 'pat', KST_DEC15_2359);
+    expect(r.gained).toBe(INTERACTIONS.pat.affinity);
+    expect(r.progress.affinityDay).toEqual({
+      dayKey: '2026-12-16',
+      gained: 10 + INTERACTIONS.pat.affinity,
+      perInteraction: { pat: 2 },
+    });
+  });
+
   test('날짜가 바뀌면 어제 횟수 기록은 버림', () => {
     const p: PlayerProgress = {
       ...fresh(),
@@ -190,16 +212,20 @@ describe('applyAffinity', () => {
 });
 
 describe('applyChaseGiveUpPenalty', () => {
+  test('감점한 진행은 updatedAt이 감점 시각으로 바뀜', () => {
+    expect(applyChaseGiveUpPenalty(fresh(100), 5_000).updatedAt).toBe(5_000);
+  });
+
   test('추격 포기 페널티는 5점, 0 아래로 안 내려감', () => {
     expect(CHASE_GIVEUP_PENALTY).toBe(5);
-    expect(applyChaseGiveUpPenalty(fresh(100)).affinityPoints).toBe(95);
-    expect(applyChaseGiveUpPenalty(fresh(3)).affinityPoints).toBe(0);
-    expect(applyChaseGiveUpPenalty(fresh(0)).affinityPoints).toBe(0);
+    expect(applyChaseGiveUpPenalty(fresh(100), 1).affinityPoints).toBe(95);
+    expect(applyChaseGiveUpPenalty(fresh(3), 1).affinityPoints).toBe(0);
+    expect(applyChaseGiveUpPenalty(fresh(0), 1).affinityPoints).toBe(0);
   });
 
   test('입력 객체를 바꾸지 않음', () => {
     const p = fresh(20);
-    applyChaseGiveUpPenalty(p);
+    applyChaseGiveUpPenalty(p, 1);
     expect(p.affinityPoints).toBe(20);
   });
 });

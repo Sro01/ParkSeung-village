@@ -21,6 +21,13 @@ describe('normalizeCode', () => {
     },
   );
 
+  test.each(['abßde', 'abſde', 'abﬀde', 'ＡＢＣ２３Ｄ', 'ABC２3D', '가나다라마바', 'ABCİ3D'])(
+    '대문자화하면 알파벳 문자로 바뀌는 비ASCII 문자 %s는 거부',
+    (input) => {
+      expect(normalizeCode(input, VILLAGE_CODE_LENGTH)).toBe(null);
+    },
+  );
+
   test('탭·줄바꿈 같은 공백도 지움', () => {
     expect(normalizeCode('\tab\nc-23d\r', 6)).toBe('ABC23D');
   });
