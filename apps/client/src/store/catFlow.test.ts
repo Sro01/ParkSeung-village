@@ -9,7 +9,10 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   decideAction,
+  decorationToast,
   interactionMenu,
+  josaIGa,
+  revealDecision,
   reduceCatMessage,
   sameAction,
   type CatMessage,
@@ -108,6 +111,7 @@ describe('interactionMenu', () => {
 
 const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   entrance: null,
+  portal: null,
   nearCat: false,
   demandedMe: false,
   chased: false,
@@ -271,5 +275,84 @@ describe('reduceCatMessage', () => {
     expect(
       run(p, { type: 'catEvent', event: { type: 'exclusiveEnd', playerId: 'me', reason: 'timeout' } }).notices,
     ).toContainEqual({ kind: 'toast', text: '산책 끝!' });
+  });
+});
+
+describe('포털 버튼', () => {
+  const ctx = { bugeo: 2, chasePatReady: false };
+
+  it('포털 앞이면 그 맵으로 가는 버튼, 씅질이가 곁이면 씅질이가 먼저', () => {
+    expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({
+      kind: 'portal',
+      map: 'dong101',
+      label: '101동 앞마당으로',
+      disabled: false,
+    });
+    expect(decideAction(status({ portal: 'parkseung' }), ctx)).toMatchObject({ label: '박승마을로' });
+    expect(decideAction(status({ portal: 'dong101', nearCat: true }), ctx)?.kind).toBe('catMenu');
+  });
+
+  it('쫓기는 중이면 포털을 막는다', () => {
+    expect(decideAction(status({ portal: 'dong101', chased: true }), ctx)).toMatchObject({
+      kind: 'portal',
+      disabled: true,
+      hint: '이장님이 따라와서 못 가요',
+    });
+  });
+
+  it('sameAction은 포털의 맵도 본다', () => {
+    const a = decideAction(status({ portal: 'dong101' }), ctx);
+    expect(sameAction(a, decideAction(status({ portal: 'dong101' }), ctx))).toBe(true);
+    expect(sameAction(a, decideAction(status({ portal: 'parkseung' }), ctx))).toBe(false);
+  });
+});
+
+describe('장식 안내', () => {
+  it('받침이 있으면 "이", 없으면 "가"', () => {
+    expect(josaIGa('화단')).toBe('이');
+    expect(josaIGa('풍선 다발')).toBe('이');
+    expect(josaIGa('깃발')).toBe('이');
+    expect(josaIGa('전광판 사진 교체')).toBe('가');
+    expect(josaIGa('꽃가루')).toBe('가');
+    expect(josaIGa('LED')).toBe('이(가)');
+  });
+
+  it('장식 id로 "마을에 ○○이(가) 생겼다!"', () => {
+    expect(decorationToast('deco_0')).toBe('마을에 화단이 생겼다!');
+    expect(decorationToast('deco_4')).toBe('마을에 꽃가루가 생겼다!');
+    expect(decorationToast('deco_99')).toBeNull();
+  });
+});
+
+describe('revealDecision', () => {
+  const base = {
+    kind: 'friend' as const,
+    map: 'parkseung' as const,
+    code: 'ABC234',
+    revealed: true,
+    revealSeen: [] as string[],
+    handled: new Set<string>(),
+  };
+
+  it('입장: 반전됐고 아직 못 본 마을이면 혼자 본다', () => {
+    expect(revealDecision({ ...base, trigger: 'enter' })).toBe(true);
+    expect(revealDecision({ ...base, trigger: 'enter', revealed: false })).toBe(false);
+    expect(revealDecision({ ...base, trigger: 'enter', revealSeen: ['ABC234'] })).toBe(false);
+  });
+
+  it('접속 중 reveal: 아직 반전 표시가 오기 전이어도 본다', () => {
+    expect(revealDecision({ ...base, trigger: 'live', revealed: false })).toBe(true);
+  });
+
+  it('같은 마을은 한 번만(이번 접속에서 이미 시작했거나 기록이 있으면 다시 안 함)', () => {
+    expect(revealDecision({ ...base, trigger: 'live', handled: new Set(['ABC234']) })).toBe(false);
+    expect(revealDecision({ ...base, trigger: 'enter', handled: new Set(['ABC234']) })).toBe(false);
+    expect(revealDecision({ ...base, trigger: 'live', revealSeen: ['ABC234'] })).toBe(false);
+  });
+
+  it('공개 채널·101동 방·코드 없음은 연출하지 않는다', () => {
+    expect(revealDecision({ ...base, trigger: 'enter', kind: 'public' })).toBe(false);
+    expect(revealDecision({ ...base, trigger: 'enter', map: 'dong101' })).toBe(false);
+    expect(revealDecision({ ...base, trigger: 'live', code: '' })).toBe(false);
   });
 });

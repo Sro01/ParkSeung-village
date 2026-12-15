@@ -12,6 +12,7 @@ import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
+import { RevealOverlay } from './RevealOverlay';
 
 const CHIP = 'flex h-11 items-center gap-2 rounded-game border-3 border-ink bg-paper px-3 text-base font-extrabold';
 
@@ -24,12 +25,21 @@ export function SandboxHud() {
   const mapId = useRoomStore((s) => s.mapId);
   const revealed = useRoomStore((s) => s.revealed);
   const selfId = useRoomStore((s) => s.selfId);
+  const revealing = useSandboxHud((s) => s.reveal !== null);
   const minimapRef = useRef<MinimapHandle>(null);
 
   // 미니맵 핸들은 펼침 상태에 따라 새로 만들어지므로 ref를 거쳐 그때그때의 것을 부른다
   useEffect(() => bindSandboxMinimap({ draw: (frame) => minimapRef.current?.draw(frame) }), []);
 
   if (!mapId) return null;
+  // 반전 연출 동안은 HUD를 모두 내리고 자막만 둔다(조작은 씬이 잠근다)
+  if (revealing) {
+    return (
+      <div data-session-id={selfId ?? undefined} className="relative h-full w-full">
+        <RevealOverlay />
+      </div>
+    );
+  }
   return (
     <div
       data-session-id={selfId ?? undefined}
@@ -154,12 +164,19 @@ function PlayerMenuSlot() {
   );
 }
 
+const TRAVEL_TEXT = { dong101: '101동 앞마당으로 가는 중…', parkseung: '박승마을로 가는 중…' } as const;
+
 function SceneNotice() {
   const scene = useSandboxHud((s) => s.scene);
-  if (scene !== 'loading' && scene !== 'error') return null;
+  const travel = useSandboxHud((s) => s.travel);
+  if (!travel && scene !== 'loading' && scene !== 'error') return null;
   return (
     <p className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-game border-3 border-ink bg-paper px-5 py-3 text-xl font-extrabold">
-      {scene === 'loading' ? '마을을 불러오는 중…' : '마을을 그리지 못했어요. 나갔다가 다시 들어와 주세요'}
+      {travel
+        ? TRAVEL_TEXT[travel]
+        : scene === 'loading'
+          ? '마을을 불러오는 중…'
+          : '마을을 그리지 못했어요. 나갔다가 다시 들어와 주세요'}
     </p>
   );
 }

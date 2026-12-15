@@ -12,7 +12,7 @@ import {
   type Outfit,
   type Vec2,
 } from '@psv/shared';
-import { PerspectiveCamera, Scene, type Vector3 } from 'three';
+import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { hiss, meow, purr, setListener } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
@@ -28,13 +28,17 @@ import {
 } from './avatars';
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
 import { CAT_URL, createCatView } from './catView';
+import { createDecorationAppear, createDecorationTracker } from './decorations';
 import { createGroundBugeoField, createGroundBugeoView } from './groundBugeo';
 import { createLabelLayer } from './labels';
-import { buildMap, propsUrl } from './mapBuilder';
+import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
+import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   INTERACTION_CLIPS,
   createCameraOccluder,
   entranceNear,
+  portalNear,
+  portalOpen,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -64,6 +68,10 @@ export interface SandboxHooks {
   }): void;
   toggleMinimap(): void;
   openPlayerMenu(id: string, nickname: string): void;
+  /** 새 장식이 실제로 나타났다(미니게임·연출 중에 생긴 것은 돌아와서) */
+  decorationsShown(ids: readonly string[]): void;
+  /** 반전 연출 자막 단계·건너뛰기 가능 여부가 바뀜. null = 연출 끝 */
+  revealPhase(phase: RevealPhase | null, canSkip: boolean): void;
 }
 
 export interface SandboxScene {
@@ -78,6 +86,13 @@ export interface SandboxScene {
   setLook(look: SandboxLook): void;
   /** 내 자국(진행의 biteMarks)과 표시 설정. 옷이 덮은 부위는 씬이 뺀다 */
   setMyMarks(marks: readonly BodyPart[], show: boolean): void;
+  /**
+   * "사실 마을도 아님." 반전 연출을 튼다(박승마을). 연출 동안 내 이동·추적 카메라를 멈춘다.
+   * 끝나거나 건너뛰면 풀린다. 이미 연출 중이면 같은 약속을 돌려준다
+   */
+  playReveal(): Promise<void>;
+  /** 3초 뒤부터 건너뛸 수 있다 */
+  skipReveal(): void;
   /** 씬·부품을 모두 해제하고 무대에서 내린다. 방 연결은 건드리지 않는다(방은 `@/store/room`이 닫는다) */
   dispose(): void;
 }
@@ -180,6 +195,7 @@ export async function createSandbox(
   let outfitKey = '';
   const idle: SceneStatus = {
     entrance: null,
+    portal: null,
     nearCat: false,
     demandedMe: false,
     chased: false,
@@ -283,6 +299,76 @@ export async function createSandbox(
     outfitKey = key;
   };
 
+  // ---- 장식 등장·포털·반전 연출 ----
+  const decoTracker = createDecorationTracker();
+  const decoAppear = createDecorationAppear();
+  const pendingDecos: string[] = [];
+  let portalVisible = portalOpen(handle.kind, map.id, handle.state.revealed);
+  let cutscene: {
+    run: RevealCutscene;
+    apt: Landmark;
+    resolve(): void;
+  } | null = null;
+  let revealPromise: Promise<void> | null = null;
+
+  /**
+   * 미뤄 둔 새 장식을 등장시킨다(샌드박스가 맨 위이고 연출 중이 아닐 때만).
+   * 10판째 장식은 반전과 같이 오므로 연출을 부른 순간(아파트를 받는 동안)부터 미룬다
+   */
+  const flushDecorations = () => {
+    if (!onTop || revealPromise || pendingDecos.length === 0) return;
+    decoAppear.play();
+    hooks.decorationsShown(pendingDecos.splice(0));
+  };
+
+  const endCutscene = () => {
+    const c = cutscene;
+    if (!c) return;
+    cutscene = null;
+    c.run.finish();
+    c.apt.dispose();
+    labels.setVisible(onTop);
+    hooks.revealPhase(null, false);
+    c.resolve();
+    flushDecorations();
+  };
+
+  const playReveal = (): Promise<void> => {
+    if (revealPromise) return revealPromise;
+    const run = async () => {
+      const apt = await buildApartment(engine);
+      if (disposed) {
+        apt.dispose();
+        return;
+      }
+      scene.add(apt.root);
+      const from = {
+        pos: camera.position.clone(),
+        look: new Vector3(pos.x, ground(pos) + CAMERA_HEIGHT, pos.z),
+      };
+      labels.setVisible(false);
+      await new Promise<void>((resolve) => {
+        cutscene = {
+          apt,
+          resolve,
+          run: createRevealCutscene({
+            camera,
+            apt: apt.root,
+            aptHeight: apt.height,
+            fog: mapView.fog,
+            from,
+            onPhase: (phase, canSkip) => hooks.revealPhase(phase, canSkip),
+          }),
+        };
+      });
+    };
+    revealPromise = run().finally(() => {
+      revealPromise = null;
+      flushDecorations();
+    });
+    return revealPromise;
+  };
+
   outfitKey = `${look.outfit.top}|${look.outfit.bottom}|${look.outfit.hat ?? ''}`;
   const offs: (() => void)[] = [
     handle.on('self', (id) => {
@@ -298,8 +384,20 @@ export async function createSandbox(
       remoteMarks.delete(id);
       labels.remove(id);
     }),
-    handle.on('decorations', (ids) => mapView.setDecorations(ids)),
-    handle.on('revealed', (r) => mapView.setPortalVisible(r || map.id === 'dong101')),
+    handle.on('decorations', (ids) => {
+      const added = decoTracker.update(ids);
+      mapView.setDecorations(ids);
+      for (const id of added) {
+        const obj = mapView.decoration(id);
+        if (obj) decoAppear.hold(obj);
+        pendingDecos.push(id);
+      }
+      flushDecorations();
+    }),
+    handle.on('revealed', (r) => {
+      portalVisible = portalOpen(handle.kind, map.id, r);
+      mapView.setPortalVisible(portalVisible);
+    }),
     handle.onEvent('position', (p) => {
       pos.x = p.x;
       pos.z = p.z;
@@ -356,6 +454,7 @@ export async function createSandbox(
   /** 바뀐 칸이 있을 때만 새 상태 객체를 만들어 알린다 */
   const reportStatus = (
     entrance: SceneStatus['entrance'],
+    portal: SceneStatus['portal'],
     nearCat: boolean,
     demandedMe: boolean,
     chased: boolean,
@@ -365,6 +464,7 @@ export async function createSandbox(
     const s = status;
     if (
       s.entrance === entrance &&
+      s.portal === portal &&
       s.nearCat === nearCat &&
       s.demandedMe === demandedMe &&
       s.chased === chased &&
@@ -372,7 +472,7 @@ export async function createSandbox(
       s.mood === mood
     )
       return;
-    status = { entrance, nearCat, demandedMe, chased, exclusive, mood };
+    status = { entrance, portal, nearCat, demandedMe, chased, exclusive, mood };
     hooks.setStatus(status);
   };
 
@@ -404,7 +504,7 @@ export async function createSandbox(
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
-    if (hooks.isActive()) {
+    if (hooks.isActive() && !cutscene) {
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
       const c = Math.cos(rig.yaw);
@@ -447,7 +547,10 @@ export async function createSandbox(
         ? clear
         : cameraDistance + (clear - cameraDistance) * (1 - Math.exp(-dt / CAMERA_RETURN_TAU_MS));
     rig.distance = cameraDistance;
-    rig.update(focus, dt, delta);
+    // 반전 연출 동안은 연출이 카메라를 쥔다
+    if (cutscene) {
+      if (cutscene.run.update(dt)) endCutscene();
+    } else rig.update(focus, dt, delta);
     lights.rotation.y = rig.yaw;
 
     // 원격 주민: 100ms 전 보간 위치
@@ -479,6 +582,7 @@ export async function createSandbox(
     }
     cat.update(dt);
     mapView.update(dt);
+    decoAppear.update(dt);
     labels.update(labelPosition, now);
 
     // 땅의 북어(내 화면에만): 지나가면 줍는다
@@ -498,6 +602,7 @@ export async function createSandbox(
     const exclusive = self?.exclusive;
     reportStatus(
       entranceNear(map, pos),
+      portalVisible ? portalNear(map, pos) : null,
       info !== undefined && cp !== null && near(INTERACT_RANGE),
       info?.state === 'demand' && selfId !== null && info.targetId === selfId,
       chased,
@@ -518,7 +623,7 @@ export async function createSandbox(
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle) : null;
   offs.push(stage.onFrame(tick));
-  mapView.setPortalVisible(handle.state.revealed || map.id === 'dong101');
+  mapView.setPortalVisible(portalVisible);
   mapView.setDecorations([...handle.state.decorations]);
 
   return {
@@ -528,7 +633,12 @@ export async function createSandbox(
     },
     setOnTop(next) {
       onTop = next;
-      labels.setVisible(next);
+      labels.setVisible(next && !cutscene);
+      flushDecorations();
+    },
+    playReveal,
+    skipReveal() {
+      cutscene?.run.skip();
     },
     setLook(next) {
       void applyLook(next);
@@ -542,6 +652,7 @@ export async function createSandbox(
       disposed = true;
       for (const off of offs) off();
       offDebug?.();
+      endCutscene();
       hooks.setStatus(idle);
       labels.dispose();
       avatars.dispose();

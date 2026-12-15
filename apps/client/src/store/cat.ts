@@ -1,4 +1,4 @@
-import { isExclusiveInteraction, type InteractionId } from '@psv/shared';
+import { isExclusiveInteraction, type InteractionId, type MapId } from '@psv/shared';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
 import type { RoomHandle } from '@/net/room';
@@ -55,11 +55,18 @@ export const useCatStore = create<CatFlowState>()(() => ({ ...INITIAL }));
 const PENDING_TIMEOUT_MS = 6000;
 
 let handle: RoomHandle | null = null;
+// 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
+let travel: ((map: MapId) => void) | null = null;
 let key = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
 function pushToast(text: string): void {
   useCatStore.setState((s) => ({ toasts: [...s.toasts, { key: ++key, text }] }));
+}
+
+/** 씅질이 말고 마을 일(장식·반전·이동)의 짧은 안내도 같은 줄로 띄운다 */
+export function showToast(text: string): void {
+  pushToast(text);
 }
 
 /** 화면이 안내를 띄운 뒤 비운다 */
@@ -134,8 +141,9 @@ function handleMessage(msg: CatMessage): void {
 }
 
 /** 방에 들어가면(`@/store/room`의 bind) 서버 메시지를 이 흐름에 잇는다. 반환값은 해제 */
-export function bindCatFlow(h: RoomHandle): () => void {
+export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () => void {
   handle = h;
+  travel = travelTo;
   useCatStore.setState({ ...INITIAL });
   const offs = [
     h.onEvent('interactResult', (m) => handleMessage({ type: 'interactResult', ...m })),
@@ -148,7 +156,10 @@ export function bindCatFlow(h: RoomHandle): () => void {
   ];
   return () => {
     for (const off of offs) off();
-    if (handle === h) handle = null;
+    if (handle === h) {
+      handle = null;
+      travel = null;
+    }
     setPending(null);
     useCatStore.setState({ ...INITIAL });
   };
@@ -200,7 +211,7 @@ export function dismissLevelUp(): void {
 export function pressSandboxAction(): void {
   const action = useSandboxHud.getState().action;
   const s = useCatStore.getState();
-  if (!action || action.disabled || s.patMash) return;
+  if (!action || action.disabled || s.patMash || useSandboxHud.getState().reveal) return;
   switch (action.kind) {
     case 'minigame':
       useSessionStore.getState().startMinigame(action.minigame);
@@ -213,6 +224,9 @@ export function pressSandboxAction(): void {
       return;
     case 'patMash':
       useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
+      return;
+    case 'portal':
+      travel?.(action.map);
       return;
   }
 }

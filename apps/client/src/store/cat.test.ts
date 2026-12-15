@@ -52,13 +52,15 @@ function fakeHandle() {
 }
 
 let net: ReturnType<typeof fakeHandle>;
+const travel = vi.fn();
 let unbind: () => void;
 
 beforeEach(() => {
   useProgressStore.setState({ progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 2 } });
   useSandboxHud.setState({ action: null });
   net = fakeHandle();
-  unbind = bindCatFlow(net.handle);
+  travel.mockClear();
+  unbind = bindCatFlow(net.handle, travel);
 });
 afterEach(() => unbind());
 
@@ -156,6 +158,16 @@ describe('씅질이 흐름 저장소', () => {
   test('물리면 자국을 기록하고 북어는 그대로', () => {
     net.emit('catEvent', { type: 'bite', playerId: 'me', part: 'neck' });
     expect(useProgressStore.getState().progress).toMatchObject({ biteMarks: ['neck'], bugeo: 2 });
+  });
+
+  test('포털 앞 버튼은 그 맵으로 이동을 부르고, 연출 중에는 아무것도 안 한다', () => {
+    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
+    useSandboxHud.setState({ reveal: { phase: 'title', canSkip: true } });
+    pressSandboxAction();
+    expect(travel).not.toHaveBeenCalled();
+    useSandboxHud.setState({ reveal: null });
+    pressSandboxAction();
+    expect(travel).toHaveBeenCalledWith('dong101');
   });
 
   test('땅의 북어를 주우면 +1', () => {

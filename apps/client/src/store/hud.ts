@@ -1,4 +1,6 @@
+import type { MapId } from '@psv/shared';
 import { create } from 'zustand';
+import type { RevealPhase } from '@/render/sandbox/revealCutscene';
 import type { SandboxAction } from './catFlow';
 
 /**
@@ -114,6 +116,10 @@ export interface SandboxHudState {
   action: SandboxAction | null;
   /** 이름표를 탭한 주민(PlayerMenu를 띄운다) */
   playerMenu: { id: string; nickname: string } | null;
+  /** 반전 연출 중: 자막 단계·건너뛰기 가능 여부(단계가 바뀔 때만 쓴다). 그동안 HUD를 숨기고 조작을 잠근다 */
+  reveal: { phase: RevealPhase; canSkip: boolean } | null;
+  /** 포털로 다른 맵 방에 들어가는 중 */
+  travel: MapId | null;
   setChatOpen(open: boolean): void;
   setMinimapExpanded(expanded: boolean): void;
   setPlayerMenu(menu: { id: string; nickname: string } | null): void;
@@ -125,6 +131,8 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   scene: 'idle',
   action: null,
   playerMenu: null,
+  reveal: null,
+  travel: null,
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
   setPlayerMenu: (playerMenu) => set({ playerMenu }),

@@ -23,7 +23,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  MAPS,
   MINIGAMES,
+  PROP_FOOTPRINTS,
   VILLAGE_DECORATIONS,
   groundHeight,
   type MapDef,
@@ -550,6 +552,56 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
       markerGeo.dispose();
       photo?.dispose();
       decorations.clear();
+      releaseProps(url);
+    },
+  };
+}
+
+/** 반전 연출용 101동 아파트 한 동(몸통 + "101" 표지). 원점 = 바닥 가운데, 앞 = +Z */
+export interface Landmark {
+  readonly root: Group;
+  /** 소품 키(m, 배율 적용 전) */
+  readonly height: number;
+  dispose(): void;
+}
+
+/**
+ * 101동 소품 glb의 `apt_101` 노드로 아파트를 만든다. glb는 101동 맵 뷰와 참조 수로 함께 쓰여
+ * 연출 뒤 101동으로 넘어가도 다시 받지 않고, 둘 다 해제되면 캐시에서 내린다
+ */
+export async function buildApartment(engine: Engine): Promise<Landmark> {
+  const url = propsUrl(MAPS.dong101);
+  const gltf = await acquireProps(url);
+  gltf.scene.updateMatrixWorld(true);
+  const node = gltf.scene.getObjectByName('apt_101');
+  const root = new Group();
+  root.name = 'Apartment101';
+  const body = new MeshLambertMaterial({ vertexColors: true });
+  const anisotropy = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
+  for (const child of node ? childMeshes(node) : []) {
+    const mat: Material | null = isBody(child)
+      ? body
+      : isSignFaceNode(child.name)
+        ? new MeshBasicMaterial({ map: createSignTexture(signSpec(child.name), anisotropy) })
+        : null;
+    if (!mat) continue;
+    child.updateMatrix();
+    const mesh = new Mesh(child.geometry, mat);
+    mesh.name = child.name;
+    mesh.matrix.copy(child.matrix);
+    mesh.matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
+    root.add(mesh);
+  }
+  let disposed = false;
+  return {
+    root,
+    height: PROP_FOOTPRINTS.apt_101.h,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      root.removeFromParent();
+      // glb 원본 지오메트리는 공유 표시라 건너뛰고 재질·글자 텍스처만 해제된다
+      disposeObject(root);
       releaseProps(url);
     },
   };

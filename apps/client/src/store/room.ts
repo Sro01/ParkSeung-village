@@ -13,7 +13,15 @@ import { api, type ApiResult } from '@/net/api';
 import type { CloseReason, ConnectionStatus, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
-import { bindCatFlow, pickGroundBugeo, pressSandboxAction, setSceneStatus } from './cat';
+import {
+  bindCatFlow,
+  closeCatMenu,
+  pickGroundBugeo,
+  pressSandboxAction,
+  setSceneStatus,
+  showToast,
+} from './cat';
+import { decorationToast, revealDecision } from './catFlow';
 import { drawSandboxMinimap, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
@@ -149,7 +157,7 @@ function openSandbox(h: RoomHandle): void {
       m.createSandbox(h, look, {
         isActive: () => {
           const s = useSessionStore.getState();
-          return s.screen === 'sandbox' && !s.settingsOpen;
+          return s.screen === 'sandbox' && !s.settingsOpen && !useSandboxHud.getState().reveal;
         },
         setStatus: setSceneStatus,
         pressAction: pressSandboxAction,
@@ -160,6 +168,14 @@ function openSandbox(h: RoomHandle): void {
           hud.setMinimapExpanded(!hud.minimapExpanded);
         },
         openPlayerMenu: (id, nickname) => useSandboxHud.getState().setPlayerMenu({ id, nickname }),
+        decorationsShown: (ids) => {
+          for (const id of ids) {
+            const text = decorationToast(id);
+            if (text) showToast(text);
+          }
+        },
+        revealPhase: (phase, canSkip) =>
+          useSandboxHud.setState({ reveal: phase ? { phase, canSkip } : null }),
       }),
     )
     .then(
@@ -193,7 +209,11 @@ function openSandbox(h: RoomHandle): void {
         // 미니게임·랭킹이 위에 뜬 동안 멈춘 이름표가 그 화면 위에 남지 않게
         const onTop = () => useSessionStore.getState().screen === 'sandbox';
         s.setOnTop(onTop());
-        const offSession = useSessionStore.subscribe(() => s.setOnTop(onTop()));
+        const offSession = useSessionStore.subscribe(() => {
+          // 미니게임에서 돌아왔을 때 반전을 먼저 걸어야 그사이 생긴 장식이 연출 뒤에 나온다
+          maybePlayReveal();
+          s.setOnTop(onTop());
+        });
         offStores = () => {
           offRoom();
           offSession();
@@ -201,6 +221,7 @@ function openSandbox(h: RoomHandle): void {
           offPrefs();
         };
         useSandboxHud.setState({ scene: 'ready' });
+        maybePlayReveal();
       },
       (e: unknown) => {
         console.error('샌드박스 씬을 만들지 못했다', e);
@@ -215,7 +236,122 @@ function closeSandbox(): void {
   offStores = null;
   scene?.dispose();
   scene = null;
-  useSandboxHud.setState({ scene: 'idle', action: null, playerMenu: null });
+  revealPlaying = false;
+  useSandboxHud.setState({ scene: 'idle', action: null, playerMenu: null, reveal: null });
+}
+
+/** 반전 연출 건너뛰기(3초 뒤부터 버튼이 보인다) */
+export function skipReveal(): void {
+  scene?.skipReveal();
+}
+
+// ---- 반전 연출: 친구 마을 박승마을 방에서 마을마다 한 번(접속 중 reveal, 또는 반전 뒤 처음 들어옴) ----
+
+// 이번 접속에서 이미 연출을 시작한 마을(같은 코드로 두 번 틀지 않는다). 끝까지 보면 진행 revealSeen에 남는다
+const revealHandled = new Set<string>();
+let revealPending: string | null = null;
+let revealPlaying = false;
+
+function considerReveal(trigger: 'live' | 'enter'): void {
+  const h = handle;
+  const p = useProgressStore.getState().progress;
+  if (!h || !p) return;
+  const code = h.code ?? '';
+  const ok = revealDecision({
+    trigger,
+    kind: h.kind,
+    map: h.map,
+    code,
+    revealed: h.state.revealed,
+    revealSeen: p.revealSeen,
+    handled: revealHandled,
+  });
+  if (!ok) return;
+  revealHandled.add(code);
+  revealPending = code;
+  maybePlayReveal();
+}
+
+/** 씬이 준비됐고 샌드박스가 맨 위일 때 튼다(미니게임 중에 왔으면 돌아온 직후) */
+function maybePlayReveal(): void {
+  const s = scene;
+  const code = revealPending;
+  if (!s || !code || revealPlaying || useSessionStore.getState().screen !== 'sandbox') return;
+  revealPlaying = true;
+  revealPending = null;
+  closeCatMenu();
+  void s.playReveal().then(() => {
+    revealPlaying = false;
+    // 건너뛰어도 본 것으로 친다: 다음 입장 조건(공개 101동)과 서버 백업에 남는다
+    useProgressStore
+      .getState()
+      .update((p) =>
+        p.revealSeen.includes(code) ? p : { ...p, revealSeen: [...p.revealSeen, code] },
+      );
+    if (scene === s) showToast('101동 앞마당이 열렸다!');
+  });
+}
+
+// ---- 포털: 같은 마을의 다른 맵 방으로 옮겨 간다 ----
+
+const TRAVEL_FAILURES: Partial<Record<JoinFailure, string>> = {
+  NOT_REVEALED: '아직 101동에 갈 수 없어요',
+  VILLAGE_FULL: '그쪽이 꽉 찼어요. 잠시 뒤 다시 와 주세요',
+};
+let traveling = false;
+
+/**
+ * 지금 방을 떠나 같은 종류·코드의 `map` 방에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
+ * 그때 재접속 토큰도 지워지므로, 먼저 동의 퇴장한 뒤 들어간다. 못 들어가면 원래 맵으로 다시 들어간다
+ */
+async function travelTo(map: MapId): Promise<void> {
+  const old = handle;
+  const progress = useProgressStore.getState().progress;
+  if (!old || !progress || traveling || old.map === map) return;
+  traveling = true;
+  const there: RoomRequest = { kind: old.kind, map, ...(old.code ? { code: old.code } : {}) };
+  const back: RoomRequest = { ...there, map: old.map };
+  useSandboxHud.setState({ travel: map, action: null });
+  const seq = ++joinSeq;
+  void import('@/render/sandbox/sandboxScene').then(
+    (m) => m.preloadSandbox(map),
+    () => undefined,
+  );
+  // 옛 방이 닫혀도 로비로 가지 않게 구독부터 뗀다(씬은 새 방이 붙을 때까지 그대로 보인다)
+  for (const off of unbind) off();
+  unbind = [];
+  handle = null;
+  await old.leave().catch(() => undefined);
+
+  const net = await import('@/net/room').catch(() => null);
+  let failure: JoinFailure | null = net ? null : 'NETWORK';
+  let h: RoomHandle | null = null;
+  for (const req of net ? [there, back] : []) {
+    try {
+      h = await net!.joinVillage(joinOptionsFor(progress, req));
+      break;
+    } catch (e) {
+      failure ??= net!.joinFailureOf(e);
+    }
+  }
+  traveling = false;
+  useSandboxHud.setState({ travel: null });
+  if (seq !== joinSeq) {
+    void h?.leave();
+    return;
+  }
+  if (!h) {
+    teardown('lost');
+    return;
+  }
+  if (h.map !== map) {
+    showToast(
+      (failure && TRAVEL_FAILURES[failure]) ?? '가지 못했어요. 잠시 뒤 다시 해 주세요',
+    );
+  }
+  useRoomStore.setState({ ...EMPTY, status: 'connected', kind: h.kind, mapId: h.map, code: h.code });
+  bind(h);
+  useSessionStore.getState().enterSandbox({ kind: h.kind, mapId: h.map, villageCode: h.code });
 }
 
 /** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */
@@ -250,7 +386,8 @@ function bind(h: RoomHandle): void {
   handle = h;
   openSandbox(h);
   unbind = [
-    bindCatFlow(h),
+    bindCatFlow(h, (map) => void travelTo(map)),
+    h.onEvent('reveal', () => considerReveal('live')),
     reportProfile(h),
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
     h.on('playerAdd', (p) => setResident(p.id, p.nickname)),
@@ -259,7 +396,10 @@ function bind(h: RoomHandle): void {
     }),
     h.on('playerRemove', (id) => setResident(id, null)),
     h.on('channelLabel', (channelLabel) => useRoomStore.setState({ channelLabel })),
-    h.on('revealed', (revealed) => useRoomStore.setState({ revealed })),
+    h.on('revealed', (revealed) => {
+      useRoomStore.setState({ revealed });
+      if (revealed) considerReveal('enter');
+    }),
     h.onEvent('phrase', (m) => {
       const phrase = PRESET_PHRASES.find((p) => p.id === m.id);
       if (phrase) pushChat(m.from, phrase.text, 'phrase');

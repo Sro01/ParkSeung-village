@@ -13,6 +13,8 @@ import {
   canStand,
   createCameraOccluder,
   entranceNear,
+  portalNear,
+  portalOpen,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -153,5 +155,21 @@ describe('turnToward', () => {
       ry = turnToward(ry, ry + 1, 0.9);
       expect(Math.abs(ry)).toBeLessThanOrEqual(Math.PI + 1e-9);
     }
+  });
+});
+
+describe('포털', () => {
+  it('친구 마을이 반전됐을 때만 박승마을 포털이 열리고, 101동에서는 늘 열린다', () => {
+    expect(portalOpen('friend', 'parkseung', true)).toBe(true);
+    expect(portalOpen('friend', 'parkseung', false)).toBe(false);
+    expect(portalOpen('public', 'parkseung', true)).toBe(false);
+    expect(portalOpen('public', 'dong101', false)).toBe(true);
+    expect(portalOpen('friend', 'dong101', true)).toBe(true);
+  });
+
+  it('포털 반경 안이면 그 포털이 가는 맵', () => {
+    expect(portalNear(MAPS.parkseung, { x: 95.5, z: 33 })).toBe('dong101');
+    expect(portalNear(MAPS.parkseung, { x: 90, z: 30 })).toBeNull();
+    expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
   });
 });

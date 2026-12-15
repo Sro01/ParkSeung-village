@@ -4,14 +4,17 @@ import {
   AFFINITY_LEVELS,
   INTERACTIONS,
   MINIGAMES,
+  VILLAGE_DECORATIONS,
   type AffinitySource,
   type BodyPart,
   type CatEventMessage,
   type InteractionDef,
   type InteractionId,
   type InteractRejectReason,
+  type MapId,
   type MinigameId,
   type PlayerProgress,
+  type RoomKind,
   type ToastMessage,
 } from '@psv/shared';
 
@@ -101,6 +104,7 @@ export type { SceneStatus } from '@/render/sandbox/sandboxRules';
 
 export const EMPTY_STATUS: SceneStatus = {
   entrance: null,
+  portal: null,
   nearCat: false,
   demandedMe: false,
   chased: false,
@@ -110,9 +114,15 @@ export const EMPTY_STATUS: SceneStatus = {
 
 export type SandboxAction =
   | { kind: 'minigame'; minigame: MinigameId; label: string; disabled: boolean; hint: string | null }
+  | { kind: 'portal'; map: MapId; label: string; disabled: boolean; hint: string | null }
   | { kind: 'catMenu' | 'giveBugeo' | 'patMash'; label: string; disabled: boolean; hint: string | null };
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
+const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
+const PORTAL_LABELS: Readonly<Record<MapId, string>> = {
+  dong101: '101동 앞마당으로',
+  parkseung: '박승마을로',
+};
 const NO_BUGEO_HINT = '북어가 없어요… 길에서 찾아보자';
 
 const giveBugeoAction = (bugeo: number): SandboxAction => ({
@@ -123,7 +133,8 @@ const giveBugeoAction = (bugeo: number): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 씅질이 메뉴 > 미니게임 입구.
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 씅질이 메뉴 > 포털 > 미니게임 입구
+ * (포털과 입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
  */
 export function decideAction(
@@ -139,6 +150,15 @@ export function decideAction(
     return s.demandedMe
       ? giveBugeoAction(ctx.bugeo)
       : { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
+  }
+  if (s.portal) {
+    return {
+      kind: 'portal',
+      map: s.portal,
+      label: PORTAL_LABELS[s.portal],
+      disabled: s.chased,
+      hint: s.chased ? CHASED_PORTAL_HINT : null,
+    };
   }
   if (!s.entrance) return null;
   return {
@@ -158,8 +178,49 @@ export function sameAction(a: SandboxAction | null, b: SandboxAction | null): bo
     a.label === b.label &&
     a.disabled === b.disabled &&
     a.hint === b.hint &&
-    (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame))
+    (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame)) &&
+    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map))
   );
+}
+
+// ---- 마을 장식·반전 ----
+
+/** 받침이 있으면 "이", 없으면 "가"(한글이 아니면 "이(가)") */
+export function josaIGa(word: string): string {
+  const last = word.trimEnd().at(-1);
+  const code = last ? last.charCodeAt(0) - 0xac00 : -1;
+  if (code < 0 || code > 11171) return '이(가)';
+  return code % 28 === 0 ? '가' : '이';
+}
+
+/** 새로 생긴 장식 안내. 모르는 id면 null */
+export function decorationToast(id: string): string | null {
+  const def = VILLAGE_DECORATIONS.find((d) => d.id === id);
+  return def ? `마을에 ${def.name}${josaIGa(def.name)} 생겼다!` : null;
+}
+
+export interface RevealContext {
+  /** live = 접속 중 reveal 메시지, enter = 들어와서 반전된 마을을 봄 */
+  trigger: 'live' | 'enter';
+  kind: RoomKind;
+  map: MapId;
+  /** 방의 마을 코드(공개 채널은 빈 값) */
+  code: string;
+  revealed: boolean;
+  /** 진행의 revealSeen(연출을 끝까지 본 마을) */
+  revealSeen: readonly string[];
+  /** 이번 접속에서 이미 시작한 마을 */
+  handled: ReadonlySet<string>;
+}
+
+/**
+ * 반전 연출을 틀지: 친구 마을의 박승마을 방에서, 아직 본 적 없는 마을이면 한 번.
+ * 접속 중 reveal은 상태의 revealed보다 먼저 올 수 있어 따로 본다
+ */
+export function revealDecision(c: RevealContext): boolean {
+  if (c.kind !== 'friend' || c.map !== 'parkseung' || !c.code) return false;
+  if (c.handled.has(c.code) || c.revealSeen.includes(c.code)) return false;
+  return c.trigger === 'live' || c.revealed;
 }
 
 // ---- 서버 메시지 → 내 진행·알림 ----

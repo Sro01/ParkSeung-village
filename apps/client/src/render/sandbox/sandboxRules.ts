@@ -5,8 +5,10 @@ import {
   type CatMood,
   type InteractionId,
   type MapDef,
+  type MapId,
   type MinigameId,
   type PropKind,
+  type RoomKind,
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
@@ -83,10 +85,31 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   return best?.id ?? null;
 }
 
+/** 포털 바닥 표시 가운데에서 이 거리 안이면 행동 버튼이 "○○로"가 된다 */
+export const PORTAL_RADIUS = 2.5;
+
+/**
+ * 포털이 열려 있는지: 101동에서는 늘(돌아가는 길), 박승마을은 반전된 친구 마을만.
+ * 공개 채널 박승마을은 기본 상태라 숨긴다(공개 101동은 로비에서 들어간다)
+ */
+export function portalOpen(kind: RoomKind, map: MapId, revealed: boolean): boolean {
+  return map === 'dong101' || (kind === 'friend' && revealed);
+}
+
+/** 반경 안의 포털이 가는 맵 */
+export function portalNear(map: MapDef, me: Vec2): MapId | null {
+  for (const p of map.portals) {
+    if (Math.hypot(p.at.x - me.x, p.at.z - me.z) <= PORTAL_RADIUS) return p.to;
+  }
+  return null;
+}
+
 /** 씬이 바뀔 때만 알려 주는 내 주변 상태(행동 버튼·씅질이 메뉴가 이것으로 정해진다) */
 export interface SceneStatus {
   /** 반경 안의 미니게임 입구 */
   entrance: MinigameId | null;
+  /** 반경 안의 열린 포털이 가는 맵 */
+  portal: MapId | null;
   /** 씅질이가 상호작용 거리(INTERACT_RANGE) 안 */
   nearCat: boolean;
   /** 씅질이가 나에게 북어를 요구 중 */

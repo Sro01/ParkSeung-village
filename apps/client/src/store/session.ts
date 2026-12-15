@@ -43,14 +43,6 @@ export interface MinigameOutcome {
   rankGlobal: number | null;
 }
 
-/** 점수를 보낸 마을이 이번 판으로 발전했다(연출은 Task 25가 읽어 간다) */
-export interface VillageGrowth {
-  code: string;
-  plays: number;
-  decorationIndex: number | null;
-  revealNow: boolean;
-}
-
 interface SessionState {
   screen: Screen;
   room: RoomInfo | null;
@@ -58,7 +50,6 @@ interface SessionState {
   /** 진행 중인 미니게임(화면 'minigame') */
   minigame: MinigameSession | null;
   lastOutcome: MinigameOutcome | null;
-  villageGrowth: VillageGrowth | null;
   /** 미니게임을 마치거나 나가면 돌아갈 화면 */
   returnTo: Screen;
   /** 랭킹을 닫으면 돌아갈 화면 */
@@ -85,7 +76,6 @@ interface SessionState {
   /** 옷장·도감 닫기(연 화면으로 돌아감) */
   closeWardrobe(): void;
   closeCollection(): void;
-  clearVillageGrowth(): void;
 }
 
 let abortRun: (() => void) | null = null;
@@ -99,7 +89,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   settingsOpen: false,
   minigame: null,
   lastOutcome: null,
-  villageGrowth: null,
   returnTo: 'lobby',
   rankingsFrom: 'lobby',
   closetFrom: 'lobby',
@@ -177,7 +166,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   closeWardrobe: () => set({ screen: get().closetFrom }),
   closeCollection: () => set({ screen: get().closetFrom }),
 
-  clearVillageGrowth: () => set({ villageGrowth: null }),
 }));
 
 function openCloset(target: 'wardrobe' | 'collection'): void {
@@ -238,17 +226,8 @@ async function submitOutcome(outcome: MinigameOutcome, token: number): Promise<v
     settle({ submit: 'offline', newRecord, bugeo });
     return;
   }
-  const { village, rankGlobal } = res.data;
-  if (village && villageCode) {
-    useSessionStore.setState({
-      villageGrowth: {
-        code: villageCode,
-        plays: village.plays,
-        decorationIndex: village.decorationIndex,
-        revealNow: village.revealedNow,
-      },
-    });
-  }
+  // 마을 발전(장식·반전)은 서버가 열린 방 상태에 바로 반영하고 샌드박스가 그 변화로 연출한다(여기서는 쓰지 않는다)
+  const { rankGlobal } = res.data;
   settle({ submit: 'accepted', newRecord, bugeo, rankGlobal: rankGlobal ?? null });
   refreshRankings(id);
 }
