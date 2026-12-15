@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createProgress } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
-import { mergeProgress } from './progressMerge';
+import { absorbServerProgress, mergeBackup, mergeProgress } from './progressMerge';
 
 const base = (over: Partial<PlayerProgress> = {}): PlayerProgress => ({
   ...createProgress('p', '주민', 'male', 0),
@@ -127,5 +127,119 @@ describe('mergeProgress', () => {
     m.affinityDay.perInteraction.pat = 99;
     expect(l).toEqual(local);
     expect(r).toEqual(remote);
+  });
+});
+
+describe('mergeBackup (서버 백업 저장)', () => {
+  const stored = base({
+    playerId: 'p',
+    nickname: '서버',
+    bugeo: 20,
+    churu: 4,
+    affinityPoints: 300,
+    affinityDay: { dayKey: '2026-12-16', gained: 30, perInteraction: { pat: 5 } },
+    biteMarks: ['neck'],
+    ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+    villageCodes: ['AAAAAA'],
+    revealSeen: ['AAAAAA'],
+    bestScores: { patChallenge: 200, findSeungjil: 30 },
+    updatedAt: 5_000,
+  });
+
+  test('새 백업이면 소모성 값·외형·닉네임·하루 기록은 새 쪽, 모은 것은 큰 값·합집합', () => {
+    const incoming = base({
+      playerId: 'p',
+      nickname: '새폰',
+      bugeo: 2,
+      churu: 0,
+      affinityPoints: 100,
+      affinityDay: { dayKey: '2026-12-17', gained: 3, perInteraction: { pat: 1 } },
+      biteMarks: ['leftArm'],
+      ownedItems: ['top_basic', 'bottom_basic', 'top_short_white'],
+      villageCodes: ['BBBBBB'],
+      revealSeen: [],
+      bestScores: { patChallenge: 150, findSeungjil: 20, flee366: 9 },
+      updatedAt: 6_000,
+    });
+    const m = mergeBackup(stored, incoming);
+    expect(m).toMatchObject({
+      playerId: 'p',
+      nickname: '새폰',
+      bugeo: 2,
+      churu: 0,
+      affinityPoints: 300,
+      affinityDay: { dayKey: '2026-12-17', gained: 3, perInteraction: { pat: 1 } },
+      updatedAt: 6_000,
+    });
+    expect(new Set(m.biteMarks)).toEqual(new Set(['neck', 'leftArm']));
+    expect(new Set(m.ownedItems)).toEqual(
+      new Set(['top_basic', 'bottom_basic', 'hat_straw', 'top_short_white']),
+    );
+    expect(new Set(m.villageCodes)).toEqual(new Set(['AAAAAA', 'BBBBBB']));
+    expect(m.revealSeen).toEqual(['AAAAAA']);
+    expect(m.bestScores).toEqual({ patChallenge: 200, findSeungjil: 20, flee366: 9 });
+  });
+
+  test('옛 백업(updatedAt이 이전)도 모은 것은 반영하지만 소모성 값은 서버 것 그대로', () => {
+    const old = base({
+      playerId: 'p',
+      nickname: '옛폰',
+      bugeo: 99,
+      affinityPoints: 400,
+      biteMarks: ['rightLeg'],
+      updatedAt: 1_000,
+    });
+    const m = mergeBackup(stored, old);
+    expect(m.nickname).toBe('서버');
+    expect(m.bugeo).toBe(20);
+    expect(m.affinityPoints).toBe(400);
+    expect(m.biteMarks).toContain('rightLeg');
+    expect(m.updatedAt).toBe(5_000);
+  });
+});
+
+describe('absorbServerProgress (백업 응답을 기기에 반영)', () => {
+  const mine = base({
+    playerId: 'p',
+    bugeo: 7,
+    affinityPoints: 100,
+    biteMarks: ['neck'],
+    ownedItems: ['top_basic', 'bottom_basic'],
+    bestScores: { patChallenge: 100 },
+    updatedAt: 9_000,
+  });
+
+  test('서버에만 있는 모은 것만 받아들이고 소모성 값·외형은 기기 것', () => {
+    const server = base({
+      playerId: 'p',
+      nickname: '다른폰',
+      bugeo: 0,
+      affinityPoints: 250,
+      biteMarks: ['neck', 'leftArm'],
+      ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+      bestScores: { patChallenge: 300 },
+      updatedAt: 9_500,
+    });
+    const next = absorbServerProgress(mine, server);
+    expect(next).not.toBe(mine);
+    expect(next).toMatchObject({
+      nickname: mine.nickname,
+      bugeo: 7,
+      affinityPoints: 250,
+      bestScores: { patChallenge: 300 },
+      updatedAt: 9_000,
+    });
+    expect(next.biteMarks).toEqual(['neck', 'leftArm']);
+    expect(next.ownedItems).toContain('hat_straw');
+  });
+
+  test('새로 받을 것이 없으면 같은 객체를 돌려준다(다시 백업하지 않게)', () => {
+    const echo = mergeBackup(mine, { ...mine, bugeo: 3, updatedAt: 9_100 });
+    expect(absorbServerProgress(mine, echo)).toBe(mine);
+    expect(absorbServerProgress(mine, { ...mine, ownedItems: ['top_basic'] })).toBe(mine);
+  });
+
+  test('다른 플레이어의 진행은 받아들이지 않는다', () => {
+    expect(absorbServerProgress(mine, { ...mine, playerId: 'q', affinityPoints: 999 })).toBe(mine);
   });
 });

@@ -48,6 +48,16 @@ describe('원격 위치 보간', () => {
     expect(Math.cos(lerpAngle(3, -3, 0.5))).toBeCloseTo(-1);
   });
 
+  test('유한하지 않은 값(NaN·Infinity)은 버리고 마지막 정상 위치를 유지한다', () => {
+    const it = createInterpolator();
+    it.push('a', 1000, pose(1, 2, 0.5));
+    it.push('a', 1066, pose(1, 2, Infinity));
+    it.push('a', 1100, pose(Number.NaN, 2, 0));
+    it.push('a', 1130, pose(1, -Infinity, 0));
+    expect(it.bufferSize('a')).toBe(1);
+    expect(it.sample('a', 1300)).toEqual(pose(1, 2, 0.5));
+  });
+
   test('크게 순간이동하면 보간하지 않고 바로 새 위치로 간다', () => {
     const it = createInterpolator();
     it.push('a', 1000, pose(0, 0));

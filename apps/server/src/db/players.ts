@@ -11,18 +11,6 @@ export function getPlayerProgress(db: Db, playerId: string): PlayerProgress | nu
   return parsed.success ? parsed.data : null;
 }
 
-// 저장된 것보다 updatedAt이 최신일 때만 바꾼다. 바꿨으면 true.
-export function backupPlayerProgress(db: Db, p: PlayerProgress): boolean {
-  const result = db
-    .prepare<[string, string, number]>(
-      `INSERT INTO players (player_id, progress, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT (player_id) DO UPDATE SET progress = excluded.progress, updated_at = excluded.updated_at
-       WHERE excluded.updated_at > players.updated_at`,
-    )
-    .run(p.playerId, JSON.stringify(p), p.updatedAt);
-  return result.changes > 0;
-}
-
 export function putPlayerProgress(db: Db, p: PlayerProgress): void {
   db.prepare<[string, string, number]>(
     `INSERT INTO players (player_id, progress, updated_at) VALUES (?, ?, ?)

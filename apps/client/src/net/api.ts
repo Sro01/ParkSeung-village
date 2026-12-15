@@ -1,61 +1,36 @@
-import type { MinigameId, PlayerProgress } from '@psv/shared';
-import { z } from 'zod';
-import { playerProgressSchema } from '@/persistence/localProgress';
+import {
+  backupResponseSchema,
+  codeResponseSchema,
+  errorBodySchema,
+  HTTP_ERRORS,
+  rankingsSchema,
+  scoreResultSchema,
+  transferResponseSchema,
+  villageInfoSchema,
+  type HttpError,
+  type MinigameId,
+  type PlayerProgress,
+  type RankingPeriod,
+  type RankingScope,
+  type ScoreSubmission,
+} from '@psv/shared';
+import type { z } from 'zod';
 
-export type ApiError = 'INVALID_CODE' | 'NO_VILLAGE' | 'BAD_REQUEST' | 'SERVER' | 'NETWORK';
+export type {
+  RankingEntry,
+  RankingPeriod,
+  RankingScope,
+  Rankings,
+  ScoreResult,
+  ScoreSubmission,
+  VillageInfo,
+} from '@psv/shared';
+
+/** 서버가 본문 `{error}`로 알려 준 값(`HTTP_ERRORS`) 또는 연결 실패·시간 초과 */
+export type ApiError = HttpError | 'NETWORK';
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
-export type RankingScope = 'global' | 'friends';
-/** today = KST 오늘 하루 랭킹(씅질이 찾기 일일 랭킹) */
-export type RankingPeriod = 'all' | 'today';
-
-export interface ScoreSubmission {
-  playerId: string;
-  nickname: string;
-  game: MinigameId;
-  score: number;
-  durationMs: number;
-  villageCode?: string;
-}
-
 const REQUEST_TIMEOUT_MS = 8000;
-const SERVER_ERRORS: readonly ApiError[] = ['INVALID_CODE', 'NO_VILLAGE'];
-
-const okSchema = z.object({ ok: z.literal(true) });
-const codeSchema = z.object({ code: z.string() });
-const transferSchema = z.object({ progress: playerProgressSchema });
-const villageSchema = z.object({
-  code: z.string(),
-  plays: z.number(),
-  revealedAt: z.number().nullable(),
-});
-const scoreResultSchema = z.object({
-  accepted: z.boolean(),
-  rankGlobal: z.number().optional(),
-  village: z
-    .object({
-      plays: z.number(),
-      revealedNow: z.boolean(),
-      decorationIndex: z.number().nullable(),
-    })
-    .optional(),
-});
-const rankingEntrySchema = z.object({
-  nickname: z.string(),
-  playerId: z.string(),
-  score: z.number(),
-  rank: z.number(),
-});
-const rankingsSchema = z.object({
-  entries: z.array(rankingEntrySchema),
-  me: rankingEntrySchema.nullish(),
-});
-const errorBodySchema = z.object({ error: z.string() });
-
-export type VillageInfo = z.infer<typeof villageSchema>;
-export type ScoreResult = z.infer<typeof scoreResultSchema>;
-export type RankingEntry = z.infer<typeof rankingEntrySchema>;
-export type Rankings = z.infer<typeof rankingsSchema>;
 
 export function serverUrl(): string {
   // 개발 중에는 같은 와이파이의 폰에서도 붙도록 페이지를 연 호스트의 서버 포트로 간다
@@ -64,7 +39,7 @@ export function serverUrl(): string {
 
 function errorFor(status: number, body: unknown): ApiError {
   const parsed = errorBodySchema.safeParse(body);
-  const known = parsed.success && SERVER_ERRORS.find((e) => e === parsed.data.error);
+  const known = parsed.success && HTTP_ERRORS.find((e) => e === parsed.data.error);
   if (known) return known;
   return status >= 400 && status < 500 ? 'BAD_REQUEST' : 'SERVER';
 }
@@ -98,8 +73,9 @@ const post = <T>(path: string, schema: z.ZodType<T>, body: unknown) =>
   request(path, schema, { method: 'POST', body });
 
 export const api = {
+  /** 성공하면 서버에 저장된 것과 병합한 진행(`{ok: true, progress}`)을 돌려준다 */
   backupProgress: (progress: PlayerProgress) =>
-    post('/api/players', okSchema, { playerId: progress.playerId, progress }),
+    post('/api/players', backupResponseSchema, { playerId: progress.playerId, progress }),
 
   // 탭이 닫히는 순간에도 요청이 끝까지 가도록 keepalive로 보내고 결과는 기다리지 않는다
   sendBackupKeepalive(progress: PlayerProgress): void {
@@ -116,16 +92,17 @@ export const api = {
   },
 
   issueTransferCode: (playerId: string) =>
-    post(`/api/players/${encodeURIComponent(playerId)}/transfer-code`, codeSchema, {}),
+    post(`/api/players/${encodeURIComponent(playerId)}/transfer-code`, codeResponseSchema, {}),
 
   transfer: async (code: string, localProgress?: PlayerProgress) => {
-    const res = await post('/api/transfer', transferSchema, { code, localProgress });
+    const res = await post('/api/transfer', transferResponseSchema, { code, localProgress });
     return res.ok ? { ok: true as const, data: res.data.progress } : res;
   },
 
-  createVillage: (playerId: string) => post('/api/villages', codeSchema, { playerId }),
+  createVillage: (playerId: string) => post('/api/villages', codeResponseSchema, { playerId }),
 
-  getVillage: (code: string) => request(`/api/villages/${encodeURIComponent(code)}`, villageSchema),
+  getVillage: (code: string) =>
+    request(`/api/villages/${encodeURIComponent(code)}`, villageInfoSchema),
 
   submitScore: (score: ScoreSubmission) => post('/api/scores', scoreResultSchema, score),
 

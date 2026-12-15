@@ -1,7 +1,15 @@
-import { defineRoom, Room, ServerError, type Client, type Deferred } from '@colyseus/core';
+import {
+  defineRoom,
+  Room,
+  ServerError,
+  type AuthContext,
+  type Client,
+  type Deferred,
+} from '@colyseus/core';
 import {
   AFFINITY_LEVELS,
   CHANNEL_CAPACITY,
+  CHAT_INTERVAL_MS,
   CHASE_SPEED_FACTOR,
   clientMessageSchemas,
   exposedParts,
@@ -26,15 +34,22 @@ import {
   type RoomKind,
   type ServerMessages,
   type Vec2,
+  type VillagePlay,
   VILLAGE_DECORATIONS,
 } from '@psv/shared';
 import { createRng, type CatPlayerView } from '@psv/game-core';
 import type { z } from 'zod';
 import type { Db } from '../db/database';
 import { addVillageMember, getVillage } from '../db/villages';
-import type { VillagePlay } from '../http/routes';
+import {
+  clientAddress,
+  CODE_GUESS_RULES,
+  KeyedLimiter,
+  PEER_ADDRESS_HEADER,
+  TokenBucket,
+  type RateRule,
+} from '../rateLimit';
 import { CAT_TICK_MS, CatController } from './catController';
-import { TokenBucket, type RateRule } from './rateLimit';
 import { PlayerState, RoomState } from './state';
 
 // 클라이언트는 원격 주민을 100ms 버퍼로 보간한다. 15Hz면 버퍼 안에 패치가 늘 들어온다.
@@ -56,7 +71,7 @@ const RATES: Record<MessageType, RateRule> = {
   move: { burst: 5, perSec: 20 },
   emote: { burst: 3, perSec: 1 },
   phrase: { burst: 3, perSec: 1 },
-  chat: { burst: 1, perSec: 1 / 1.5 },
+  chat: { burst: 1, perSec: 1000 / CHAT_INTERVAL_MS },
   profile: { burst: 3, perSec: 0.5 },
   holding: { burst: 5, perSec: 2 },
   interact: { burst: 3, perSec: 2 },
@@ -100,7 +115,18 @@ function joinError(kind: RoomJoinError): ServerError {
   return new ServerError(e.code, e.message);
 }
 
-function authorize(db: Db, options: unknown): JoinAuth {
+/** 방 입장과 REST가 함께 쓰는 마을 코드 대입 막기 */
+export interface CodeGuard {
+  codeGuesses: KeyedLimiter;
+  trustProxy: boolean;
+}
+
+function authorize(
+  db: Db,
+  options: unknown,
+  guard: CodeGuard,
+  address: string | undefined,
+): JoinAuth {
   const parsed = joinOptionsSchema.safeParse(options);
   if (!parsed.success) throw joinError('BAD_OPTIONS');
   const o = parsed.data;
@@ -111,10 +137,17 @@ function authorize(db: Db, options: unknown): JoinAuth {
   const { revealSeen, ...rest } = o;
   let code: string | null = null;
   if (o.kind === 'friend') {
+    // 주소를 모르면(index.ts를 거치지 않은 연결) playerId로라도 센다
+    const key = address ?? `player:${o.playerId}`;
+    const now = Date.now();
+    if (guard.codeGuesses.blocked(key, now)) throw joinError('RATE_LIMITED');
     code = normalizeCode(o.code ?? '', VILLAGE_CODE_LENGTH);
     const village = code === null ? null : getVillage(db, code);
     // 없는 코드로 새 마을을 몰래 만들지 않는다. 형식이 틀린 코드도 같은 "없는 마을"이다.
-    if (code === null || !village) throw joinError('NO_VILLAGE');
+    if (code === null || !village) {
+      guard.codeGuesses.take(key, now);
+      throw joinError('NO_VILLAGE');
+    }
     if (o.map === 'dong101' && village.revealedAt === null) throw joinError('NOT_REVEALED');
     // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
     if (openVillageRoom(code, o.map)?.hasReachedMaxClients()) throw joinError('VILLAGE_FULL');
@@ -177,10 +210,7 @@ function createLimits(nowMs: number): Record<MessageType, TokenBucket> {
   return Object.fromEntries(entries) as Record<MessageType, TokenBucket>;
 }
 
-/**
- * 공개 채널·친구 마을 공용 방. DB가 필요하므로 `defineVillageRoom(db)`로 등록한다.
- * Task 10·11은 이 클래스에 씅질이·장식을 얹는다.
- */
+/** 공개 채널·친구 마을 공용 방. DB가 필요하므로 `defineVillageRoom(db, guard)`로 등록한다. */
 export abstract class VillageRoom extends Room<{ state: RoomState; client: VillageClient }> {
   protected abstract readonly db: Db;
 
@@ -295,6 +325,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.cat.tick(this.now(), views);
   }
 
+  /** 재접속을 기다리는 자리 수 */
+  get reconnecting(): number {
+    return this.#reconnections.size;
+  }
+
   get catTicking(): boolean {
     return this.#catTimer !== undefined;
   }
@@ -369,7 +404,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   override onDrop(client: VillageClient) {
     const member = this.members.get(client.sessionId);
     if (!member) return;
-    // 유예 동안 씅질이가 묶여 있지 않게 독점·추격을 먼저 푼다(Review Focus 1)
+    // 유예 동안 씅질이가 묶여 있지 않게 독점·추격을 먼저 푼다
     member.connected = false;
     this.cat.playerLeft(client.sessionId, this.now());
     this.updateCatTicking();
@@ -431,9 +466,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   evict(playerId: string): void {
     for (const [sessionId, member] of [...this.members]) {
       if (member.playerId !== playerId) continue;
-      this.removeMember(sessionId);
       this.#reconnections.get(sessionId)?.reject(new Error('replaced'));
-      this.#reconnections.delete(sessionId);
+      this.removeMember(sessionId);
       this.clients.get(sessionId)?.leave(ROOM_CLOSE_REPLACED);
     }
   }
@@ -441,6 +475,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   private removeMember(sessionId: string): void {
     const member = this.members.get(sessionId);
     if (!member) return;
+    this.#reconnections.delete(sessionId);
     this.cat.playerLeft(sessionId, this.now());
     this.members.delete(sessionId);
     this.state.players.delete(sessionId);
@@ -511,14 +546,24 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   }
 }
 
-/** `defineServer({ rooms: { [VILLAGE_ROOM]: defineVillageRoom(db) } })` */
-export function defineVillageRoom(db: Db) {
+/** `defineServer({ rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, guard) } })` */
+export function defineVillageRoom(
+  db: Db,
+  guard: CodeGuard = { codeGuesses: new KeyedLimiter(CODE_GUESS_RULES), trustProxy: false },
+) {
   class BoundVillageRoom extends VillageRoom {
     protected override readonly db = db;
 
     // 매치메이킹 전에 불린다. 여기서 정규화한 code가 그대로 filterBy와 onCreate에 쓰인다.
-    static override async onAuth(_token: string, options: unknown): Promise<JoinAuth> {
-      const auth = authorize(db, options);
+    static override async onAuth(
+      _token: string,
+      options: unknown,
+      context: AuthContext,
+    ): Promise<JoinAuth> {
+      const headers = context.headers;
+      const peer = headers.get(PEER_ADDRESS_HEADER) || undefined;
+      const address = clientAddress((name) => headers.get(name), peer, guard.trustProxy);
+      const auth = authorize(db, options, guard, address);
       const raw = options as Record<string, unknown>;
       if (auth.code === null) delete raw.code;
       else raw.code = auth.code;

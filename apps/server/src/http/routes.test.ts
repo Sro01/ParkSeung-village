@@ -77,7 +77,7 @@ describe('POST /api/players 백업', () => {
     expect(getPlayerProgress(db, 'p1')).toEqual(p);
   });
 
-  test('오래된 updatedAt은 무시하지만 응답은 ok', async () => {
+  test('오래된 updatedAt의 소모성 값은 무시하지만 응답은 ok와 병합된 진행', async () => {
     await post('/api/players', {
       playerId: 'p1',
       progress: progress('p1', { bugeo: 9, updatedAt: 2000 }),
@@ -86,8 +86,55 @@ describe('POST /api/players 백업', () => {
       playerId: 'p1',
       progress: progress('p1', { bugeo: 1, updatedAt: 1500 }),
     });
-    expect(res).toMatchObject({ status: 200, body: { ok: true } });
+    expect(res).toMatchObject({ status: 200, body: { ok: true, progress: { bugeo: 9 } } });
     expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(9);
+  });
+
+  test('저장된 진행과 병합: 옛 기기가 나중에 보내도 모은 것(자국·옷·친밀도)은 잃지 않는다', async () => {
+    const merged = progress('p1', {
+      bugeo: 30,
+      affinityPoints: 500,
+      biteMarks: ['neck', 'leftArm'],
+      ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+      updatedAt: 5000,
+    });
+    await post('/api/players', { playerId: 'p1', progress: merged });
+    const oldDevice = progress('p1', {
+      bugeo: 4,
+      affinityPoints: 100,
+      biteMarks: ['rightLeg'],
+      updatedAt: 6000,
+    });
+    const res = await post('/api/players', { playerId: 'p1', progress: oldDevice });
+    const saved = getPlayerProgress(db, 'p1');
+    expect(res.body).toEqual({ ok: true, progress: saved });
+    expect(saved).toMatchObject({ bugeo: 4, affinityPoints: 500, updatedAt: 6000 });
+    expect(new Set(saved?.biteMarks)).toEqual(new Set(['neck', 'leftArm', 'rightLeg']));
+    expect(saved?.ownedItems).toContain('hat_straw');
+  });
+
+  test('1분 넘게 미래인 updatedAt은 서버 시각으로 깎아 저장해 다음 백업을 막지 않는다', async () => {
+    useClock();
+    const now = Date.now();
+    await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { bugeo: 1, updatedAt: now + 365 * 86_400_000 }),
+    });
+    expect(getPlayerProgress(db, 'p1')?.updatedAt).toBe(now);
+    advance(1000);
+    await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { bugeo: 42, updatedAt: Date.now() }),
+    });
+    expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(42);
+    // 1분 안쪽의 시계 차이는 그대로 둔다
+    advance(1000);
+    const nearFuture = Date.now() + 30_000;
+    await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { bugeo: 43, updatedAt: nearFuture }),
+    });
+    expect(getPlayerProgress(db, 'p1')?.updatedAt).toBe(nearFuture);
   });
 
   test('모양이 틀린 진행은 400', async () => {
@@ -284,8 +331,56 @@ describe('마을', () => {
     expect((await post('/api/villages', { playerId: 'p1' })).status).toBe(200);
   });
 
+  test('playerId를 바꿔 가며 만들어도 주소당 1분 5번에서 막힌다', async () => {
+    useClock();
+    for (let i = 0; i < 5; i++) {
+      expect((await post('/api/villages', { playerId: `spam-${i}` })).status).toBe(200);
+    }
+    expect(await post('/api/villages', { playerId: 'spam-x' })).toMatchObject({
+      status: 429,
+      body: { error: 'RATE_LIMITED' },
+    });
+    advance(60_001);
+    expect((await post('/api/villages', { playerId: 'spam-y' })).status).toBe(200);
+  });
+
   test('playerId가 없으면 400', async () => {
     expect(await post('/api/villages', {})).toMatchObject({ status: 400, body: BAD });
+  });
+});
+
+describe('코드 대입 막기', () => {
+  test('없는 마을 조회·틀린 이전 코드가 주소당 1분 10번을 넘으면 맞는 코드도 429, 1분 뒤 풀린다', async () => {
+    useClock();
+    const { code } = (await post('/api/villages', { playerId: 'owner' })).body as { code: string };
+    for (let i = 0; i < 20; i++) {
+      expect((await get(`/api/villages/${code}`)).status).toBe(200);
+    }
+    for (let i = 0; i < 5; i++) {
+      expect((await get('/api/villages/ZZZZZZ')).status).toBe(404);
+      expect((await post('/api/transfer', { code: 'ZZZZZZZZ' })).status).toBe(404);
+    }
+    expect(await get(`/api/villages/${code}`)).toMatchObject({
+      status: 429,
+      body: { error: 'RATE_LIMITED' },
+    });
+    expect(await post('/api/transfer', { code: 'ZZZZZZZZ' })).toMatchObject({ status: 429 });
+    advance(6_001);
+    expect((await get(`/api/villages/${code}`)).status).toBe(200);
+  });
+
+  test('1분에 10번 안쪽이라도 1시간에 60번을 넘으면 막힌다', async () => {
+    useClock();
+    let failures = 0;
+    for (let minute = 0; minute < 7; minute++) {
+      if (minute > 0) advance(60_001);
+      for (let i = 0; i < 10; i++) {
+        if ((await get('/api/villages/ZZZZZZ')).status === 404) failures++;
+      }
+    }
+    // 처음 60번 + 그사이 1분에 1번씩 다시 찬 만큼
+    expect(failures).toBe(66);
+    expect((await get('/api/villages/ZZZZZZ')).status).toBe(429);
   });
 });
 

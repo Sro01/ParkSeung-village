@@ -1,9 +1,13 @@
 import { CatBrain, dayKey, type CatEvent, type CatPlayerView } from '@psv/game-core';
 import {
-  EXCLUSIVE_COOLDOWN_MS,
+  DAILY_BONUS_SOURCES,
+  GREETING_RANGE,
+  INTERACT_RANGE,
+  INTERACT_RANGE_SLACK,
   INTERACTIONS,
   isExclusiveInteraction,
   type AffinitySource,
+  type DailyBonusSource,
   type ExclusiveInteractionId,
   type InteractionId,
   type InteractRejectReason,
@@ -14,10 +18,7 @@ import {
 import type { PlayerState, RoomState } from './state';
 
 export const CAT_TICK_MS = 100;
-/** 상호작용 거리 3m에 위치 동기화 지연만큼 여유를 더했다 */
-export const INTERACT_RANGE = 3.5;
-/** "오늘 처음 3m 안" 첫 인사 거리 */
-export const GREETING_RANGE = 3;
+const REACH = INTERACT_RANGE + INTERACT_RANGE_SLACK;
 /** 독점은 정의의 durationMs 중 이만큼은 채워야 친밀도를 준다(시작하자마자 끊어 반복 획득하지 못하게) */
 export const EXCLUSIVE_MIN_SHARE = 0.5;
 
@@ -33,6 +34,8 @@ export interface CatRoomPort {
 type InteractResult = { ok: true } | { ok: false; reason: InteractRejectReason };
 
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+const isDailyBonus = (s: AffinitySource): s is DailyBonusSource =>
+  (DAILY_BONUS_SOURCES as readonly AffinitySource[]).includes(s);
 
 /**
  * 방 하나의 씅질이. CatBrain을 틱으로 돌리고, 이벤트를 스키마·브로드캐스트·친밀도 지급으로 바꾼다.
@@ -47,8 +50,10 @@ export class CatController {
   readonly #greeted = new Set<string>();
   /** 오늘 친밀도를 받은 횟수: `${playerId}:${interaction}` */
   readonly #daily = new Map<string, number>();
-  #exclusive: { publicId: string; kind: ExclusiveInteractionId; startedAt: number } | null = null;
-  #exclusiveCooldownUntil = 0;
+  /** 독점 요청을 접수하고 추첨 결과(다음 틱)를 기다리는 주민 */
+  readonly #awaiting = new Map<string, ExclusiveInteractionId>();
+  /** 지금 독점이 시작된 시각·종류(끝났을 때 친밀도를 줄지 정하려고) */
+  #exclusiveStart: { kind: ExclusiveInteractionId; at: number } | null = null;
 
   constructor(port: CatRoomPort, map: MapDef, rand: () => number, nowMs: number) {
     this.#port = port;
@@ -68,18 +73,25 @@ export class CatController {
     const events = this.brain.tick(nowMs - this.#lastTickAt, nowMs, players);
     this.#lastTickAt = nowMs;
     this.apply(events, nowMs, null);
+    this.answerExclusiveRequests(events);
     this.greetNewcomers(players);
     this.sync();
   }
 
-  /** interact·requestExclusive 처리. 결과는 보낸 주민에게 interactResult로 간다. */
+  /**
+   * interact·requestExclusive 처리. 결과는 보낸 주민에게 interactResult로 한 번 간다.
+   * 독점은 접수만 하고, 추첨이 끝난 틱에 당첨자에게 ok, 나머지에게 busy를 보낸다.
+   */
   interact(publicId: string, interaction: InteractionId, nowMs: number): void {
     const result = this.tryInteract(publicId, interaction, nowMs);
-    this.#port.send(publicId, 'interactResult', { interaction, ...result });
+    if (result !== null) this.#port.send(publicId, 'interactResult', { interaction, ...result });
     this.sync();
   }
 
+  /** 상호작용 거리 안에서만. 받아 줄지(북어·팡팡 직후, 추격 중 북어 뒤)는 CatBrain이 정한다 */
   patResult(publicId: string, taps: number, windowMs: number, nowMs: number): void {
+    const player = this.#port.state.players.get(publicId);
+    if (!player || distance(player, this.brain.pos) > REACH) return;
     this.apply(this.brain.patResult(publicId, taps, windowMs, nowMs), nowMs, publicId);
     this.sync();
   }
@@ -95,6 +107,7 @@ export class CatController {
 
   /** 퇴장·연결 끊김(재접속 유예 전): 독점·추격을 바로 푼다 */
   playerLeft(publicId: string, nowMs: number): void {
+    this.#awaiting.delete(publicId);
     this.apply(this.brain.playerLeft(publicId, nowMs), nowMs, publicId);
     this.sync();
   }
@@ -113,7 +126,8 @@ export class CatController {
     this.brain.setDay(day);
   }
 
-  private tryInteract(publicId: string, kind: InteractionId, nowMs: number): InteractResult {
+  /** null이면 독점 요청이 접수돼 결과를 추첨 뒤에 보낸다 */
+  private tryInteract(publicId: string, kind: InteractionId, nowMs: number): InteractResult | null {
     this.rollDay(nowMs);
     const player = this.#port.state.players.get(publicId);
     const playerId = this.#port.playerIdOf(publicId);
@@ -121,35 +135,39 @@ export class CatController {
     const def = INTERACTIONS[kind];
     if (player.level < def.minLevel) return { ok: false, reason: 'level' };
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.
-    if (player.chased && kind !== 'giveBugeo') return { ok: false, reason: 'chased' };
-    if (distance(player, this.brain.pos) > INTERACT_RANGE) return { ok: false, reason: 'distance' };
+    if (player.chased && def.needsItem !== 'bugeo') return { ok: false, reason: 'chased' };
+    if (distance(player, this.brain.pos) > REACH) return { ok: false, reason: 'distance' };
     if (!player.chased && this.used(playerId, kind) >= def.dailyLimit) {
       return { ok: false, reason: 'daily' };
     }
 
-    if (isExclusiveInteraction(kind)) {
-      if (!this.exclusiveOpen(nowMs)) return { ok: false, reason: 'busy' };
-      this.brain.requestExclusive(publicId, kind, nowMs);
-      return { ok: true };
-    }
-
-    const events = this.brain.react(kind, publicId, nowMs);
+    const { events, accepted } = this.brain.react(kind, publicId, nowMs);
     const mine = events.find(
       (e) => (e.type === 'bite' || e.type === 'hiss') && e.playerId === publicId,
     );
     this.apply(events, nowMs, publicId);
+    if (isExclusiveInteraction(kind)) {
+      if (!accepted) return { ok: false, reason: 'busy' };
+      this.#awaiting.set(publicId, kind);
+      return null;
+    }
     if (mine?.type === 'bite') return { ok: false, reason: 'bitten' };
     if (mine?.type === 'hiss') return { ok: false, reason: 'hissed' };
-    // 씅질이가 독점·추격 중이라 무시했으면 반응 상태가 아니다
-    if (this.brain.state !== def.catReaction) return { ok: false, reason: 'busy' };
+    if (!accepted) return { ok: false, reason: 'busy' };
     if (!player.chased) this.grant(publicId, playerId, kind);
     return { ok: true };
   }
 
-  private exclusiveOpen(nowMs: number): boolean {
-    if (this.#exclusive !== null || nowMs < this.#exclusiveCooldownUntil) return false;
-    for (const p of this.#port.state.players.values()) if (p.chased) return false;
-    return true;
+  private answerExclusiveRequests(events: readonly CatEvent[]): void {
+    for (const [publicId, interaction] of this.#awaiting) {
+      const won = events.some((e) => e.type === 'exclusiveStart' && e.playerId === publicId);
+      this.#port.send(
+        publicId,
+        'interactResult',
+        won ? { interaction, ok: true } : { interaction, ok: false, reason: 'busy' },
+      );
+    }
+    this.#awaiting.clear();
   }
 
   private used(playerId: string, kind: InteractionId): number {
@@ -157,7 +175,7 @@ export class CatController {
   }
 
   private grant(publicId: string, playerId: string, source: AffinitySource): void {
-    if (source !== 'dailyGreeting' && source !== 'findSuccess') {
+    if (!isDailyBonus(source)) {
       const key = `${playerId}:${source}`;
       this.#daily.set(key, (this.#daily.get(key) ?? 0) + 1);
     }
@@ -188,11 +206,11 @@ export class CatController {
           break;
         case 'exclusiveStart':
           this.setPlayer(e.playerId, (p) => (p.exclusive = e.interaction));
-          this.#exclusive = { publicId: e.playerId, kind: e.interaction, startedAt: nowMs };
+          this.#exclusiveStart = { kind: e.interaction, at: nowMs };
           break;
         case 'exclusiveEnd':
           this.setPlayer(e.playerId, (p) => (p.exclusive = ''));
-          this.endedExclusive(e.playerId, e.reason, nowMs);
+          this.rewardExclusive(e.playerId, e.reason, nowMs);
           break;
         default:
           break;
@@ -200,17 +218,16 @@ export class CatController {
     }
   }
 
-  private endedExclusive(
+  private rewardExclusive(
     publicId: string,
     reason: 'timeout' | 'ended' | 'left',
     nowMs: number,
   ): void {
-    const ex = this.#exclusive;
-    this.#exclusive = null;
-    this.#exclusiveCooldownUntil = nowMs + EXCLUSIVE_COOLDOWN_MS;
-    if (!ex || ex.publicId !== publicId || reason === 'left') return;
+    const ex = this.#exclusiveStart;
+    this.#exclusiveStart = null;
+    if (!ex || reason === 'left') return;
     const def = INTERACTIONS[ex.kind];
-    if (nowMs - ex.startedAt < def.durationMs * EXCLUSIVE_MIN_SHARE) return;
+    if (nowMs - ex.at < def.durationMs * EXCLUSIVE_MIN_SHARE) return;
     const playerId = this.#port.playerIdOf(publicId);
     if (playerId === undefined || this.used(playerId, ex.kind) >= def.dailyLimit) return;
     this.grant(publicId, playerId, ex.kind);

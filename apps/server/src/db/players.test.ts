@@ -2,7 +2,6 @@ import { createProgress } from '@psv/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { getDb, type Db } from './database';
 import {
-  backupPlayerProgress,
   deletePlayer,
   getPlayerProgress,
   issueTransferCode,
@@ -20,28 +19,18 @@ const seq = (...values: number[]) => {
   return () => values[i++ % values.length] ?? 0;
 };
 
-describe('진행 백업', () => {
+describe('진행 저장', () => {
   test('없으면 null, 저장하면 그대로 돌려준다', () => {
     expect(getPlayerProgress(db, 'p1')).toBe(null);
     const p = createProgress('p1', '고양이집사', 'male', 1000);
-    expect(backupPlayerProgress(db, p)).toBe(true);
+    putPlayerProgress(db, p);
     expect(getPlayerProgress(db, 'p1')).toEqual(p);
   });
 
-  test('updatedAt이 저장된 것보다 최신일 때만 바꾼다', () => {
+  test('putPlayerProgress는 시각과 상관없이 덮어쓴다(병합은 라우트가 mergeBackup으로)', () => {
     const p = createProgress('p1', '고양이집사', 'male', 1000);
-    backupPlayerProgress(db, { ...p, bugeo: 10, updatedAt: 2000 });
-    expect(backupPlayerProgress(db, { ...p, bugeo: 1, updatedAt: 1500 })).toBe(false);
-    expect(backupPlayerProgress(db, { ...p, bugeo: 1, updatedAt: 2000 })).toBe(false);
-    expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(10);
-    expect(backupPlayerProgress(db, { ...p, bugeo: 2, updatedAt: 2001 })).toBe(true);
-    expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(2);
-  });
-
-  test('putPlayerProgress는 시각과 상관없이 덮어쓴다', () => {
-    const p = createProgress('p1', '고양이집사', 'male', 1000);
-    backupPlayerProgress(db, { ...p, updatedAt: 2000 });
-    putPlayerProgress(db, { ...p, bugeo: 7, updatedAt: 2000 });
+    putPlayerProgress(db, { ...p, updatedAt: 2000 });
+    putPlayerProgress(db, { ...p, bugeo: 7, updatedAt: 1500 });
     expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(7);
   });
 });
@@ -67,7 +56,7 @@ describe('이전 코드', () => {
   });
 
   test('deletePlayer는 백업과 코드를 함께 지운다', () => {
-    backupPlayerProgress(db, createProgress('p1', '고양이집사', 'male', 1000));
+    putPlayerProgress(db, createProgress('p1', '고양이집사', 'male', 1000));
     const code = issueTransferCode(db, 'p1', Math.random);
     deletePlayer(db, 'p1');
     expect(getPlayerProgress(db, 'p1')).toBe(null);

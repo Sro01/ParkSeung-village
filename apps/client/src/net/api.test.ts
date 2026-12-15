@@ -29,6 +29,25 @@ describe('api 오류 구분', () => {
     expect(await api.getVillage('ABCDEF')).toEqual({ ok: false, error: 'NO_VILLAGE' });
   });
 
+  test('429는 RATE_LIMITED, 백업 없는 이전 코드 발급은 NO_PLAYER(BAD_REQUEST로 뭉개지 않음)', async () => {
+    vi.stubGlobal('fetch', respond(429, { error: 'RATE_LIMITED' }));
+    expect(await api.createVillage('id-1')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    expect(await api.getVillage('ABCDEF')).toEqual({ ok: false, error: 'RATE_LIMITED' });
+    vi.stubGlobal('fetch', respond(404, { error: 'NO_PLAYER' }));
+    expect(await api.issueTransferCode('id-1')).toEqual({ ok: false, error: 'NO_PLAYER' });
+    vi.stubGlobal('fetch', respond(400, { error: 'WHATEVER' }));
+    expect(await api.createVillage('id-1')).toEqual({ ok: false, error: 'BAD_REQUEST' });
+  });
+
+  test('백업 응답은 병합된 진행을 돌려준다', async () => {
+    const merged = createProgress('id-1', '고양이집사', 'male', 1000);
+    vi.stubGlobal('fetch', respond(200, { ok: true, progress: merged }));
+    expect(await api.backupProgress(merged)).toEqual({
+      ok: true,
+      data: { ok: true, progress: merged },
+    });
+  });
+
   test('네트워크 실패는 NETWORK', async () => {
     vi.stubGlobal(
       'fetch',

@@ -1,20 +1,32 @@
 import { randomInt } from 'node:crypto';
-import { dayKey, isPlausibleScore, mergeProgress, recordPlay } from '@psv/game-core';
+import { dayKey, isPlausibleScore, mergeBackup, mergeProgress, recordPlay } from '@psv/game-core';
 import {
+  backupRequestSchema,
+  createVillageRequestSchema,
   isNicknameAllowed,
   MINIGAME_IDS,
   normalizeCode,
-  playerProgressSchema,
+  playerIdSchema,
+  rankingQuerySchema,
+  scoreRequestSchema,
   SHARED_VERSION,
   TRANSFER_CODE_LENGTH,
+  transferRequestSchema,
   VILLAGE_CODE_LENGTH,
+  type HttpError,
+  type PlayerProgress,
+  type VillagePlay,
 } from '@psv/shared';
-import express, { type ErrorRequestHandler, type Express, type Response } from 'express';
+import express, {
+  type ErrorRequestHandler,
+  type Express,
+  type Request,
+  type Response,
+} from 'express';
 import { z } from 'zod';
 import { allowedOrigin } from '../config';
 import type { Db } from '../db/database';
 import {
-  backupPlayerProgress,
   deletePlayer,
   getPlayerProgress,
   issueTransferCode,
@@ -30,59 +42,30 @@ import {
   moveVillageMemberships,
   saveVillageProgress,
 } from '../db/villages';
+import { clientAddress, CODE_GUESS_RULES, KeyedLimiter, type RateRule } from '../rateLimit';
 
 const BODY_LIMIT = '64kb';
 const RANKING_SIZE = 50;
-const SCORE_RATE = { max: 3, windowMs: 10_000 };
-const VILLAGE_RATE = { max: 3, windowMs: 60_000 };
 // 랭킹에 같은 닉네임이 있을 때 구분용. 전체 playerId는 이전 코드 발급 권한과 같아 내려 주지 않는다.
 const PLAYER_TAG_LENGTH = 4;
+// 기기 시계가 조금 빠른 것은 봐주되, 먼 미래 시각이 저장돼 이후 백업이 모두 "옛것"이 되는 일은 막는다.
+const FUTURE_SLACK_MS = 60_000;
 
-const playerIdSchema = z.string().min(1).max(64);
-const codeInputSchema = z.string().max(32);
-
-const backupSchema = z.object({ playerId: playerIdSchema, progress: playerProgressSchema });
-const transferSchema = z.object({
-  code: codeInputSchema,
-  localProgress: playerProgressSchema.optional(),
-});
-const createVillageSchema = z.object({ playerId: playerIdSchema });
-const scoreSchema = z.object({
-  playerId: playerIdSchema,
-  nickname: z.string().max(64),
-  game: z.enum(MINIGAME_IDS),
-  score: z.number(),
-  durationMs: z.number(),
-  villageCode: codeInputSchema.optional(),
-});
-const rankingQuerySchema = z.object({
-  scope: z.enum(['global', 'friends']).default('global'),
-  playerId: playerIdSchema.optional(),
-  period: z.enum(['all', 'today']).default('all'),
-});
+const SCORE_RULES: readonly RateRule[] = [{ burst: 3, perSec: 3 / 10 }];
+const VILLAGE_PLAYER_RULES: readonly RateRule[] = [{ burst: 3, perSec: 3 / 60 }];
+// playerId를 바꿔 가며 만드는 것을 막는 주소 기준 상한(1분 5개, 하루 50개)
+const VILLAGE_ADDRESS_RULES: readonly RateRule[] = [
+  { burst: 5, perSec: 5 / 60 },
+  { burst: 50, perSec: 50 / 86_400 },
+];
 
 // crypto 기반 [0,1) 난수: 코드를 추측해 남의 진행·마을에 들어가는 일을 막는다.
 const secureRand = () => randomInt(0, 2 ** 32) / 2 ** 32;
 
-function rateLimiter({ max, windowMs }: { max: number; windowMs: number }) {
-  const hits = new Map<string, number[]>();
-  let lastSweep = 0;
-  return (key: string): boolean => {
-    const now = Date.now();
-    if (now - lastSweep > windowMs) {
-      lastSweep = now;
-      for (const [k, times] of hits) if (times.every((t) => now - t >= windowMs)) hits.delete(k);
-    }
-    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (recent.length >= max) return false;
-    recent.push(now);
-    hits.set(key, recent);
-    return true;
-  };
-}
-
-const badRequest = (res: Response) => res.status(400).json({ error: 'BAD_REQUEST' });
-const rateLimited = (res: Response) => res.status(429).json({ error: 'RATE_LIMITED' });
+const fail = (res: Response, status: number, error: HttpError) =>
+  res.status(status).json({ error });
+const badRequest = (res: Response) => fail(res, 400, 'BAD_REQUEST');
+const rateLimited = (res: Response) => fail(res, 429, 'RATE_LIMITED');
 
 const publicEntry = (e: RankingEntry) => ({
   nickname: e.nickname,
@@ -91,25 +74,27 @@ const publicEntry = (e: RankingEntry) => ({
   rank: e.rank,
 });
 
-/** 마을 발전도가 한 판 늘었다는 알림(열린 방에 장식·반전을 반영하는 쪽이 받는다) */
-export interface VillagePlay {
-  plays: number;
-  revealedNow: boolean;
-  decorationIndex: number | null;
-}
-
 export function createApp({
   db,
   corsOrigins = [],
   onVillagePlay,
+  codeGuesses = new KeyedLimiter(CODE_GUESS_RULES),
+  trustProxy = false,
 }: {
   db: Db;
   corsOrigins?: readonly string[];
+  /** 마을 발전도가 한 판 늘면(열린 방에 장식·반전을 반영하는 쪽이 받는다) */
   onVillagePlay?: (code: string, play: VillagePlay) => void;
+  /** 없는 코드 대입 실패 횟수. 방 입장(defineVillageRoom)과 같은 것을 넘겨 함께 센다 */
+  codeGuesses?: KeyedLimiter;
+  trustProxy?: boolean;
 }): Express {
   const app = express();
-  const allowScore = rateLimiter(SCORE_RATE);
-  const allowVillage = rateLimiter(VILLAGE_RATE);
+  const scoreLimit = new KeyedLimiter(SCORE_RULES);
+  const villagePlayerLimit = new KeyedLimiter(VILLAGE_PLAYER_RULES);
+  const villageAddressLimit = new KeyedLimiter(VILLAGE_ADDRESS_RULES);
+  const addressOf = (req: Request) =>
+    clientAddress((name) => req.get(name), req.socket.remoteAddress, trustProxy) ?? 'unknown';
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -127,8 +112,9 @@ export function createApp({
     res.json({ ok: true, protocol: SHARED_VERSION });
   });
 
+  // 저장된 진행이 있으면 덮어쓰지 않고 mergeBackup으로 합친 결과를 저장하고 돌려준다.
   app.post('/api/players', (req, res) => {
-    const body = backupSchema.safeParse(req.body);
+    const body = backupRequestSchema.safeParse(req.body);
     if (
       !body.success ||
       body.data.progress.playerId !== body.data.playerId ||
@@ -136,29 +122,38 @@ export function createApp({
     ) {
       return badRequest(res);
     }
-    backupPlayerProgress(db, body.data.progress);
-    res.json({ ok: true });
+    const now = Date.now();
+    const sent = body.data.progress;
+    const incoming: PlayerProgress =
+      sent.updatedAt > now + FUTURE_SLACK_MS ? { ...sent, updatedAt: now } : sent;
+    const stored = getPlayerProgress(db, incoming.playerId);
+    const progress = stored ? mergeBackup(stored, incoming) : incoming;
+    putPlayerProgress(db, progress);
+    res.json({ ok: true, progress });
   });
 
   app.post('/api/players/:id/transfer-code', (req, res) => {
     const playerId = playerIdSchema.safeParse(req.params.id);
     if (!playerId.success) return badRequest(res);
-    if (!getPlayerProgress(db, playerId.data)) {
-      return res.status(404).json({ error: 'NO_PLAYER' });
-    }
+    if (!getPlayerProgress(db, playerId.data)) return fail(res, 404, 'NO_PLAYER');
     res.json({ code: issueTransferCode(db, playerId.data, secureRand) });
   });
 
   app.post('/api/transfer', (req, res) => {
-    const body = transferSchema.safeParse(req.body);
+    const body = transferRequestSchema.safeParse(req.body);
     if (!body.success) return badRequest(res);
     const local = body.data.localProgress;
     if (local && !isNicknameAllowed(local.nickname)) return badRequest(res);
 
+    const address = addressOf(req);
+    if (codeGuesses.blocked(address, Date.now())) return rateLimited(res);
     const code = normalizeCode(body.data.code, TRANSFER_CODE_LENGTH);
     const remoteId = code === null ? null : playerIdForTransferCode(db, code);
     const remote = remoteId === null ? null : getPlayerProgress(db, remoteId);
-    if (!remote) return res.status(404).json({ error: 'INVALID_CODE' });
+    if (!remote) {
+      codeGuesses.take(address, Date.now());
+      return fail(res, 404, 'INVALID_CODE');
+    }
     if (!local) return res.json({ progress: remote });
 
     // 덮어쓰지 않고 합친다. 이후 이 기기는 서버의 playerId로 통일되고 옛 ID의 기록도 따라온다.
@@ -175,17 +170,25 @@ export function createApp({
   });
 
   app.post('/api/villages', (req, res) => {
-    const body = createVillageSchema.safeParse(req.body);
+    const body = createVillageRequestSchema.safeParse(req.body);
     if (!body.success) return badRequest(res);
-    if (!allowVillage(body.data.playerId)) return rateLimited(res);
-    res.json({ code: createVillage(db, body.data.playerId, Date.now(), secureRand) });
+    const now = Date.now();
+    if (!villagePlayerLimit.take(body.data.playerId, now)) return rateLimited(res);
+    if (!villageAddressLimit.take(addressOf(req), now)) return rateLimited(res);
+    res.json({ code: createVillage(db, body.data.playerId, now, secureRand) });
   });
 
   // 없는 코드로 마을을 만들지 않는다. 코드가 형식에 안 맞아도 같은 "없는 마을"이다.
+  // 실패가 쌓인 주소는 맞는 코드도 막는다(맞았는지 알려 주면 대입을 계속할 수 있으므로).
   app.get('/api/villages/:code', (req, res) => {
+    const address = addressOf(req);
+    if (codeGuesses.blocked(address, Date.now())) return rateLimited(res);
     const code = normalizeCode(req.params.code, VILLAGE_CODE_LENGTH);
     const village = code === null ? null : getVillage(db, code);
-    if (!village) return res.status(404).json({ error: 'NO_VILLAGE' });
+    if (!village) {
+      codeGuesses.take(address, Date.now());
+      return fail(res, 404, 'NO_VILLAGE');
+    }
     res.json({ code: village.code, plays: village.plays, revealedAt: village.revealedAt });
   });
 
@@ -218,12 +221,12 @@ export function createApp({
   }
 
   app.post('/api/scores', (req, res) => {
-    const body = scoreSchema.safeParse(req.body);
+    const body = scoreRequestSchema.safeParse(req.body);
     if (!body.success) return badRequest(res);
     const { playerId, game, score, durationMs, villageCode } = body.data;
     const nickname = body.data.nickname.trim();
     if (!isNicknameAllowed(nickname)) return badRequest(res);
-    if (!allowScore(playerId)) return rateLimited(res);
+    if (!scoreLimit.take(playerId, Date.now())) return rateLimited(res);
     if (!isPlausibleScore(game, score, durationMs)) return res.json({ accepted: false });
 
     const nowMs = Date.now();
@@ -258,7 +261,7 @@ export function createApp({
   });
 
   app.use((_req, res) => {
-    res.status(404).json({ error: 'NOT_FOUND' });
+    fail(res, 404, 'NOT_FOUND');
   });
 
   // 본문 파싱 실패(잘못된 JSON, 64KB 초과)를 포함한 4xx는 모두 BAD_REQUEST로 답한다.
@@ -269,7 +272,7 @@ export function createApp({
         : 500;
     if (status >= 400 && status < 500) return badRequest(res);
     console.error(err);
-    res.status(500).json({ error: 'SERVER' });
+    fail(res, 500, 'SERVER');
   };
   app.use(onError);
 

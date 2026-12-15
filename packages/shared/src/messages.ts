@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { AFFINITY_LEVELS } from './affinity';
+import { codeInputSchema, playerIdSchema } from './api';
 import type { AffinitySource } from './affinity';
 import { PAT_MAX_TAPS_PER_SEC } from './constants';
 import { GENDERS, INTERACTION_IDS, MAP_IDS, ROOM_KINDS } from './ids';
 import type { BodyPart, Gender, InteractionId } from './ids';
 import { isExclusiveInteraction } from './interactions';
 import type { ExclusiveInteractionId } from './interactions';
+import { MAPS } from './maps';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
 import type { Outfit, OutfitSlot } from './wardrobe';
@@ -26,6 +28,8 @@ export const ROOM_JOIN_ERRORS = {
   NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
   /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
   VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
+  /** 같은 주소(없으면 같은 playerId)에서 없는 마을 코드를 너무 자주 넣었다(REST와 함께 센다) */
+  RATE_LIMITED: { code: 429, message: 'RATE_LIMITED' },
 } as const;
 export type RoomJoinError = keyof typeof ROOM_JOIN_ERRORS;
 
@@ -66,8 +70,8 @@ const levelSchema = z.number().int().min(1).max(AFFINITY_LEVELS.length);
 export const joinOptionsSchema = z.object({
   kind: z.enum(ROOM_KINDS),
   map: z.enum(MAP_IDS),
-  code: z.string().max(32).optional(),
-  playerId: z.string().min(1).max(64),
+  code: codeInputSchema.optional(),
+  playerId: playerIdSchema,
   nickname: z.string().max(64),
   gender: z.enum(GENDERS),
   outfit: outfitSchema,
@@ -75,20 +79,35 @@ export const joinOptionsSchema = z.object({
   /** 북어를 손에 들고 있는지(기기 저장 신고). 3단계 이상이면 씅질이가 먼저 다가온다 */
   holdingBugeo: z.boolean().optional(),
   /** 반전을 본 마을 코드(기기 진행의 revealSeen). 공개 채널 101동 입장 조건 */
-  revealSeen: z.array(z.string().max(32)).max(REVEAL_SEEN_MAX).optional(),
+  revealSeen: z.array(codeInputSchema).max(REVEAL_SEEN_MAX).optional(),
 });
 export type JoinOptions = z.infer<typeof joinOptionsSchema>;
 
-const finite = z.number().finite();
 const noBody = z.object({}).nullish();
 
 /** 궁디팡팡 결과 상한: 한 번에 60탭, 창은 10초까지 */
 export const PAT_RESULT_MAX_TAPS = 60;
 export const PAT_RESULT_MAX_WINDOW_MS = 10_000;
 
+/** 두 맵 중 가장 긴 변(m). 이동 좌표는 이 안이어야 한다(실제 통행 검사는 서버가 맵별로) */
+export const MAP_COORD_MAX = Math.max(
+  ...Object.values(MAPS).map((m) => Math.max(m.widthCells, m.depthCells) * m.cellSize),
+);
+const TAU = Math.PI * 2;
+const coord = z.number().min(0).max(MAP_COORD_MAX);
+
 /** 클라→서버 메시지. 모양이 틀린 메시지는 서버가 조용히 버린다. */
 export const clientMessageSchemas = {
-  move: z.object({ x: finite, z: finite, ry: finite }),
+  /** ry는 ±2π 안만 받고 [-π, π]로 접는다(float32 동기화에서 ±Infinity가 되는 값을 막는다) */
+  move: z.object({
+    x: coord,
+    z: coord,
+    ry: z
+      .number()
+      .min(-TAU)
+      .max(TAU)
+      .transform((ry) => Math.atan2(Math.sin(ry), Math.cos(ry))),
+  }),
   emote: z.object({ id: z.string().refine((id) => EMOTES.some((e) => e.id === id)) }),
   phrase: z.object({ id: z.string().refine((id) => PRESET_PHRASES.some((p) => p.id === id)) }),
   // 정리한 뒤 비거나 60자를 넘으면 틀린 메시지로 본다(빈도 제한 횟수도 쓰지 않는다).
@@ -128,8 +147,8 @@ export type ClientMessages = {
 };
 
 /**
- * 씅질이 이벤트(`@psv/game-core`의 `CatEvent`와 같은 모양). `playerId`는 공개 id다.
- * 서버가 방 전체에 `catEvent`로 그대로 보낸다.
+ * 씅질이 이벤트. 정의는 여기 한 곳이고 `@psv/game-core`는 같은 것을 `CatEvent`로 다시 내보낸다.
+ * `playerId`는 공개 id다. 서버가 방 전체에 `catEvent`로 그대로 보낸다.
  */
 export type CatEventMessage =
   | { type: 'demand'; playerId: string }
@@ -159,7 +178,10 @@ export interface ServerMessages {
   catEvent: CatEventMessage;
   /** 그 주민에게만: 클라가 `applyAffinity(progress, source, now)`로 자기 진행에 반영한다 */
   affinityGrant: { source: AffinitySource };
-  /** 보낸 주민에게만: interact 처리 결과. ok면 씅질이가 받아들였다(북어·츄르는 이때 하나 쓴다) */
+  /**
+   * 보낸 주민에게만: interact·requestExclusive 처리 결과. ok면 씅질이가 받아들였다(북어·츄르는 이때 하나 쓴다).
+   * 독점(walk·hold)은 추첨이 끝난 틱에 한 번만 온다: 당첨자만 ok, 진 사람은 ok:false·busy.
+   */
   interactResult: { interaction: InteractionId; ok: boolean; reason?: InteractRejectReason };
   /** 이동이 거부됐을 때 그 주민에게만: 서버가 아는 위치로 되돌린다. */
   position: { x: number; z: number; ry: number };

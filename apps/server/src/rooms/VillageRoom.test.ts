@@ -13,17 +13,20 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
 import { createVillage, saveVillageProgress, villageCodesOf } from '../db/villages';
+import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from '../rateLimit';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
 let db: Db;
 let colyseus: ColyseusTestServer;
+// REST와 함께 쓰는 대입 실패 계수(실서버는 index.ts가 같은 것을 둘에 넘긴다)
+const codeGuesses = new KeyedLimiter(CODE_GUESS_RULES);
 
 beforeAll(async () => {
   db = getDb(':memory:');
   colyseus = await boot(
     defineServer({
-      rooms: { [VILLAGE_ROOM]: defineVillageRoom(db) },
+      rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, { codeGuesses, trustProxy: false }) },
       greet: false,
       gracefullyShutdown: false,
     }),
@@ -112,6 +115,37 @@ describe('입장', () => {
     expect(await joinError({ kind: 'friend', code: 'ABC0DE' })).toBe('NO_VILLAGE');
     expect(await joinError({ kind: 'friend' })).toBe('NO_VILLAGE');
     expect(villageCount()).toBe(before);
+  });
+
+  test('없는 마을 입장이 1분 10번을 넘으면 RATE_LIMITED(맞는 코드도), 공개 채널은 그대로', async () => {
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    const playerId = 'guesser-by-player';
+    for (let i = 0; i < 10; i++) {
+      expect(await joinError({ kind: 'friend', code: 'ZZZZZZ', playerId })).toBe('NO_VILLAGE');
+    }
+    expect(await joinError({ kind: 'friend', code, playerId })).toBe('RATE_LIMITED');
+    expect(await joinError({ kind: 'friend', code: 'ZZZZZZ', playerId })).toBe('RATE_LIMITED');
+    const pub = await join({ playerId });
+    expect(pub.roomId).toBeTruthy();
+  });
+
+  test('주소를 알면 playerId를 바꿔도 막히고, REST에서 쌓인 실패도 함께 센다', async () => {
+    const headers = colyseus.sdk.http.options;
+    try {
+      headers.headers = { [PEER_ADDRESS_HEADER]: '203.0.113.7' };
+      for (let i = 0; i < 10; i++) {
+        expect(await joinError({ kind: 'friend', code: 'ZZZZZZ' })).toBe('NO_VILLAGE');
+      }
+      expect(await joinError({ kind: 'friend', code: 'ZZZZZZ' })).toBe('RATE_LIMITED');
+
+      const now = Date.now();
+      for (let i = 0; i < 10; i++) codeGuesses.take('203.0.113.9', now);
+      headers.headers = { [PEER_ADDRESS_HEADER]: '203.0.113.9' };
+      const code = createVillage(db, 'owner', Date.now(), Math.random);
+      expect(await joinError({ kind: 'friend', code })).toBe('RATE_LIMITED');
+    } finally {
+      headers.headers = {};
+    }
   });
 
   test('친구 마을: 소문자·하이픈 코드도 같은 방, 입장하면 구성원으로 기록', async () => {
@@ -237,6 +271,26 @@ describe('이동', () => {
     a.send('move', { x: wall.x + 1, z: wall.z, ry: 0 });
     await room.waitForMessage('move');
     expect(me.x).toBeCloseTo(wall.x - 1, 3);
+  });
+
+  test('ry는 ±2π 밖이면 메시지째 버리고, 안이면 [-π, π]로 접어 모두에게 유한한 값', async () => {
+    const start = openRun(4);
+    const { a, room, me } = await placed(start);
+    const observer = await join();
+    await sleep(300);
+    for (const ry of [1e308, -1e300, 3.5e38]) {
+      a.send('move', { x: start.x + 0.1, z: start.z, ry });
+      await room.waitForMessage('move');
+      expect(me.x).toBeCloseTo(start.x, 3);
+      expect(me.ry).toBe(0);
+    }
+    a.send('move', { x: start.x + 0.1, z: start.z, ry: 1.5 * Math.PI });
+    await room.waitForMessage('move');
+    expect(me.ry).toBeCloseTo(-0.5 * Math.PI, 5);
+    await sleep(150);
+    const seen = observer.state.players.get(a.sessionId);
+    expect(Number.isFinite(seen?.ry)).toBe(true);
+    expect(seen?.ry).toBeCloseTo(-0.5 * Math.PI, 4);
   });
 
   test('맵 밖 좌표는 거부', async () => {
@@ -399,8 +453,10 @@ describe('재접속·중복 입장', () => {
     await a.leave(false);
     await sleep(100);
     expect(room.state.players.size).toBe(2);
+    expect(room.reconnecting).toBe(1);
     await sleep(500);
     expect(room.state.players.size).toBe(1);
+    expect(room.reconnecting).toBe(0);
     expect(room.state.players.has(b.sessionId)).toBe(true);
   });
 

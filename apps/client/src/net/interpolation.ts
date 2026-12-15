@@ -48,6 +48,7 @@ export function createInterpolator(): Interpolator {
 
   return {
     push(id, timeMs, pose) {
+      if (![pose.x, pose.z, pose.ry].every(Number.isFinite)) return;
       let buf = buffers.get(id);
       if (!buf) {
         buf = [];

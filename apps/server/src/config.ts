@@ -3,6 +3,8 @@ export interface Config {
   dbPath: string;
   // 비어 있으면 모든 출처 허용(개발: 같은 와이파이의 폰이 http://<맥 IP>:5173에서 붙는다)
   corsOrigins: string[];
+  // 프록시(Railway)가 덮어쓰는 X-Real-IP를 클라이언트 주소로 믿을지. 프록시 없이 직접 받으면 꺼 둔다(위조 가능)
+  trustProxy: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -17,6 +19,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s.length > 0),
+    trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
   };
 }
 

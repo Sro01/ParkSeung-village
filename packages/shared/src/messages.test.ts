@@ -3,6 +3,7 @@ import {
   cleanChatText,
   clientMessageSchemas,
   joinOptionsSchema,
+  MAP_COORD_MAX,
   outfitFitsGender,
   outfitSchema,
   REVEAL_SEEN_MAX,
@@ -59,6 +60,28 @@ describe('클라 메시지', () => {
     expect(clientMessageSchemas.move.safeParse({ x: 1, z: 2, ry: 0 }).success).toBe(true);
     expect(clientMessageSchemas.move.safeParse({ x: Number.NaN, z: 2, ry: 0 }).success).toBe(false);
     expect(clientMessageSchemas.move.safeParse({ x: '1', z: 2, ry: 0 }).success).toBe(false);
+  });
+
+  test('move: 좌표는 맵 크기 안, ry는 ±2π 안만 받고 [-π, π]로 접는다', () => {
+    const move = (m: unknown) => clientMessageSchemas.move.safeParse(m);
+    expect(MAP_COORD_MAX).toBe(100);
+    for (const ry of [1e308, -1e300, 3.5e38, Infinity, Number.NaN, 7]) {
+      expect(move({ x: 1, z: 1, ry }).success).toBe(false);
+    }
+    for (const [x, z] of [
+      [-1, 1],
+      [1, -0.01],
+      [101, 1],
+      [1, 1e9],
+    ]) {
+      expect(move({ x, z, ry: 0 }).success).toBe(false);
+    }
+    const wrapped = move({ x: 0, z: 100, ry: 1.5 * Math.PI });
+    expect(wrapped.success && wrapped.data.ry).toBeCloseTo(-0.5 * Math.PI);
+    const neg = move({ x: 50, z: 20, ry: -1.5 * Math.PI });
+    expect(neg.success && neg.data.ry).toBeCloseTo(0.5 * Math.PI);
+    const same = move({ x: 50, z: 20, ry: 1 });
+    expect(same.success && same.data.ry).toBeCloseTo(1);
   });
 
   test('문구·이모티콘은 정의된 id만', () => {
@@ -168,5 +191,6 @@ describe('반전·101동', () => {
   test('새 입장 오류', () => {
     expect(ROOM_JOIN_ERRORS.NOT_REVEALED.message).toBe('NOT_REVEALED');
     expect(ROOM_JOIN_ERRORS.VILLAGE_FULL.message).toBe('VILLAGE_FULL');
+    expect(ROOM_JOIN_ERRORS.RATE_LIMITED).toEqual({ code: 429, message: 'RATE_LIMITED' });
   });
 });

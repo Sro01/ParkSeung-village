@@ -1,7 +1,13 @@
+import { absorbServerProgress } from '@psv/game-core';
 import { createProgress, type Gender, type PlayerProgress } from '@psv/shared';
 import { create } from 'zustand';
 import { api, type ApiResult } from '@/net/api';
-import { cancelPendingBackup, installBackupOnHide, scheduleBackup } from '@/persistence/backupSync';
+import {
+  cancelPendingBackup,
+  installBackupOnHide,
+  onBackupSaved,
+  scheduleBackup,
+} from '@/persistence/backupSync';
 import { loadProgress, saveProgress } from '@/persistence/localProgress';
 
 interface ProgressState {
@@ -67,9 +73,20 @@ export async function applyTransferCode(code: string): Promise<ApiResult<PlayerP
   return res;
 }
 
-/** 앱 시작 때 한 번: 지난번에 못 보낸 백업을 다시 보내고, 탭이 가려질 때 밀린 백업을 보낸다 */
+/**
+ * 앱 시작 때 한 번: 지난번에 못 보낸 백업을 다시 보내고, 탭이 가려질 때 밀린 백업을 보낸다.
+ * 백업 응답에 다른 기기에서 모은 것(옷·자국·친밀도 등)이 있으면 그것만 받아들인다(소모성 값은 기기 것).
+ */
 export function startProgressSync(): () => void {
   const p = useProgressStore.getState().progress;
   if (p) scheduleBackup(p);
-  return installBackupOnHide();
+  // 받아들일 것이 없으면 absorbServerProgress가 같은 객체를 돌려줘 update가 다시 백업하지 않는다
+  const stopSaved = onBackupSaved((server) =>
+    useProgressStore.getState().update((local) => absorbServerProgress(local, server)),
+  );
+  const stopHide = installBackupOnHide();
+  return () => {
+    stopSaved();
+    stopHide();
+  };
 }

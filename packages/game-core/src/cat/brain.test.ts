@@ -368,18 +368,19 @@ describe('독점', () => {
     expect(sim.now - s).toBe(EXCLUSIVE_MAX_MS);
   });
 
-  test('쿨다운 중 요청 거부, 쿨다운 뒤 수락', () => {
+  test('쿨다운 중 요청 거부, 쿨다운 뒤 수락(접수 여부를 돌려준다)', () => {
     const sim = exclusiveSim();
     start(sim);
+    expect(sim.brain.requestExclusive('b', 'hold', sim.now)).toBe(false);
     expect(sim.brain.endExclusive('a', sim.now)).toEqual([
       { type: 'exclusiveEnd', playerId: 'a', reason: 'ended' },
     ]);
     const ended = sim.now;
     sim.runFor(EXCLUSIVE_COOLDOWN_MS - 100);
-    sim.brain.requestExclusive('b', 'hold', sim.now);
+    expect(sim.brain.requestExclusive('b', 'hold', sim.now)).toBe(false);
     expect(sim.step().filter((e) => e.type === 'exclusiveStart')).toEqual([]);
     expect(sim.now - ended).toBe(EXCLUSIVE_COOLDOWN_MS);
-    sim.brain.requestExclusive('b', 'hold', sim.now);
+    expect(sim.brain.requestExclusive('b', 'hold', sim.now)).toBe(true);
     expect(sim.step()).toContainEqual({
       type: 'exclusiveStart',
       playerId: 'b',
@@ -511,7 +512,7 @@ describe('만지기·반응·마중', () => {
     const a = beside(brain);
     const sim = new Sim(brain, () => [pv('a', a)]);
     sim.step();
-    expect(brain.react('scratchCrown', 'a', sim.now)).toEqual([]);
+    expect(brain.react('scratchCrown', 'a', sim.now)).toEqual({ events: [], accepted: true });
     expect(brain.state).toBe('purr');
     sim.runFor(5_000);
     brain.react('rubLegs', 'a', sim.now);
@@ -528,12 +529,50 @@ describe('만지기·반응·마중', () => {
     expect(brain.state).toBe('eat');
   });
 
-  test('추격·독점이 아닐 때의 팡팡 결과는 reactPat', () => {
+  test('팡팡 결과는 북어를 드리거나 팡팡이 받아들여진 직후에만 reactPat, 한 번 쓰면 닫힌다', () => {
     const brain = new CatBrain(map, goodStreetDay, never);
-    const sim = new Sim(brain, () => [pv('a', beside(brain))]);
+    const sim = new Sim(brain, () => [pv('a', beside(brain)), pv('b', beside(brain, -1.5))]);
     sim.step();
+    const before = brain.state;
     expect(brain.patResult('a', 10, 3_000, sim.now)).toEqual([]);
+    expect(brain.state).toBe(before);
+
+    brain.receiveBugeo('a', sim.now);
+    sim.runFor(2_000);
+    // 북어를 드린 사람만 받는다
+    brain.patResult('b', 10, 3_000, sim.now);
+    expect(brain.state).not.toBe('reactPat');
+    brain.patResult('a', 10, 3_000, sim.now);
     expect(brain.state).toBe('reactPat');
+    sim.runFor(3_000);
+    brain.patResult('a', 10, 3_000, sim.now);
+    expect(brain.state).not.toBe('reactPat');
+
+    expect(brain.react('pat', 'b', sim.now)).toEqual({ events: [], accepted: true });
+    sim.runFor(CAT_TUNING.patWindowMs + 100);
+    brain.patResult('b', 10, 3_000, sim.now);
+    expect(brain.state).not.toBe('reactPat');
+  });
+
+  test('react: 바쁘면 accepted false, 물리면 bite 이벤트와 accepted false', () => {
+    const sim = demandSim();
+    toChase(sim);
+    expect(sim.brain.react('petHead', 'b', sim.now)).toEqual({ events: [], accepted: false });
+    expect(sim.brain.react('giveBugeo', 'b', sim.now)).toEqual({
+      events: [{ type: 'chaseEnd', playerId: 'a', reason: 'released' }],
+      accepted: true,
+    });
+
+    const brain = new CatBrain(map, grumpyStreetDay, always);
+    const s2 = new Sim(brain, () => [pv('a', beside(brain), { exposed: ['leftArm'] })]);
+    s2.step();
+    const r = brain.react('pat', 'a', s2.now);
+    expect(r.accepted).toBe(false);
+    expect(r.events).toEqual([{ type: 'bite', playerId: 'a', part: 'leftArm' }]);
+    // 물렸으면 팡팡 창도 열리지 않는다
+    s2.runFor(1_000);
+    brain.patResult('a', 10, 3_000, s2.now);
+    expect(brain.state).not.toBe('reactPat');
   });
 
   test('greet: 집사 주민에게 다가가 meow', () => {
@@ -670,7 +709,7 @@ describe('결정성·장시간', () => {
         else if (r < 0.009)
           events.push(...brain.patResult(w.id, 8 + Math.floor(rand() * 5), 3_000, now));
         else if (r < 0.012) events.push(...brain.touch(w.id, now));
-        else if (r < 0.015) events.push(...brain.react(kind, w.id, now));
+        else if (r < 0.015) events.push(...brain.react(kind, w.id, now).events);
         else if (r < 0.0155) {
           w.present = false;
           w.path = [];
@@ -713,7 +752,7 @@ describe('결정성·장시간', () => {
     ['parkseung', MAPS.parkseung],
     ['dong101', MAPS.dong101],
   ])('10분(6,000틱) 주민 3명 시나리오: 예외 없음·통행 가능·알려진 상태 (%s)', (_, m) => {
-    const { events, states } = scenario(`long:${m.id}`, m, 6_000);
+    const { events, states } = scenario(`long3:${m.id}`, m, 6_000);
     for (const s of states) expect(CAT_STATE_NAMES).toContain(s);
     expect(states.size).toBeGreaterThan(4);
     const types = new Set(events.map((e) => e.type));

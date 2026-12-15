@@ -363,20 +363,45 @@ describe('독점', () => {
   async function walkWinner() {
     const ctx = await twoWalkers();
     const { a, b, room, clock } = ctx;
-    a.client.send('requestExclusive', { kind: 'walk' });
-    b.client.send('requestExclusive', { kind: 'walk' });
-    await waitFor(() =>
-      messages(a, 'interactResult').length && messages(b, 'interactResult').length
-        ? true
-        : undefined,
-    );
+    await send(a, room, 'requestExclusive', { kind: 'walk' });
+    await send(b, room, 'requestExclusive', { kind: 'walk' });
     clock.tick();
     const walkers = [a, b].filter((j) => room.state.players.get(j.id)?.exclusive === 'walk');
     expect(walkers).toHaveLength(1);
     const winner = walkers[0]!;
     const loser = winner === a ? b : a;
+    await waitFor(() =>
+      messages(a, 'interactResult').length && messages(b, 'interactResult').length
+        ? true
+        : undefined,
+    );
     return { ...ctx, winner, loser };
   }
+
+  test('추첨 결과는 틱 뒤에 한 번만: 당첨자만 ok, 진 사람은 busy', async () => {
+    const { a, b, room, clock } = await twoWalkers();
+    await send(a, room, 'requestExclusive', { kind: 'walk' });
+    await send(b, room, 'requestExclusive', { kind: 'walk' });
+    await sleep(100);
+    expect(messages(a, 'interactResult')).toEqual([]);
+    expect(messages(b, 'interactResult')).toEqual([]);
+    clock.tick();
+    await waitFor(() =>
+      messages(a, 'interactResult').length && messages(b, 'interactResult').length
+        ? true
+        : undefined,
+    );
+    const winner = room.state.players.get(a.id)?.exclusive === 'walk' ? a : b;
+    const loser = winner === a ? b : a;
+    expect(messages(winner, 'interactResult')).toEqual([{ interaction: 'walk', ok: true }]);
+    expect(messages(loser, 'interactResult')).toEqual([
+      { interaction: 'walk', ok: false, reason: 'busy' },
+    ]);
+    clock.tick();
+    await sleep(100);
+    expect(messages(a, 'interactResult')).toHaveLength(1);
+    expect(messages(b, 'interactResult')).toHaveLength(1);
+  });
 
   test('같은 틱 두 명 산책 요청 → 한 명만 exclusive=walk, 씅질이는 따라간다', async () => {
     const { room, winner } = await walkWinner();
@@ -424,11 +449,11 @@ describe('독점', () => {
     clock.advance(EXCLUSIVE_COOLDOWN_MS);
     clock.tick();
     placeNearCat(room, loser.id);
-    loser.client.send('requestExclusive', { kind: 'walk' });
+    await send(loser, room, 'requestExclusive', { kind: 'walk' });
+    clock.tick();
     expect(await waitFor(() => messages(loser, 'interactResult')[n + 1])).toMatchObject({
       ok: true,
     });
-    clock.tick();
     expect(room.state.players.get(loser.id)?.exclusive).toBe('walk');
   });
 
@@ -544,6 +569,28 @@ describe('추격', () => {
     expect(messages(b, 'toast').some((t) => t.kind === 'catGaveUp')).toBe(false);
   });
 
+  test('요구를 무시한 직후(틱 전) 독점을 요청해도 추격 시작이 빠지지 않는다', async () => {
+    const a = await join({ level: 4 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    for (let i = 0; i < 6000; i++) {
+      placeNearCat(room, a.id, 1);
+      clock.tick(500);
+      if (room.state.cat.state === 'demand' && room.state.cat.targetId === a.id) break;
+    }
+    expect(room.state.cat.targetId).toBe(a.id);
+    await send(a, room, 'ignoreDemand');
+    await send(a, room, 'requestExclusive', { kind: 'walk' });
+    expect(room.state.players.get(a.id)?.chased).toBe(true);
+    await waitFor(() =>
+      messages(a, 'catEvent').find((e) => e.type === 'chaseStart' && e.playerId === a.id),
+    );
+    expect(await waitFor(() => messages(a, 'interactResult')[0])).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+  });
+
   test('추격 대상의 연결이 끊기면 즉시 풀린다', async () => {
     const a = await join({ level: 2 });
     const room = serverRoom(a);
@@ -554,6 +601,40 @@ describe('추격', () => {
     await sleep(100);
     expect(room.state.players.get(a.id)?.chased).toBe(false);
     expect(room.state.cat.state).not.toBe('chase');
+  });
+});
+
+describe('팡팡 결과(patResult)', () => {
+  test('멀리서 보낸 팡팡 결과는 무시: 씅질이가 묶이지 않는다', async () => {
+    const near = await join();
+    const far = await join();
+    const room = serverRoom(near);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, far.id);
+    clock.advance(1000);
+    expect(await interact(far, room, 'giveBugeo')).toMatchObject({ ok: true });
+    placeFar(room, far.id);
+    clock.tick(2000);
+    await send(far, room, 'patResult', { taps: 10, windowMs: 3000 });
+    expect(room.state.cat.state).not.toBe('reactPat');
+  });
+
+  test('곁에 있어도 북어·팡팡 없이 보낸 결과는 무시, 북어를 드린 뒤엔 반응', async () => {
+    const a = await join();
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    clock.tick(2000);
+    await send(a, room, 'patResult', { taps: 10, windowMs: 3000 });
+    expect(room.state.cat.state).not.toBe('reactPat');
+    placeNearCat(room, a.id);
+    expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: true });
+    clock.tick(2000);
+    placeNearCat(room, a.id);
+    await send(a, room, 'patResult', { taps: 10, windowMs: 3000 });
+    expect(room.state.cat.state).toBe('reactPat');
   });
 });
 
@@ -587,9 +668,9 @@ describe('견고함', () => {
     placeNearCat(room, a.id);
     clock.tick();
     await interact(a, room, 'pat');
-    a.client.send('requestExclusive', { kind: 'walk' });
-    await waitFor(() => (messages(a, 'interactResult').length >= 2 ? true : undefined));
+    await send(a, room, 'requestExclusive', { kind: 'walk' });
     clock.tick();
+    await waitFor(() => (messages(a, 'interactResult').length >= 2 ? true : undefined));
     await sleep(150);
     expect(JSON.stringify(a.log)).not.toContain('super-secret');
     expect(JSON.stringify(a.client.state.toJSON())).not.toContain('super-secret');
