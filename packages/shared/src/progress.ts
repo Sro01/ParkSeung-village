@@ -13,7 +13,7 @@ export interface PlayerProgress {
   affinityDay: {
     dayKey: string;
     gained: number;
-    perInteraction: Partial<Record<InteractionId, number>>;
+    perInteraction: Partial<Record<InteractionId | 'dailyGreeting' | 'findSuccess', number>>;
   };
   biteMarks: BodyPart[];
   ownedItems: string[];
