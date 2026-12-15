@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { EXCLUSIVE_COOLDOWN_MS, EXCLUSIVE_MAX_MS, MAPS, isWalkable } from '@psv/shared';
+import {
+  EXCLUSIVE_COOLDOWN_MS,
+  EXCLUSIVE_MAX_MS,
+  INTERACTIONS,
+  MAPS,
+  isWalkable,
+} from '@psv/shared';
 import type { MapDef, Vec2 } from '@psv/shared';
 import { dailyCatPlan } from '../catDay';
 import type { CatDayPlan } from '../catDay';
@@ -7,7 +13,7 @@ import { findPath } from '../pathfinding';
 import { createRng } from '../rng';
 import { dayKey } from '../time';
 import { CAT_STATE_NAMES, CAT_TUNING, CatBrain } from './brain';
-import type { CatEvent, CatPlayerView } from './brain';
+import type { CatEvent, CatPlayerView, ExclusiveKind } from './brain';
 
 const map = MAPS.parkseung;
 const DAY_MS = 86_400_000;
@@ -714,4 +720,73 @@ describe('결정성·장시간', () => {
     expect(types.has('demand')).toBe(true);
     expect(types.has('exclusiveStart')).toBe(true);
   });
+});
+
+describe('이벤트 짝 불변식', () => {
+  /** Start/End가 항상 Start 먼저, 한 번에 하나씩 짝지어 나오는지 확인한다. 어긋나면 설명 문자열 */
+  function checkPairs(stream: readonly CatEvent[]): string | null {
+    let chase: string | null = null;
+    let exclusive: string | null = null;
+    for (const [i, e] of stream.entries()) {
+      if (e.type === 'chaseStart') {
+        if (chase !== null) return `${i}: 추격 중 chaseStart`;
+        chase = e.playerId;
+      } else if (e.type === 'chaseEnd') {
+        if (chase !== e.playerId) return `${i}: 시작 안 된 chaseEnd(${e.playerId})`;
+        chase = null;
+      } else if (e.type === 'exclusiveStart') {
+        if (exclusive !== null) return `${i}: 독점 중 exclusiveStart`;
+        exclusive = e.playerId;
+      } else if (e.type === 'exclusiveEnd') {
+        if (exclusive !== e.playerId) return `${i}: 시작 안 된 exclusiveEnd(${e.playerId})`;
+        exclusive = null;
+      }
+    }
+    return null;
+  }
+
+  test('모든 메서드를 임의 순서로 불러도 Start가 먼저, End와 짝이 맞는다', () => {
+    const ids = ['a', 'b', 'c'];
+    for (let run = 0; run < 300; run++) {
+      const rand = createRng(`pairs:${run}`);
+      const brain = new CatBrain(map, streetDay, run % 3 === 0 ? always : createRng(`cat:${run}`));
+      const home = brain.pos;
+      const present = new Set(ids);
+      const spot = new Map(ids.map((id, i) => [id, { x: home.x + i - 1, z: home.z + 1.5 }]));
+      const stream: CatEvent[] = [];
+      let now = T0;
+      for (let k = 0; k < 400; k++) {
+        const id = ids[Math.floor(rand() * ids.length)] ?? 'a';
+        const r = rand();
+        if (r < 0.35) {
+          now += 100;
+          const players = ids
+            .filter((p) => present.has(p))
+            .map((p) => pv(p, spot.get(p) ?? home, { level: 5, exposed: ['neck'] }));
+          stream.push(...brain.tick(100, now, players));
+        } else if (r < 0.45) brain.ignoreDemand(brain.targetId ?? id, now);
+        else if (r < 0.52) stream.push(...brain.receiveBugeo(id, now));
+        else if (r < 0.6) stream.push(...brain.patResult(brain.targetId ?? id, 10, 2_000, now));
+        else if (r < 0.66) brain.requestExclusive(id, rand() < 0.5 ? 'walk' : 'hold', now);
+        else if (r < 0.71) stream.push(...brain.endExclusive(brain.targetId ?? id, now));
+        else if (r < 0.75) {
+          present.delete(id);
+          stream.push(...brain.playerLeft(id, now));
+        } else if (r < 0.8) present.add(id);
+        else if (r < 0.85) stream.push(...brain.touch(id, now));
+        else if (r < 0.9) brain.greet(id, now);
+        else if (r < 0.95) brain.setDay(findDay(() => true, map, Math.floor(rand() * 5)));
+        else now += Math.floor(rand() * 70_000);
+      }
+      expect(checkPairs(stream), `run ${run}`).toBeNull();
+    }
+  });
+});
+
+test('독점 종류는 exclusive 정의에서 나온다', () => {
+  const kinds: ExclusiveKind[] = ['walk', 'hold'];
+  expect(kinds.every((k) => INTERACTIONS[k].exclusive)).toBe(true);
+  // @ts-expect-error 독점이 아닌 상호작용은 독점 요청이 될 수 없다
+  const notExclusive: ExclusiveKind = 'pat';
+  expect(notExclusive).toBe('pat');
 });

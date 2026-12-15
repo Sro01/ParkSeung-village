@@ -1,5 +1,21 @@
-import { EXCLUSIVE_COOLDOWN_MS, EXCLUSIVE_MAX_MS, INTERACTIONS, isWalkable } from '@psv/shared';
-import type { BodyPart, CatMood, InteractionId, MapDef, Vec2 } from '@psv/shared';
+import {
+  CHASE_SPEED_FACTOR,
+  EXCLUSIVE_COOLDOWN_MS,
+  EXCLUSIVE_MAX_MS,
+  INTERACTIONS,
+  PLAYER_WALK_SPEED,
+  isExclusiveInteraction,
+  isWalkable,
+} from '@psv/shared';
+import type {
+  BodyPart,
+  CatMood,
+  CatStateName,
+  ExclusiveInteractionId,
+  InteractionId,
+  MapDef,
+  Vec2,
+} from '@psv/shared';
 import { biteChance, pickBitePart } from '../biting';
 import { dailyCatPlan } from '../catDay';
 import type { CatDayPlan } from '../catDay';
@@ -8,29 +24,8 @@ import type { ChaseState } from '../chase';
 import { pickExclusiveWinner } from '../exclusive';
 import { findPath, nearestWalkable, segmentClear } from '../pathfinding';
 
-/** 계획의 16개 뒤에 반응 구분용 reactPet·purr·rub를 더했다(순서 유지). */
-export const CAT_STATE_NAMES = [
-  'idle',
-  'wander',
-  'goHome',
-  'nap',
-  'groom',
-  'loaf',
-  'approach',
-  'demand',
-  'eat',
-  'reactPat',
-  'chase',
-  'follow',
-  'held',
-  'lapSit',
-  'hiss',
-  'bite',
-  'reactPet',
-  'purr',
-  'rub',
-] as const;
-export type CatStateName = (typeof CAT_STATE_NAMES)[number];
+export { CAT_STATE_NAMES } from '@psv/shared';
+export type { CatStateName } from '@psv/shared';
 
 export interface CatPlayerView {
   id: string;
@@ -40,7 +35,7 @@ export interface CatPlayerView {
   holdingBugeo: boolean;
 }
 
-export type ExclusiveKind = 'walk' | 'hold';
+export type ExclusiveKind = ExclusiveInteractionId;
 
 export type CatEvent =
   | { type: 'demand'; playerId: string }
@@ -56,10 +51,9 @@ export type CatEvent =
 export const CAT_TUNING = {
   walkSpeed: 1.6,
   runSpeed: 6,
-  /** 추격 기본 속도: 감속된 주민(4×0.6=2.4)보다 조금 느리다 */
-  chaseSpeed: 2.2,
-  /** 산책 기본 속도: 주민 걷기 속도 */
-  followSpeed: 4,
+  /** 추격 기본 속도: 감속된 주민보다 조금 느리다 */
+  chaseSpeed: PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR - 0.2,
+  followSpeed: PLAYER_WALK_SPEED,
   /** 따라가는 대상이 이보다 멀어지면 우다다, caughtUpDist 안으로 들어오면 다시 기본 속도 */
   catchUpDist: 5,
   caughtUpDist: 1.5,
@@ -83,10 +77,10 @@ export const CAT_TUNING = {
   hissChanceGrumpy: 0.4,
   zoomiesChance: { good: 0.25, normal: 0.12, grumpy: 0.05 },
   eatMs: INTERACTIONS.giveBugeo.durationMs,
-  reactMs: 1_600,
+  reactMs: INTERACTIONS.petHead.durationMs,
   biteMs: 800,
   hissMs: 1_200,
-  rubMs: 2_200,
+  rubMs: INTERACTIONS.rubLegs.durationMs,
   repathDist: 1,
   repathMinMs: 300,
   maxDtMs: 1_000,
@@ -148,12 +142,12 @@ interface Reaction {
   anchorId: string | null;
 }
 
+/** 주민 위치에 붙어 있는 상태(안기기·무릎에 앉기) */
+const ANCHORED_STATES: ReadonlySet<CatStateName> = new Set(['held', 'lapSit']);
+
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
-/**
- * 방마다 하나씩 도는 씅질이 상태 기계. 시각·난수는 모두 인자로 받아 같은 입력이면 같은 결과를 낸다.
- * 이동은 findPath 경로를 따라 속도×dt, facing은 +Z가 0이고 +X가 π/2인 라디안(three.js rotation.y).
- */
+/** 방마다 하나씩 도는 씅질이 상태 기계. facing은 +Z가 0·+X가 π/2인 라디안(three.js rotation.y). */
 export class CatBrain {
   private readonly map: MapDef;
   private readonly rand: () => number;
@@ -204,7 +198,7 @@ export class CatBrain {
       case 'chase':
         return 'chase';
       case 'exclusive':
-        return a.interaction === 'walk' ? 'follow' : 'held';
+        return INTERACTIONS[a.interaction].catReaction;
     }
   }
 
@@ -243,8 +237,7 @@ export class CatBrain {
   }
 
   tick(dtMs: number, nowMs: number, players: readonly CatPlayerView[]): CatEvent[] {
-    const events = this.pending;
-    this.pending = [];
+    const events = this.flush([]);
     this.players = new Map(players.map((p) => [p.id, p]));
     for (const id of this.trackedIds()) {
       if (!this.players.has(id)) events.push(...this.release(id, nowMs));
@@ -258,14 +251,91 @@ export class CatBrain {
     return events;
   }
 
-  /** 요구 중인 대상이 무시했다고 서버가 판단하면 부른다. chaseStart는 다음 tick이 낸다. */
+  /** 요구 중인 대상이 무시했다고 서버가 판단하면 부른다. chaseStart는 다음에 이벤트를 돌려주는 호출이 먼저 낸다. */
   ignoreDemand(playerId: string, nowMs: number): void {
     const a = this.activity;
-    if (a.kind === 'demand' && a.playerId === playerId)
+    if (a.kind === 'demand' && a.playerId === playerId) {
       this.startChase(playerId, nowMs, this.pending);
+    }
   }
 
   receiveBugeo(fromId: string, nowMs: number): CatEvent[] {
+    return this.flush(this.feed(fromId, nowMs));
+  }
+
+  patResult(playerId: string, taps: number, windowMs: number, nowMs: number): CatEvent[] {
+    return this.flush(this.pats(playerId, taps, windowMs, nowMs));
+  }
+
+  /** 독점 요청은 모아 두었다가 다음 tick에서 한 명만 뽑는다. 독점·추격·쿨다운 중이면 버린다. */
+  requestExclusive(playerId: string, kind: ExclusiveKind, nowMs: number): void {
+    if (this.canStartExclusive(nowMs)) this.requests.push({ playerId, kind });
+  }
+
+  endExclusive(playerId: string, nowMs: number): CatEvent[] {
+    const a = this.activity;
+    if (a.kind !== 'exclusive' || a.playerId !== playerId) return this.flush([]);
+    this.endExclusiveNow(nowMs);
+    return this.flush([{ type: 'exclusiveEnd', playerId, reason: 'ended' }]);
+  }
+
+  playerLeft(playerId: string, nowMs: number): CatEvent[] {
+    this.players.delete(playerId);
+    return this.flush(this.release(playerId, nowMs));
+  }
+
+  /** 날짜가 바뀌면 기분·자리만 새 계획으로 바꾼다. 진행 중인 추격·독점은 그대로. */
+  setDay(dayKey: string): void {
+    this.plan = dailyCatPlan(dayKey, this.map);
+    if (this.activity.kind === 'free') {
+      this.free = { state: 'idle', until: 0, run: false };
+      this.path = [];
+    }
+  }
+
+  /** 주민이 만지는 순간: 기분·노출 부위로 물기·하악질을 판정하고, 아니면 쓰다듬기 반응 */
+  touch(playerId: string, nowMs: number): CatEvent[] {
+    if (this.busy()) return this.flush([]);
+    return this.flush(this.touchAs('reactPet', CAT_TUNING.reactMs, playerId, nowMs));
+  }
+
+  /** 상호작용 정의(INTERACTIONS[kind])대로 씅질이 상태에 반영한다. */
+  react(kind: InteractionId, playerId: string, nowMs: number): CatEvent[] {
+    const def = INTERACTIONS[kind];
+    if (def.needsItem === 'bugeo') return this.receiveBugeo(playerId, nowMs);
+    if (isExclusiveInteraction(kind)) {
+      this.requestExclusive(playerId, kind, nowMs);
+      return this.flush([]);
+    }
+    if (this.busy()) return this.flush([]);
+    if (def.touches) {
+      return this.flush(this.touchAs(def.catReaction, def.durationMs, playerId, nowMs));
+    }
+    if (ANCHORED_STATES.has(def.catReaction)) {
+      if (!this.players.has(playerId)) return this.flush([]);
+      this.cancelSoft(nowMs);
+      this.setReaction(def.catReaction, def.durationMs, playerId, nowMs);
+    } else {
+      this.setReaction(def.catReaction, def.durationMs, null, nowMs);
+    }
+    return this.flush([]);
+  }
+
+  /** 집사 마중: 한가해지면 그 주민에게 다가가 meow를 낸다. */
+  greet(playerId: string, nowMs: number): void {
+    if (this.greets.some((g) => g.playerId === playerId)) return;
+    this.greets.push({ playerId, expiresAt: nowMs + CAT_TUNING.greetExpireMs });
+  }
+
+  /** ignoreDemand가 미뤄 둔 이벤트를 이번에 돌려줄 이벤트 앞에 붙여 발생 순서를 지킨다 */
+  private flush(events: CatEvent[]): CatEvent[] {
+    if (this.pending.length === 0) return events;
+    const out = [...this.pending, ...events];
+    this.pending = [];
+    return out;
+  }
+
+  private feed(fromId: string, nowMs: number): CatEvent[] {
     const a = this.activity;
     if (a.kind === 'exclusive') return [];
     if (a.kind === 'chase') {
@@ -286,7 +356,7 @@ export class CatBrain {
     return [];
   }
 
-  patResult(playerId: string, taps: number, windowMs: number, nowMs: number): CatEvent[] {
+  private pats(playerId: string, taps: number, windowMs: number, nowMs: number): CatEvent[] {
     const a = this.activity;
     if (a.kind === 'exclusive') return [];
     if (a.kind === 'chase') {
@@ -300,77 +370,6 @@ export class CatBrain {
     }
     this.setReaction('reactPat', CAT_TUNING.reactMs, null, nowMs);
     return [];
-  }
-
-  /** 독점 요청은 모아 두었다가 다음 tick에서 한 명만 뽑는다. 독점·추격·쿨다운 중이면 버린다. */
-  requestExclusive(playerId: string, kind: ExclusiveKind, nowMs: number): void {
-    if (this.canStartExclusive(nowMs)) this.requests.push({ playerId, kind });
-  }
-
-  endExclusive(playerId: string, nowMs: number): CatEvent[] {
-    const a = this.activity;
-    if (a.kind !== 'exclusive' || a.playerId !== playerId) return [];
-    this.endExclusiveNow(nowMs);
-    return [{ type: 'exclusiveEnd', playerId, reason: 'ended' }];
-  }
-
-  playerLeft(playerId: string, nowMs: number): CatEvent[] {
-    this.players.delete(playerId);
-    return this.release(playerId, nowMs);
-  }
-
-  /** 날짜가 바뀌면 기분·자리만 새 계획으로 바꾼다. 진행 중인 추격·독점은 그대로. */
-  setDay(dayKey: string): void {
-    this.plan = dailyCatPlan(dayKey, this.map);
-    if (this.activity.kind === 'free') {
-      this.free = { state: 'idle', until: 0, run: false };
-      this.path = [];
-    }
-  }
-
-  /** 주민이 만지는 순간: 기분·노출 부위로 물기·하악질을 판정하고, 아니면 쓰다듬기 반응 */
-  touch(playerId: string, nowMs: number): CatEvent[] {
-    if (this.busy()) return [];
-    return this.touchAs('reactPet', CAT_TUNING.reactMs, playerId, nowMs);
-  }
-
-  /** 짧은 상호작용 하나를 씅질이 상태에 반영한다. 만지는 종류는 touch와 같은 물기 판정을 거친다. */
-  react(kind: InteractionId, playerId: string, nowMs: number): CatEvent[] {
-    if (kind === 'giveBugeo') return this.receiveBugeo(playerId, nowMs);
-    if (kind === 'walk' || kind === 'hold') {
-      this.requestExclusive(playerId, kind, nowMs);
-      return [];
-    }
-    if (this.busy()) return [];
-    const ms = INTERACTIONS[kind].durationMs;
-    switch (kind) {
-      case 'pat':
-        return this.touchAs('reactPat', ms, playerId, nowMs);
-      case 'petHead':
-      case 'scratchChin':
-      case 'scratchBack':
-        return this.touchAs('reactPet', ms, playerId, nowMs);
-      case 'scratchCrown':
-        return this.touchAs('purr', ms, playerId, nowMs);
-      case 'giveChuru':
-        this.setReaction('eat', ms, null, nowMs);
-        return [];
-      case 'rubLegs':
-        this.setReaction('rub', ms, null, nowMs);
-        return [];
-      case 'lapSit':
-      case 'napTogether':
-        if (!this.players.has(playerId)) return [];
-        this.cancelSoft(nowMs);
-        this.setReaction('lapSit', ms, playerId, nowMs);
-        return [];
-    }
-  }
-
-  /** 집사 마중: 한가해지면 그 주민에게 다가가 meow를 낸다. */
-  greet(playerId: string, nowMs: number): void {
-    if (this.greets.some((g) => g.playerId === playerId)) return;
-    this.greets.push({ playerId, expiresAt: nowMs + CAT_TUNING.greetExpireMs });
   }
 
   private homePos(): Vec2 {
@@ -457,8 +456,7 @@ export class CatBrain {
   private endExclusiveNow(nowMs: number): void {
     const a = this.activity;
     if (a.kind !== 'exclusive') return;
-    if (a.interaction === 'hold')
-      this._pos = nearestWalkable(this.map, this._pos) ?? this.homePos();
+    this._pos = nearestWalkable(this.map, this._pos) ?? this.homePos();
     this.exclusiveCooldownUntil = nowMs + EXCLUSIVE_COOLDOWN_MS;
     this.toFree(nowMs);
   }
@@ -668,9 +666,7 @@ export class CatBrain {
   private move(dt: number, nowMs: number, events: CatEvent[]): void {
     const before = this._pos;
     this.step(dt, nowMs, events);
-    const a = this.activity;
-    const held = a.kind === 'exclusive' && a.interaction === 'hold';
-    if (!held && !isWalkable(this.map, this._pos)) {
+    if (!ANCHORED_STATES.has(this.state) && !isWalkable(this.map, this._pos)) {
       this._pos = nearestWalkable(this.map, this._pos) ?? this.homePos();
       this.path = [];
     }
@@ -699,7 +695,7 @@ export class CatBrain {
       case 'exclusive': {
         const p = this.players.get(a.playerId);
         if (!p) return;
-        if (a.interaction === 'hold') {
+        if (ANCHORED_STATES.has(INTERACTIONS[a.interaction].catReaction)) {
           this._pos = { x: p.pos.x, z: p.pos.z };
           return;
         }
