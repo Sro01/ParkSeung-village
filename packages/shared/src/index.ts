@@ -1,1 +1,12 @@
 export const SHARED_VERSION = 1;
+
+export * from './ids';
+export * from './constants';
+export * from './affinity';
+export * from './interactions';
+export * from './social';
+export * from './minigames';
+export * from './wardrobe';
+export * from './decorations';
+export * from './progress';
+export * from './codes';
