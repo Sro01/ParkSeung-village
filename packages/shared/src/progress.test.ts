@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { AFFINITY_SOURCES } from './affinity';
+import { INTERACTION_IDS } from './ids';
 import { createProgress, playerProgressSchema } from './progress';
 
 describe('playerProgressSchema', () => {
@@ -19,5 +21,23 @@ describe('playerProgressSchema', () => {
   test('모르는 필드는 버린다', () => {
     const p = createProgress('id-1', '고양이집사', 'male', 1000);
     expect(playerProgressSchema.parse({ ...p, extra: 1 })).toEqual(p);
+  });
+});
+
+describe('AFFINITY_SOURCES', () => {
+  test('상호작용 전부와 하루 보너스 두 가지', () => {
+    expect(AFFINITY_SOURCES).toEqual([...INTERACTION_IDS, 'dailyGreeting', 'findSuccess']);
+  });
+
+  test('하루 횟수 기록은 친밀도 출처만 키로 받는다', () => {
+    const p = createProgress('id-1', '고양이집사', 'male', 1000);
+    const perInteraction = Object.fromEntries(AFFINITY_SOURCES.map((s) => [s, 1]));
+    const ok = { ...p, affinityDay: { dayKey: '2026-12-16', gained: 0, perInteraction } };
+    expect(playerProgressSchema.parse(ok)).toEqual(ok);
+    const bad = {
+      ...p,
+      affinityDay: { dayKey: '2026-12-16', gained: 0, perInteraction: { nap: 1 } },
+    };
+    expect(playerProgressSchema.safeParse(bad).success).toBe(false);
   });
 });

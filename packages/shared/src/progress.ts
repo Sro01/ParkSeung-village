@@ -1,7 +1,9 @@
 import { z } from 'zod';
-import { BODY_PARTS, GENDERS, INTERACTION_IDS, MINIGAME_IDS } from './ids';
+import { AFFINITY_SOURCES } from './affinity';
+import { BODY_PARTS, GENDERS, MINIGAME_IDS } from './ids';
 import type { Gender } from './ids';
 import { DEFAULT_OUTFIT } from './wardrobe';
+import type { Outfit } from './wardrobe';
 
 const count = z.number().int().nonnegative();
 
@@ -11,17 +13,18 @@ export const playerProgressSchema = z.object({
   playerId: z.string().min(1).max(64),
   nickname: z.string(),
   gender: z.enum(GENDERS),
-  outfit: z.object({ top: z.string(), bottom: z.string(), hat: z.string().nullable() }),
+  outfit: z.object({
+    top: z.string(),
+    bottom: z.string(),
+    hat: z.string().nullable(),
+  }) satisfies z.ZodType<Outfit>,
   bugeo: count,
   churu: count,
   affinityPoints: count,
   affinityDay: z.object({
     dayKey: z.string(),
     gained: count,
-    perInteraction: z.partialRecord(
-      z.enum([...INTERACTION_IDS, 'dailyGreeting', 'findSuccess']),
-      count,
-    ),
+    perInteraction: z.partialRecord(z.enum(AFFINITY_SOURCES), count),
   }),
   biteMarks: z.array(z.enum(BODY_PARTS)),
   ownedItems: z.array(z.string()),
