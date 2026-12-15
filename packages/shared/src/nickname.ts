@@ -20,7 +20,10 @@ const BANNED_WITH_DIGITS = ['시8', '씨8', 'ㅅ8', 'ㅆ8', '18놈', '18년'];
 // 씅질이를 부르는 애칭은 괜찮지만 이장님 본인 행세는 막는다.
 const IMPERSONATION = ['박씅질', '이장님'];
 
-const INVALID_CHAR = /[\p{C}\p{Zl}\p{Zp}]/u;
+// 한글 채움 문자(U+3164 등)·폭 없는 문자는 글자로 분류돼도 보이지 않는다. 점자 빈칸도 빈칸처럼 보인다.
+const INVALID_CHAR = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+// 앞 글자에 얹히는 결합 문자는 보이는 글자 수에 넣지 않는다
+const COMBINING_MARK = /\p{M}/u;
 const NOT_LETTER = /[^\p{L}]/gu;
 const NOT_LETTER_OR_DIGIT = /[^\p{L}\p{N}]/gu;
 // NFKC 뒤에 홀로 남은 자모(첫소리·가운뎃소리·끝소리)
@@ -74,9 +77,10 @@ function containsBanned(name: string): boolean {
 
 export function checkNickname(name: string): NicknameProblem | null {
   const trimmed = name.trim();
-  const length = Array.from(trimmed).length;
-  if (length < NICKNAME_MIN_LENGTH) return 'tooShort';
-  if (length > NICKNAME_MAX_LENGTH) return 'tooLong';
+  const chars = Array.from(trimmed);
+  const visible = chars.filter((ch) => !COMBINING_MARK.test(ch) && !INVALID_CHAR.test(ch));
+  if (visible.length < NICKNAME_MIN_LENGTH) return 'tooShort';
+  if (chars.length > NICKNAME_MAX_LENGTH) return 'tooLong';
   if (INVALID_CHAR.test(trimmed)) return 'invalidChar';
   if (containsBanned(trimmed)) return 'banned';
   const letters = lettersOnly(trimmed);

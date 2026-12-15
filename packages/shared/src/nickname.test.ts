@@ -67,6 +67,26 @@ describe('isNicknameAllowed', () => {
     },
   );
 
+  test.each([
+    ['한글 채움 문자', '\u3164\u3164'],
+    ['초성 채움', '\u115f\u115f'],
+    ['중성 채움', '\u1160\u1160'],
+    ['반각 채움', '\uffa0\uffa0'],
+    ['점자 빈칸', '\u2800\u2800'],
+    ['폭 없는 문자', '\u200b\u200c\u200d\u2060\ufeff'],
+    ['결합 문자만', '\u0301\u0302\u0303'],
+    ['보이는 글자 하나 + 채움', '가\u3164\u3164'],
+    ['보이는 글자 하나 + 결합 문자', 'a\u0301\u0301'],
+  ])('보이지 않는 글자로 채운 이름은 거부 (%s)', (_label, name) => {
+    expect(isNicknameAllowed(name)).toBe(false);
+  });
+
+  test('보이는 글자 사이에 숨은 채움 문자도 거부, 결합 문자가 붙은 보통 이름은 허용', () => {
+    expect(isNicknameAllowed('가\u3164나')).toBe(false);
+    expect(isNicknameAllowed('가나\u2800')).toBe(false);
+    expect(isNicknameAllowed('Rene\u0301e')).toBe(true);
+  });
+
   test('이장님 사칭은 거부', () => {
     expect(isNicknameAllowed('박씅질')).toBe(false);
     expect(isNicknameAllowed('진짜 박씅질')).toBe(false);
