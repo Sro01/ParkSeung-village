@@ -1,8 +1,9 @@
+import { MINIGAME_IDS } from '@psv/shared';
 import { Group, Scene } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createActionStream } from '@/input/actions';
 import { createFakeEngine, fakeGltf } from './fakeEngine';
-import { MINIGAME_REGISTRY, isMinigameRegistered, loadMinigame } from './registry';
+import { MINIGAME_REGISTRY, loadMinigame } from './registry';
 
 vi.mock('@/render/assets', () => ({
   loadGltf: vi.fn(() =>
@@ -24,6 +25,12 @@ vi.mock('@/render/sandbox/avatars', () => ({
     }),
   ),
 }));
+// 씅질이 찾기가 쓰는 맵은 소품 glb가 있어야 만들어져 빈 맵으로 바꾼다
+vi.mock('@/render/sandbox/mapBuilder', () => ({
+  buildMap: vi.fn(() =>
+    Promise.resolve({ root: new Group(), background: null, fog: null, update() {}, dispose() {} }),
+  ),
+}));
 vi.mock('@/audio/audio', () => ({
   meow: vi.fn(),
   purr: vi.fn(),
@@ -34,15 +41,8 @@ vi.mock('@/audio/audio', () => ({
 const ids = Object.keys(MINIGAME_REGISTRY) as (keyof typeof MINIGAME_REGISTRY)[];
 
 describe('MINIGAME_REGISTRY', () => {
-  it('적어도 궁디팡팡 챌린지가 등록돼 있다', () => {
-    expect(ids).toContain('patChallenge');
-  });
-
-  it('등록되지 않은 게임은 조회 함수가 오류로 알린다', async () => {
-    const missing = (['flee366', 'findSeungjil'] as const).filter(
-      (id) => !isMinigameRegistered(id),
-    );
-    for (const id of missing) await expect(loadMinigame(id)).rejects.toThrow(id);
+  it('모든 미니게임이 등록돼 있다', () => {
+    expect([...ids].sort()).toEqual([...MINIGAME_IDS].sort());
   });
 
   it.each(ids)('%s: 불러와 한 판 돌리고 dispose하면 씬 자식 수가 원래대로', async (id) => {

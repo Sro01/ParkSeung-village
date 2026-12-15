@@ -138,7 +138,10 @@ function Caption() {
   if (!caption) return null;
   return (
     <div className="absolute inset-x-0 bottom-4 flex justify-center">
-      <span key={caption} className="text-outline text-4xl font-black text-white">
+      <span
+        key={caption}
+        className="text-outline px-6 text-center text-4xl font-black break-keep text-white"
+      >
         {caption}
       </span>
     </div>
