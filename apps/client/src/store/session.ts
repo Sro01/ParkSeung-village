@@ -7,7 +7,8 @@ import { useProgressStore } from './progress';
 import { refreshRankings } from './rankings';
 
 /** 화면 값. 새 화면을 만드는 담당이 여기에 값을 더하고 App.tsx의 분기에 화면을 꽂는다 */
-export type Screen = 'onboarding' | 'lobby' | 'minigame' | 'minigameResult' | 'rankings';
+export type Screen =
+  'onboarding' | 'lobby' | 'sandbox' | 'minigame' | 'minigameResult' | 'rankings';
 
 export interface RoomInfo {
   kind: RoomKind;
@@ -58,6 +59,10 @@ interface SessionState {
   goTo(screen: Screen): void;
   setRoom(room: RoomInfo | null): void;
   setSettingsOpen(open: boolean): void;
+  /** 방에 들어갔다(`@/store/room`의 enterRoom이 부른다): 방 정보를 두고 샌드박스 화면으로 */
+  enterSandbox(room: RoomInfo): void;
+  /** 방을 나왔다(직접 나감·밀려남·연결 끊김): 방 정보를 지우고 로비로. 미니게임·랭킹 중이면 돌아갈 곳만 로비로 바꾼다 */
+  leaveSandbox(): void;
   /** 미니게임 입구(샌드박스)·딥링크가 부른다 */
   startMinigame(id: MinigameId): void;
   /** 도중 나가기: 확인 없이 바로, 기록 없음 */
@@ -86,6 +91,17 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   goTo: (screen) => set({ screen }),
   setRoom: (room) => set({ room }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  enterSandbox: (room) => set({ room, screen: 'sandbox' }),
+  leaveSandbox() {
+    const { screen, returnTo, rankingsFrom } = get();
+    const away = (s: Screen): Screen => (s === 'sandbox' ? 'lobby' : s);
+    set({
+      room: null,
+      screen: away(screen),
+      returnTo: away(returnTo),
+      rankingsFrom: away(rankingsFrom),
+    });
+  },
 
   startMinigame(id) {
     abortRun?.();

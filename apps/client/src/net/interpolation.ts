@@ -1,0 +1,136 @@
+/** 주민·씅질이의 바닥 위치(m)와 방향(라디안, three.js +Y 회전) */
+export interface Pose {
+  x: number;
+  z: number;
+  ry: number;
+}
+
+/** 원격 위치는 이만큼 과거 시점을 그린다(서버 패치 66ms보다 넉넉하게) */
+export const INTERPOLATION_DELAY_MS = 100;
+/** 스냅숏 사이가 이보다 멀면 걸은 것이 아니라 순간이동(재접속·위치 되돌림)으로 보고 바로 옮긴다 */
+export const SNAP_DISTANCE = 4;
+/** 이동 송신 간격(12.5Hz). 서버 버킷은 초당 20개 */
+export const MOVE_SEND_INTERVAL_MS = 80;
+
+const BUFFER_SPAN_MS = 1000;
+// 패치가 한동안 없다가 오면(멈춰 있던 주민) 앞 스냅숏을 한 패치 전 시각에 다시 둬 긴 공백을 미끄러지지 않게 한다
+const HOLD_GAP_MS = 250;
+const NOMINAL_PATCH_MS = 66;
+const SAME_POSE_EPSILON = 1e-3;
+const TAU = Math.PI * 2;
+
+interface Snapshot extends Pose {
+  t: number;
+}
+
+/** a에서 b로 최단 방향으로 t만큼 돈 각도 */
+export function lerpAngle(a: number, b: number, t: number): number {
+  let d = (b - a) % TAU;
+  if (d > Math.PI) d -= TAU;
+  else if (d < -Math.PI) d += TAU;
+  return a + d * t;
+}
+
+const poseOf = (s: Snapshot): Pose => ({ x: s.x, z: s.z, ry: s.ry });
+
+export interface Interpolator {
+  /** 패치를 받은 시각(performance.now 기준)과 그때의 위치 */
+  push(id: string, timeMs: number, pose: Pose): void;
+  /** renderTimeMs보다 100ms 이전 시점의 위치. 스냅숏이 없으면 null */
+  sample(id: string, renderTimeMs: number): Pose | null;
+  remove(id: string): void;
+  clear(): void;
+  bufferSize(id: string): number;
+}
+
+export function createInterpolator(): Interpolator {
+  const buffers = new Map<string, Snapshot[]>();
+
+  return {
+    push(id, timeMs, pose) {
+      let buf = buffers.get(id);
+      if (!buf) {
+        buf = [];
+        buffers.set(id, buf);
+      }
+      const last = buf.at(-1);
+      const next: Snapshot = { t: timeMs, x: pose.x, z: pose.z, ry: pose.ry };
+      if (last) {
+        if (timeMs < last.t) return;
+        if (timeMs === last.t) {
+          buf[buf.length - 1] = next;
+          return;
+        }
+        if (Math.hypot(pose.x - last.x, pose.z - last.z) > SNAP_DISTANCE) buf.length = 0;
+        else if (timeMs - last.t > HOLD_GAP_MS) buf.push({ ...last, t: timeMs - NOMINAL_PATCH_MS });
+      }
+      buf.push(next);
+      while (buf.length > 2 && (buf[1]?.t ?? timeMs) < timeMs - BUFFER_SPAN_MS) buf.shift();
+    },
+
+    sample(id, renderTimeMs) {
+      const buf = buffers.get(id);
+      const first = buf?.[0];
+      const last = buf?.at(-1);
+      if (!buf || !first || !last) return null;
+      const t = renderTimeMs - INTERPOLATION_DELAY_MS;
+      if (t <= first.t) return poseOf(first);
+      if (t >= last.t) return poseOf(last);
+      for (let i = buf.length - 1; i > 0; i--) {
+        const a = buf[i - 1];
+        const b = buf[i];
+        if (!a || !b || a.t > t) continue;
+        const k = (t - a.t) / (b.t - a.t);
+        return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, ry: lerpAngle(a.ry, b.ry, k) };
+      }
+      return poseOf(last);
+    },
+
+    remove(id) {
+      buffers.delete(id);
+    },
+
+    clear() {
+      buffers.clear();
+    },
+
+    bufferSize(id) {
+      return buffers.get(id)?.length ?? 0;
+    },
+  };
+}
+
+function samePose(a: Pose, b: Pose): boolean {
+  return (
+    Math.abs(a.x - b.x) < SAME_POSE_EPSILON &&
+    Math.abs(a.z - b.z) < SAME_POSE_EPSILON &&
+    Math.abs(a.ry - b.ry) < SAME_POSE_EPSILON
+  );
+}
+
+export interface MoveThrottle {
+  /** 매 프레임 불러도 된다. 간격이 지났고 마지막으로 보낸 값과 다를 때만 send */
+  update(pose: Pose, nowMs: number): void;
+  /** 서버가 정한 위치(입장·이동 거부)를 마지막으로 보낸 값으로 삼는다 */
+  reset(pose: Pose): void;
+}
+
+export function createMoveThrottle(
+  send: (pose: Pose) => void,
+  intervalMs = MOVE_SEND_INTERVAL_MS,
+): MoveThrottle {
+  let lastSent: Pose | null = null;
+  let lastAt = -Infinity;
+  return {
+    update(pose, nowMs) {
+      if (lastSent && samePose(lastSent, pose)) return;
+      if (nowMs - lastAt < intervalMs) return;
+      lastSent = { x: pose.x, z: pose.z, ry: pose.ry };
+      lastAt = nowMs;
+      send(lastSent);
+    },
+    reset(pose) {
+      lastSent = { x: pose.x, z: pose.z, ry: pose.ry };
+    },
+  };
+}

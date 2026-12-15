@@ -1,0 +1,244 @@
+import { levelForPoints } from '@psv/game-core';
+import {
+  cleanChatText,
+  PRESET_PHRASES,
+  RECONNECT_GRACE_SEC,
+  type JoinOptions,
+  type MapId,
+  type PlayerProgress,
+  type RoomKind,
+} from '@psv/shared';
+import { create } from 'zustand';
+import { api, type ApiResult } from '@/net/api';
+import type { CloseReason, ConnectionStatus, JoinFailure, RoomHandle } from '@/net/room';
+import { resumableRoom } from '@/net/roomToken';
+import { useProgressStore } from './progress';
+import { useSessionStore } from './session';
+
+export type { CloseReason, JoinFailure } from '@/net/room';
+
+export interface RoomRequest {
+  kind: RoomKind;
+  map: MapId;
+  /** 친구 마을 코드(소문자·공백·하이픈 허용, 서버가 정규화) */
+  code?: string;
+}
+
+export interface ChatEntry {
+  key: number;
+  /** 보낸 주민의 공개 id */
+  from: string;
+  /** 받은 순간의 닉네임(나간 뒤에도 남는다) */
+  name: string;
+  text: string;
+  kind: 'phrase' | 'chat';
+}
+
+/** 채팅 로그에 남기는 최근 대화 수 */
+export const CHAT_LOG_LIMIT = 30;
+
+/** UI가 읽는 방 요약. 주민 위치처럼 프레임마다 바뀌는 값은 넣지 않는다(getRoomHandle()에서 직접 읽는다) */
+export interface RoomSummary {
+  status: 'idle' | ConnectionStatus;
+  /** 마지막으로 방이 닫힌 이유(로비가 안내한다). 내가 나간 경우는 null */
+  closeReason: Exclude<CloseReason, 'left'> | null;
+  kind: RoomKind | null;
+  mapId: MapId | null;
+  /** 친구 마을 정규화 코드 */
+  code: string | null;
+  channelLabel: string;
+  selfId: string | null;
+  /** 공개 id → 닉네임 */
+  residents: Readonly<Record<string, string>>;
+  playerCount: number;
+  revealed: boolean;
+  chatLog: readonly ChatEntry[];
+  /** 숨긴 주민의 공개 id. 공개 id가 방마다 바뀌어 저장할 수 없으므로 이 방에 있는 동안만 유지한다 */
+  blocked: readonly string[];
+}
+
+const EMPTY: RoomSummary = {
+  status: 'idle',
+  closeReason: null,
+  kind: null,
+  mapId: null,
+  code: null,
+  channelLabel: '',
+  selfId: null,
+  residents: {},
+  playerCount: 0,
+  revealed: false,
+  chatLog: [],
+  blocked: [],
+};
+
+export const useRoomStore = create<RoomSummary>()(() => ({ ...EMPTY }));
+
+let handle: RoomHandle | null = null;
+let unbind: (() => void)[] = [];
+let joinSeq = 0;
+let chatKey = 0;
+
+/** 조립 쪽(샌드박스 씬)이 프레임 단위 값(sample·setLocalPose)을 읽고 쓰는 통로 */
+export function getRoomHandle(): RoomHandle | null {
+  return handle;
+}
+
+function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
+  const opts: JoinOptions & { revealSeen?: string[] } = {
+    kind: req.kind,
+    map: req.map,
+    ...(req.kind === 'friend' ? { code: req.code ?? '' } : {}),
+    playerId: p.playerId,
+    nickname: p.nickname.trim(),
+    gender: p.gender,
+    outfit: p.outfit,
+    level: levelForPoints(p.affinityPoints).level,
+  };
+  // 공개 채널 101동 입장 조건(스펙 5.7)을 서버가 판단할 수 있게 함께 보낸다
+  if (req.map === 'dong101') opts.revealSeen = p.revealSeen;
+  return opts;
+}
+
+/** 진행의 villageCodes에서 그 코드를 맨 뒤(= 가장 최근 마을)로 옮긴다 */
+function rememberVillage(code: string): void {
+  useProgressStore
+    .getState()
+    .update((p) =>
+      p.villageCodes.at(-1) === code
+        ? p
+        : { ...p, villageCodes: [...p.villageCodes.filter((c) => c !== code), code] },
+    );
+}
+
+function pushChat(from: string, text: string, kind: ChatEntry['kind']): void {
+  const { residents, chatLog } = useRoomStore.getState();
+  const entry: ChatEntry = { key: ++chatKey, from, name: residents[from] ?? '주민', text, kind };
+  useRoomStore.setState({ chatLog: [...chatLog, entry].slice(-CHAT_LOG_LIMIT) });
+}
+
+function setResident(id: string, nickname: string | null): void {
+  const residents = { ...useRoomStore.getState().residents };
+  if (nickname === null) delete residents[id];
+  else residents[id] = nickname;
+  useRoomStore.setState({ residents, playerCount: Object.keys(residents).length });
+}
+
+function teardown(reason: CloseReason): void {
+  for (const off of unbind) off();
+  unbind = [];
+  handle = null;
+  useRoomStore.setState({ ...EMPTY, closeReason: reason === 'left' ? null : reason });
+  useSessionStore.getState().leaveSandbox();
+}
+
+function bind(h: RoomHandle): void {
+  handle = h;
+  unbind = [
+    h.on('self', (selfId) => useRoomStore.setState({ selfId })),
+    h.on('playerAdd', (p) => setResident(p.id, p.nickname)),
+    h.on('playerChange', (p) => {
+      if (useRoomStore.getState().residents[p.id] !== p.nickname) setResident(p.id, p.nickname);
+    }),
+    h.on('playerRemove', (id) => setResident(id, null)),
+    h.on('channelLabel', (channelLabel) => useRoomStore.setState({ channelLabel })),
+    h.on('revealed', (revealed) => useRoomStore.setState({ revealed })),
+    h.onEvent('phrase', (m) => {
+      const phrase = PRESET_PHRASES.find((p) => p.id === m.id);
+      if (phrase) pushChat(m.from, phrase.text, 'phrase');
+    }),
+    h.onEvent('chat', (m) => pushChat(m.from, m.text, 'chat')),
+    h.onStatus((status, reason) => {
+      if (status === 'closed') teardown(reason ?? 'lost');
+      else useRoomStore.setState({ status });
+    }),
+  ];
+}
+
+/**
+ * 방에 들어간다. 성공하면 null을 돌려주고 샌드박스 화면으로 간다(친구 마을이면 그 코드를 villageCodes 맨 뒤로).
+ * 실패하면 이유를 돌려준다. SDK는 이때 처음 내려받는다(로비까지의 초기 번들에 넣지 않는다).
+ */
+export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
+  const progress = useProgressStore.getState().progress;
+  if (!progress) return 'BAD_OPTIONS';
+  const seq = ++joinSeq;
+  if (handle) await handle.leave();
+  useRoomStore.setState({ ...EMPTY, status: 'connecting' });
+
+  // 청크를 못 받으면(오프라인) 네트워크 실패와 같다
+  const net = await import('@/net/room').catch(() => null);
+  if (!net) {
+    if (seq === joinSeq) useRoomStore.setState({ status: 'idle' });
+    return 'NETWORK';
+  }
+  let h: RoomHandle;
+  try {
+    h = await net.joinVillage(joinOptionsFor(progress, req));
+  } catch (e) {
+    if (seq === joinSeq) useRoomStore.setState({ status: 'idle' });
+    return net.joinFailureOf(e);
+  }
+  // 기다리는 동안 다른 입장·나가기가 있었다
+  if (seq !== joinSeq) {
+    void h.leave();
+    return null;
+  }
+  useRoomStore.setState({ status: 'connected', kind: h.kind, mapId: h.map, code: h.code });
+  bind(h);
+  if (h.code) rememberVillage(h.code);
+  useSessionStore.getState().enterSandbox({ kind: h.kind, mapId: h.map, villageCode: h.code });
+  return null;
+}
+
+/** 직접 나가기(로비로) */
+export async function leaveRoom(): Promise<void> {
+  joinSeq++;
+  if (handle) {
+    await handle.leave();
+    return;
+  }
+  useRoomStore.setState({ ...EMPTY });
+  useSessionStore.getState().leaveSandbox();
+}
+
+/** 앱 시작 때 한 번: 새로고침 직전 20초 안에 방에 있었으면 그 방으로 돌아간다(같은 주민·같은 자리) */
+export function resumeRoom(): void {
+  if (!useProgressStore.getState().progress || useRoomStore.getState().status !== 'idle') return;
+  const room = resumableRoom(RECONNECT_GRACE_SEC * 1000);
+  if (!room) return;
+  void enterRoom({ kind: room.kind, map: room.map, ...(room.code ? { code: room.code } : {}) });
+}
+
+/** 마을을 새로 만든다. 만든 코드는 바로 내 마을 목록에 넣는다(만든 사람은 서버에서도 구성원) */
+export async function createVillage(): Promise<ApiResult<{ code: string }>> {
+  const p = useProgressStore.getState().progress;
+  if (!p) return { ok: false, error: 'BAD_REQUEST' };
+  const res = await api.createVillage(p.playerId);
+  if (res.ok) rememberVillage(res.data.code);
+  return res;
+}
+
+export function sendPhrase(id: string): void {
+  handle?.send('phrase', { id });
+}
+
+export function sendEmote(id: string): void {
+  handle?.send('emote', { id });
+}
+
+/** 친구 마을 자유 채팅. 정리한 뒤 1~60자가 아니면 보내지 않고 false */
+export function sendChat(text: string): boolean {
+  const cleaned = cleanChatText(text);
+  if (!handle || handle.kind !== 'friend' || cleaned === null) return false;
+  handle.send('chat', { text: cleaned });
+  return true;
+}
+
+export function toggleBlocked(id: string): void {
+  const { blocked, selfId } = useRoomStore.getState();
+  if (id === selfId) return;
+  useRoomStore.setState({
+    blocked: blocked.includes(id) ? blocked.filter((b) => b !== id) : [...blocked, id],
+  });
+}

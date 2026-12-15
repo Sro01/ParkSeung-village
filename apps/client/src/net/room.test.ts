@@ -1,0 +1,417 @@
+import { ROOM_CLOSE_REPLACED, SHARED_VERSION, type JoinOptions } from '@psv/shared';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+interface FakePlayer {
+  id: string;
+  nickname: string;
+  gender: string;
+  outfitTop: string;
+  outfitBottom: string;
+  outfitHat: string;
+  level: number;
+  x: number;
+  z: number;
+  ry: number;
+  chased: boolean;
+  exclusive: string;
+  emote: string;
+  emoteAt: number;
+}
+
+function fakePlayer(id: string, x = 0, z = 0): FakePlayer {
+  return {
+    id,
+    nickname: `주민${id}`,
+    gender: 'male',
+    outfitTop: 'top_basic',
+    outfitBottom: 'bottom_basic',
+    outfitHat: '',
+    level: 1,
+    x,
+    z,
+    ry: 0,
+    chased: false,
+    exclusive: '',
+    emote: '',
+    emoteAt: 0,
+  };
+}
+
+type Cb = (...args: never[]) => void;
+
+class FakeRoom {
+  roomId: string;
+  sessionId: string;
+  reconnectionToken: string;
+  connection = { isOpen: true };
+  state = {
+    players: new Map<string, FakePlayer>(),
+    cat: { x: 5, z: 5, ry: 0, state: 'idle', targetId: '', mood: 'normal' },
+    decorations: [] as string[],
+    revealed: false,
+    channelLabel: '',
+  };
+  sent: [string, unknown][] = [];
+  private listeners = new Map<string, Set<Cb>>();
+  private messages = new Map<string, Cb>();
+
+  constructor(roomId: string, sessionId: string) {
+    this.roomId = roomId;
+    this.sessionId = sessionId;
+    this.reconnectionToken = `${roomId}:tok-${sessionId}`;
+  }
+
+  private add(name: string, cb: Cb) {
+    const set = this.listeners.get(name) ?? new Set<Cb>();
+    set.add(cb);
+    this.listeners.set(name, set);
+  }
+  private emit(name: string, ...args: unknown[]) {
+    for (const cb of this.listeners.get(name) ?? []) (cb as (...a: unknown[]) => void)(...args);
+  }
+
+  onStateChange(cb: Cb) {
+    this.add('state', cb);
+  }
+  onDrop(cb: Cb) {
+    this.add('drop', cb);
+  }
+  onReconnect(cb: Cb) {
+    this.add('reconnect', cb);
+  }
+  onLeave(cb: Cb) {
+    this.add('leave', cb);
+  }
+  onError(cb: Cb) {
+    this.add('error', cb);
+  }
+  onMessage(type: string, cb: Cb) {
+    this.messages.set(type, cb);
+    return () => this.messages.delete(type);
+  }
+  removeAllListeners() {
+    this.listeners.clear();
+    this.messages.clear();
+  }
+  send(type: string, payload: unknown) {
+    this.sent.push([type, payload]);
+  }
+  ping(cb: (ms: number) => void) {
+    cb(1);
+  }
+  leave = vi.fn((consented = true) => {
+    const code = consented ? 4000 : 1006;
+    this.emit('leave', code);
+    return Promise.resolve(code);
+  });
+
+  // 테스트 조작
+  patch(fn: (s: FakeRoom['state']) => void = () => undefined) {
+    fn(this.state);
+    this.emit('state', this.state);
+  }
+  message(type: string, payload: unknown) {
+    (this.messages.get('*') as ((t: string, p: unknown) => void) | undefined)?.(type, payload);
+  }
+  drop() {
+    this.emit('drop', 1006);
+  }
+  reconnected(newToken: string) {
+    this.emit('reconnect');
+    this.reconnectionToken = newToken;
+  }
+  closed(code: number) {
+    this.emit('leave', code);
+  }
+}
+
+const sdk = vi.hoisted(() => ({
+  joinOrCreate: vi.fn(),
+  reconnect: vi.fn(),
+}));
+
+vi.mock('@colyseus/sdk', () => ({
+  Client: class {
+    joinOrCreate = sdk.joinOrCreate;
+    reconnect = sdk.reconnect;
+  },
+}));
+
+const { joinVillage, JoinError, ROOM_TOKEN_KEY } = await import('./room');
+
+const options: JoinOptions = {
+  kind: 'public',
+  map: 'parkseung',
+  playerId: 'p-1',
+  nickname: '고양이집사',
+  gender: 'female',
+  outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+  level: 1,
+};
+
+function healthy(protocol = SHARED_VERSION) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true, protocol })))),
+  );
+}
+
+let now = 1000;
+
+beforeEach(() => {
+  sessionStorage.clear();
+  sdk.joinOrCreate.mockReset();
+  sdk.reconnect.mockReset();
+  now = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  healthy();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function joined(room = new FakeRoom('r1', 's-me')) {
+  sdk.joinOrCreate.mockResolvedValueOnce(room);
+  const handle = await joinVillage(options);
+  return { room, handle };
+}
+
+describe('입장', () => {
+  test('서버 프로토콜 버전이 다르면 OUTDATED로 거절하고 방에 들어가지 않는다', async () => {
+    healthy(SHARED_VERSION + 1);
+    const err = await joinVillage(options).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(JoinError);
+    expect((err as InstanceType<typeof JoinError>).reason).toBe('OUTDATED');
+    expect(sdk.joinOrCreate).not.toHaveBeenCalled();
+  });
+
+  test('서버에 닿지 않으면 NETWORK', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    const err = await joinVillage(options).catch((e: unknown) => e);
+    expect((err as InstanceType<typeof JoinError>).reason).toBe('NETWORK');
+  });
+
+  test('서버의 입장 거절 메시지(NO_VILLAGE·BAD_OPTIONS)를 그대로 구분한다', async () => {
+    sdk.joinOrCreate.mockRejectedValueOnce(Object.assign(new Error('NO_VILLAGE'), { code: 404 }));
+    const a = await joinVillage({ ...options, kind: 'friend', code: 'abc234' }).catch(
+      (e: unknown) => e,
+    );
+    expect((a as InstanceType<typeof JoinError>).reason).toBe('NO_VILLAGE');
+    sdk.joinOrCreate.mockRejectedValueOnce(Object.assign(new Error('BAD_OPTIONS'), { code: 400 }));
+    const b = await joinVillage(options).catch((e: unknown) => e);
+    expect((b as InstanceType<typeof JoinError>).reason).toBe('BAD_OPTIONS');
+  });
+
+  test('입장하면 재접속 토큰을 sessionStorage에 남긴다', async () => {
+    await joined();
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_TOKEN_KEY) ?? '{}') as { token?: string };
+    expect(saved.token).toBe('r1:tok-s-me');
+  });
+
+  test('같은 방 조건의 토큰이 있으면 먼저 그 토큰으로 재접속한다', async () => {
+    await joined();
+    const again = new FakeRoom('r1', 's-me');
+    sdk.reconnect.mockResolvedValueOnce(again);
+    const handle = await joinVillage(options);
+    expect(sdk.reconnect).toHaveBeenCalledWith('r1:tok-s-me');
+    expect(handle.sessionId).toBe('s-me');
+    expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
+  });
+
+  test('토큰 재접속이 실패하면 같은 옵션으로 새로 입장한다', async () => {
+    await joined();
+    sdk.reconnect.mockRejectedValueOnce(new Error('expired'));
+    sdk.joinOrCreate.mockResolvedValueOnce(new FakeRoom('r2', 's-new'));
+    const handle = await joinVillage(options);
+    expect(handle.sessionId).toBe('s-new');
+    expect(sdk.joinOrCreate).toHaveBeenLastCalledWith('village', options);
+  });
+});
+
+describe('방 상태 구독', () => {
+  test('주민 추가·변경·제거와 채널 이름을 알린다(늦게 구독해도 이미 있는 주민을 받는다)', async () => {
+    const { room, handle } = await joined();
+    room.patch((s) => {
+      s.players.set('s-me', fakePlayer('s-me'));
+      s.players.set('s-b', fakePlayer('s-b'));
+      s.channelLabel = '박승마을 1채널';
+    });
+    const added: string[] = [];
+    const removed: string[] = [];
+    const changed: string[] = [];
+    handle.on('playerAdd', (p) => added.push(p.id));
+    handle.on('playerRemove', (id) => removed.push(id));
+    handle.on('playerChange', (p) => changed.push(`${p.id}:${p.emote}`));
+    const labels: string[] = [];
+    handle.on('channelLabel', (l) => labels.push(l));
+    expect(added).toEqual(['s-me', 's-b']);
+    expect(labels).toEqual(['박승마을 1채널']);
+
+    room.patch((s) => {
+      const b = s.players.get('s-b');
+      if (b) b.emote = 'heart';
+    });
+    room.patch((s) => {
+      const b = s.players.get('s-b');
+      if (b) b.x = 1;
+    });
+    room.patch((s) => s.players.delete('s-b'));
+    expect(changed).toEqual(['s-b:heart']);
+    expect(removed).toEqual(['s-b']);
+  });
+
+  test('패치마다 위치를 버퍼에 쌓아 100ms 늦게 보간한다(씅질이도)', async () => {
+    const { room, handle } = await joined();
+    now = 1000;
+    room.patch((s) => s.players.set('s-b', fakePlayer('s-b', 0, 0)));
+    now = 1066;
+    room.patch((s) => {
+      const b = s.players.get('s-b');
+      if (b) b.x = 0.66;
+      s.cat.x = 5.66;
+    });
+    expect(handle.sample('s-b', 1133)?.x).toBeCloseTo(0.33);
+    expect(handle.sampleCat(1133)?.x).toBeCloseTo(5.33);
+  });
+
+  test('장식·반전·씅질이 상태 변화를 알린다', async () => {
+    const { room, handle } = await joined();
+    room.patch();
+    const decos: string[][] = [];
+    const revealed: boolean[] = [];
+    const cats: string[] = [];
+    handle.on('decorations', (d) => decos.push([...d]));
+    handle.on('revealed', (v) => revealed.push(v));
+    handle.on('cat', (c) => cats.push(c.state));
+    room.patch((s) => {
+      s.decorations.push('deco_0');
+      s.revealed = true;
+      s.cat.state = 'walk';
+    });
+    expect(decos).toEqual([[], ['deco_0']]);
+    expect(revealed).toEqual([false, true]);
+    expect(cats).toEqual(['idle', 'walk']);
+  });
+
+  test('서버→클라 메시지를 이름별로 구독한다', async () => {
+    const { room, handle } = await joined();
+    const phrases: string[] = [];
+    const off = handle.onEvent('phrase', (m) => phrases.push(`${m.from}:${m.id}`));
+    room.message('phrase', { from: 's-b', id: 'hi' });
+    room.message('chat', { from: 's-b', text: '안녕' });
+    off();
+    room.message('phrase', { from: 's-b', id: 'bye' });
+    expect(phrases).toEqual(['s-b:hi']);
+  });
+});
+
+describe('이동 송신', () => {
+  test('setLocalPose는 80ms마다, 바뀐 값만 move로 보낸다', async () => {
+    const { room, handle } = await joined();
+    room.patch((s) => s.players.set('s-me', fakePlayer('s-me', 9, 21)));
+    handle.setLocalPose({ x: 9, z: 21, ry: 0 }, 0);
+    expect(room.sent).toEqual([]);
+    handle.setLocalPose({ x: 9.1, z: 21, ry: 0 }, 10);
+    handle.setLocalPose({ x: 9.2, z: 21, ry: 0 }, 50);
+    handle.setLocalPose({ x: 9.3, z: 21, ry: 0 }, 100);
+    expect(room.sent).toEqual([
+      ['move', { x: 9.1, z: 21, ry: 0 }],
+      ['move', { x: 9.3, z: 21, ry: 0 }],
+    ]);
+  });
+
+  test('서버가 이동을 거부하면 구독자에게 되돌릴 위치를 알리고 그 자리는 다시 보내지 않는다', async () => {
+    const { room, handle } = await joined();
+    room.patch((s) => s.players.set('s-me', fakePlayer('s-me', 9, 21)));
+    const back: number[] = [];
+    handle.onEvent('position', (p) => back.push(p.x));
+    handle.setLocalPose({ x: 20, z: 21, ry: 0 }, 0);
+    room.message('position', { x: 9, z: 21, ry: 0 });
+    handle.setLocalPose({ x: 9, z: 21, ry: 0 }, 500);
+    expect(back).toEqual([9]);
+    expect(room.sent).toHaveLength(1);
+  });
+
+  test('send는 메시지 이름·모양 그대로 보낸다', async () => {
+    const { room, handle } = await joined();
+    handle.send('phrase', { id: 'hi' });
+    handle.send('chat', { text: '안녕' });
+    expect(room.sent).toEqual([
+      ['phrase', { id: 'hi' }],
+      ['chat', { text: '안녕' }],
+    ]);
+  });
+});
+
+describe('연결 상태·재접속', () => {
+  test('끊기면 reconnecting, SDK가 다시 붙으면 connected로 돌아오고 새 토큰을 저장한다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const { room, handle } = await joined();
+    const statuses: string[] = [];
+    handle.onStatus((s) => statuses.push(s));
+    room.drop();
+    room.reconnected('r1:tok-2');
+    await vi.runAllTimersAsync();
+    expect(statuses).toEqual(['reconnecting', 'connected']);
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_TOKEN_KEY) ?? '{}') as { token?: string };
+    expect(saved.token).toBe('r1:tok-2');
+    vi.useRealTimers();
+  });
+
+  test('다른 곳에서 같은 주민으로 들어와 밀려나면(4100) 재접속하지 않고 replaced로 닫힌다', async () => {
+    const { room, handle } = await joined();
+    const closed: (string | undefined)[] = [];
+    handle.onStatus((s, reason) => {
+      if (s === 'closed') closed.push(reason);
+    });
+    room.closed(ROOM_CLOSE_REPLACED);
+    await Promise.resolve();
+    expect(closed).toEqual(['replaced']);
+    expect(sdk.reconnect).not.toHaveBeenCalled();
+    expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(ROOM_TOKEN_KEY)).toBe(null);
+  });
+
+  test('SDK 자동 재접속이 실패하면 토큰 재접속 → 새 입장 순으로 되살리고 새 방으로 갈아탄다', async () => {
+    const { room, handle } = await joined();
+    room.patch((s) => {
+      s.players.set('s-me', fakePlayer('s-me'));
+      s.players.set('s-b', fakePlayer('s-b'));
+    });
+    const removed: string[] = [];
+    const added: string[] = [];
+    handle.on('playerRemove', (id) => removed.push(id));
+    handle.on('playerAdd', (p) => added.push(p.id));
+    const statuses: string[] = [];
+    handle.onStatus((s) => statuses.push(s));
+
+    sdk.reconnect.mockRejectedValueOnce(new Error('expired'));
+    const fresh = new FakeRoom('r1', 's-me2');
+    sdk.joinOrCreate.mockResolvedValueOnce(fresh);
+    room.closed(4003);
+    await vi.waitFor(() => expect(statuses).toEqual(['reconnecting', 'connected']));
+    expect(sdk.reconnect).toHaveBeenCalledWith('r1:tok-s-me');
+    expect(handle.sessionId).toBe('s-me2');
+    expect(removed.sort()).toEqual(['s-b', 's-me']);
+    fresh.patch((s) => s.players.set('s-me2', fakePlayer('s-me2')));
+    expect(added).toEqual(['s-me', 's-b', 's-me2']);
+  });
+
+  test('leave()는 동의 퇴장: 재접속하지 않고 토큰을 지운다', async () => {
+    const { room, handle } = await joined();
+    const closed: (string | undefined)[] = [];
+    handle.onStatus((s, reason) => {
+      if (s === 'closed') closed.push(reason);
+    });
+    await handle.leave();
+    expect(room.leave).toHaveBeenCalledWith(true);
+    expect(closed).toEqual(['left']);
+    expect(sdk.reconnect).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(ROOM_TOKEN_KEY)).toBe(null);
+  });
+});

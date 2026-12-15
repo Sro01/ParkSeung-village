@@ -1,5 +1,5 @@
-import { MINIGAME_IDS, type MinigameId } from '@psv/shared';
-import { Settings as SettingsIcon, Smartphone, Trophy } from 'lucide-react';
+import { MAPS, MINIGAME_IDS, type MinigameId, type Vec2 } from '@psv/shared';
+import { LogOut, Smartphone, Users } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { playBgm } from '@/audio/audio';
@@ -8,14 +8,17 @@ import { installMobileGuards } from '@/platform/mobileGuards';
 import { PwaHint } from '@/platform/PwaHint';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
 import { startProgressSync, useProgressStore } from '@/store/progress';
+import { getRoomHandle, leaveRoom, resumeRoom, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 import { GameCanvas } from '@/ui/components/GameCanvas';
-import { Panel } from '@/ui/components/Panel';
 import { GameToaster } from '@/ui/components/Toast';
+import { ChatPanel } from '@/ui/screens/ChatPanel';
+import { Lobby } from '@/ui/screens/Lobby';
 import { MinigameHud } from '@/ui/screens/MinigameHud';
 import { MinigameResult } from '@/ui/screens/MinigameResult';
+import { Minimap, type MinimapHandle } from '@/ui/screens/Minimap';
 import { Onboarding } from '@/ui/screens/Onboarding';
 import { Rankings } from '@/ui/screens/Rankings';
 import { Settings } from '@/ui/screens/Settings';
@@ -49,6 +52,8 @@ export function App() {
   useEffect(() => {
     // 첫 입력 전에는 오디오 모듈이 기억만 해 두었다가 첫 탭에 튼다
     playBgm();
+    // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다
+    resumeRoom();
     return startProgressSync();
   }, []);
 
@@ -64,11 +69,12 @@ export function App() {
         <main
           className={cn(
             'safe-top safe-right safe-bottom safe-left absolute inset-0',
-            screen === 'minigame' && 'pointer-events-none',
+            (screen === 'minigame' || screen === 'sandbox') && 'pointer-events-none',
           )}
         >
           {screen === 'onboarding' && <Onboarding />}
-          {screen === 'lobby' && <LobbyPlaceholder />}
+          {screen === 'lobby' && <Lobby />}
+          {screen === 'sandbox' && <SandboxScreen />}
           {screen === 'minigame' && <MinigameHud />}
           {screen === 'minigameResult' && <MinigameResult />}
           {screen === 'rankings' && <Rankings />}
@@ -97,23 +103,81 @@ function useDevMinigameLink() {
   }, [hasProgress]);
 }
 
-function LobbyPlaceholder() {
-  const nickname = useProgressStore((s) => s.progress?.nickname);
-  const openSettings = useSessionStore((s) => s.setSettingsOpen);
-  const openRankings = useSessionStore((s) => s.openRankings);
+const MINIMAP_INTERVAL_MS = 200;
+
+/**
+ * 방에 연결된 최소 화면(3D 없음). 샌드박스 조립 담당이 SandboxHud로 바꾼다.
+ * 미니맵 점은 handle에서 직접 읽어 초당 5번 그린다(React 상태를 거치지 않는다).
+ */
+function SandboxScreen() {
+  const mapId = useRoomStore((s) => s.mapId);
+  const channelLabel = useRoomStore((s) => s.channelLabel);
+  const playerCount = useRoomStore((s) => s.playerCount);
+  const status = useRoomStore((s) => s.status);
+  const revealed = useRoomStore((s) => s.revealed);
+  const selfId = useRoomStore((s) => s.selfId);
+  const minimapRef = useRef<MinimapHandle>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const h = getRoomHandle();
+      if (!h) return;
+      const now = performance.now();
+      const blocked = useRoomStore.getState().blocked;
+      const others: Vec2[] = [];
+      h.state.players.forEach((_, id) => {
+        if (id === h.sessionId || blocked.includes(id)) return;
+        const p = h.sample(id, now);
+        if (p) others.push(p);
+      });
+      const me = h.state.players.get(h.sessionId);
+      minimapRef.current?.draw({
+        me: me ? { x: me.x, z: me.z, ry: me.ry } : null,
+        others,
+        cat: h.sampleCat(now),
+      });
+    }, MINIMAP_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!mapId) return null;
   return (
-    <div className="flex h-full items-center justify-center p-4">
-      <Panel title="박승마을" className="w-80 items-center">
-        <p className="text-xl font-extrabold">{nickname}님, 어서 와요!</p>
-        <GameButton variant="secondary" onClick={() => openSettings(true)}>
-          <SettingsIcon aria-hidden />
-          설정
+    <div
+      data-session-id={selfId ?? undefined}
+      className="pointer-events-none relative h-full w-full select-none"
+    >
+      <div data-ui className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
+        <GameButton
+          variant="secondary"
+          className="h-11 px-3 text-base"
+          onClick={() => void leaveRoom()}
+        >
+          <LogOut aria-hidden />
+          나가기
         </GameButton>
-        <GameButton variant="secondary" onClick={openRankings}>
-          <Trophy aria-hidden />
-          랭킹
-        </GameButton>
-      </Panel>
+        <p className="flex h-11 items-center gap-2 rounded-game border-3 border-ink bg-paper px-3 text-base font-extrabold">
+          <span data-testid="channel-label">{channelLabel}</span>
+          <Users aria-hidden className="size-4" />
+          <span data-testid="player-count" aria-label={`접속 인원 ${playerCount}명`}>
+            {playerCount}명
+          </span>
+        </p>
+      </div>
+      <ChatPanel className="absolute top-16 left-2" />
+      <Minimap
+        ref={minimapRef}
+        map={MAPS[mapId]}
+        portalsOpen={revealed || mapId === 'dong101'}
+        className="absolute top-2 right-2"
+      />
+      {status === 'reconnecting' && (
+        <p
+          role="status"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-game border-3 border-ink bg-accent px-4 py-2 text-lg font-extrabold"
+        >
+          다시 연결하는 중…
+        </p>
+      )}
     </div>
   );
 }

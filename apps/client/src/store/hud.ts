@@ -99,3 +99,19 @@ export function setHudActionHandler(fn: (() => void) | null): void {
 export function pressHudAction(): void {
   actionHandler?.();
 }
+
+// ---- 샌드박스 HUD: 채팅 패널·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
+
+export interface SandboxHudState {
+  chatOpen: boolean;
+  minimapExpanded: boolean;
+  setChatOpen(open: boolean): void;
+  setMinimapExpanded(expanded: boolean): void;
+}
+
+export const useSandboxHud = create<SandboxHudState>()((set) => ({
+  chatOpen: false,
+  minimapExpanded: false,
+  setChatOpen: (chatOpen) => set({ chatOpen }),
+  setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
+}));
