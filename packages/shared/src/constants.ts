@@ -19,3 +19,10 @@ export const RECONNECT_GRACE_SEC = 20;
 export const TIME_ZONE = 'Asia/Seoul';
 export const FLEE_DAYS_PER_SEC = 6;
 export const GROUND_BUGEO_RESPAWN_MS = 45_000;
+/** 씅질이와 상호작용할 수 있는 거리(m). 서버는 위치 동기화 지연만큼 INTERACT_RANGE_SLACK을 더해 본다 */
+export const INTERACT_RANGE = 3;
+export const INTERACT_RANGE_SLACK = 0.5;
+/** "오늘 처음 씅질이 곁" 첫 인사 거리(m) */
+export const GREETING_RANGE = 3;
+/** 친구 마을 자유 채팅 최소 간격. 서버는 이보다 잦은 글을 버린다 */
+export const CHAT_INTERVAL_MS = 1_500;

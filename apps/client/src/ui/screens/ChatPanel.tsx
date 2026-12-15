@@ -1,4 +1,10 @@
-import { CHAT_MAX_LENGTH, cleanChatText, EMOTES, PRESET_PHRASES } from '@psv/shared';
+import {
+  CHAT_INTERVAL_MS,
+  CHAT_MAX_LENGTH,
+  cleanChatText,
+  EMOTES,
+  PRESET_PHRASES,
+} from '@psv/shared';
 import { ChevronUp, MessageCircle, Send, Smile, Type } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useSandboxHud } from '@/store/hud';
@@ -15,8 +21,8 @@ import { GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { PlayerMenu } from './PlayerMenu';
 
-/** 서버는 1.5초에 1번만 받는다. 그동안 보내기 버튼을 막아 버려지는 글을 줄인다 */
-const CHAT_COOLDOWN_MS = 1500;
+/** 서버는 이 간격에 1번만 받는다. 그동안 보내기 버튼을 막아 버려지는 글을 줄인다 */
+const CHAT_COOLDOWN_MS = CHAT_INTERVAL_MS;
 
 const CHIP = 'h-11 shrink-0 px-3 text-base';
 
