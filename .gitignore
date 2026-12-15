@@ -1,0 +1,50 @@
+# 의존성·빌드 산출물
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# 환경 변수
+.env
+.env.*
+!.env.example
+
+# 로컬 DB (Railway 볼륨에만 존재)
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 배포 도구 로컬 상태
+.vercel/
+.railway/
+
+# 원본 자료·레퍼런스 (게임에 쓰는 가공본은 각 앱의 public/ 등에 둔다)
+assets/
+
+# 시험판·설계 작업 문서 (로컬 전용)
+prototype/
+docs/superpowers/
+
+# Blender 자동 백업
+*.blend1
+*.blend2
+
+# 로그
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS·에디터
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Claude Code 로컬 설정
+.claude/settings.local.json
