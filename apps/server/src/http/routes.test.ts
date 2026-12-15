@@ -1,0 +1,547 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createProgress, type PlayerProgress } from '@psv/shared';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { getDb, type Db } from '../db/database';
+import { getPlayerProgress } from '../db/players';
+import { addVillageMember, getVillage, villageCodesOf } from '../db/villages';
+import { createApp } from './routes';
+
+let db: Db;
+let server: Server;
+let base: string;
+
+async function start(corsOrigins?: readonly string[]) {
+  db = getDb(':memory:');
+  server = createServer(createApp({ db, corsOrigins }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+beforeEach(() => start());
+afterEach(async () => {
+  vi.useRealTimers();
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+});
+
+interface Res {
+  status: number;
+  body: unknown;
+  headers: Headers;
+}
+
+async function call(method: string, path: string, body?: unknown, raw?: string): Promise<Res> {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers:
+      body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
+}
+const post = (path: string, body: unknown) => call('POST', path, body);
+const get = (path: string) => call('GET', path);
+
+const BAD = { error: 'BAD_REQUEST' };
+
+function progress(playerId: string, patch: Partial<PlayerProgress> = {}): PlayerProgress {
+  return { ...createProgress(playerId, '고양이집사', 'female', 1000), ...patch };
+}
+
+// Date만 가짜로 돌려 빈도 제한 창을 넘긴다(소켓 타이머는 진짜 그대로).
+let clock = Date.UTC(2026, 11, 16, 3, 0, 0);
+function useClock() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(clock);
+}
+function advance(ms: number) {
+  clock += ms;
+  vi.setSystemTime(clock);
+}
+
+describe('health', () => {
+  test('프로토콜 버전을 알려 준다', async () => {
+    expect(await get('/health')).toMatchObject({ status: 200, body: { ok: true, protocol: 1 } });
+  });
+});
+
+describe('POST /api/players 백업', () => {
+  test('저장하고 ok', async () => {
+    const p = progress('p1', { bugeo: 9 });
+    expect(await post('/api/players', { playerId: 'p1', progress: p })).toMatchObject({
+      status: 200,
+      body: { ok: true },
+    });
+    expect(getPlayerProgress(db, 'p1')).toEqual(p);
+  });
+
+  test('오래된 updatedAt은 무시하지만 응답은 ok', async () => {
+    await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { bugeo: 9, updatedAt: 2000 }),
+    });
+    const res = await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { bugeo: 1, updatedAt: 1500 }),
+    });
+    expect(res).toMatchObject({ status: 200, body: { ok: true } });
+    expect(getPlayerProgress(db, 'p1')?.bugeo).toBe(9);
+  });
+
+  test('모양이 틀린 진행은 400', async () => {
+    const res = await post('/api/players', {
+      playerId: 'p1',
+      progress: { ...progress('p1'), bugeo: '많이' },
+    });
+    expect(res).toMatchObject({ status: 400, body: BAD });
+    expect(await post('/api/players', { playerId: 'p1' })).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(getPlayerProgress(db, 'p1')).toBe(null);
+  });
+
+  test('playerId 불일치는 400', async () => {
+    expect(await post('/api/players', { playerId: 'p2', progress: progress('p1') })).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(getPlayerProgress(db, 'p1')).toBe(null);
+    expect(getPlayerProgress(db, 'p2')).toBe(null);
+  });
+
+  test('허용되지 않는 닉네임은 400', async () => {
+    const res = await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { nickname: '박씅질' }),
+    });
+    expect(res).toMatchObject({ status: 400, body: BAD });
+  });
+});
+
+describe('이전 코드', () => {
+  async function backup(p: PlayerProgress) {
+    expect((await post('/api/players', { playerId: p.playerId, progress: p })).status).toBe(200);
+  }
+
+  test('백업이 없는 플레이어는 404 NO_PLAYER', async () => {
+    expect(await post('/api/players/nobody/transfer-code', {})).toMatchObject({
+      status: 404,
+      body: { error: 'NO_PLAYER' },
+    });
+  });
+
+  test('발급 → 다른 기기에서 transfer → 같은 진행', async () => {
+    const p = progress('p1', { bugeo: 12, biteMarks: ['neck'] });
+    await backup(p);
+    const issued = await post('/api/players/p1/transfer-code', {});
+    expect(issued.status).toBe(200);
+    const { code } = issued.body as { code: string };
+    expect(code).toMatch(/^[23456789A-HJKMNP-Z]{8}$/);
+    expect(await post('/api/transfer', { code })).toEqual(
+      expect.objectContaining({ status: 200, body: { progress: p } }),
+    );
+  });
+
+  test('재발급하면 옛 코드는 404 INVALID_CODE', async () => {
+    await backup(progress('p1'));
+    const first = ((await post('/api/players/p1/transfer-code', {})).body as { code: string }).code;
+    const second = ((await post('/api/players/p1/transfer-code', {})).body as { code: string })
+      .code;
+    expect(await post('/api/transfer', { code: first })).toMatchObject({
+      status: 404,
+      body: { error: 'INVALID_CODE' },
+    });
+    expect((await post('/api/transfer', { code: second })).status).toBe(200);
+  });
+
+  test('소문자·하이픈·공백이 섞여도 된다', async () => {
+    await backup(progress('p1'));
+    const code = ((await post('/api/players/p1/transfer-code', {})).body as { code: string }).code;
+    const messy = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `;
+    expect((await post('/api/transfer', { code: messy })).status).toBe(200);
+  });
+
+  test('혼동 문자·길이 틀림·없는 코드는 404 INVALID_CODE', async () => {
+    for (const code of ['ABCD0EFG', 'ABCDIEFG', 'ABC', '22222222']) {
+      expect(await post('/api/transfer', { code })).toMatchObject({
+        status: 404,
+        body: { error: 'INVALID_CODE' },
+      });
+    }
+  });
+
+  test('본문 모양이 틀리면 400', async () => {
+    expect(await post('/api/transfer', { code: 5 })).toMatchObject({ status: 400, body: BAD });
+    expect(
+      await post('/api/transfer', { code: '22222222', localProgress: { bugeo: 1 } }),
+    ).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+  });
+
+  test('진행이 있는 기기에서 transfer → 큰 값·합집합 병합, playerId 통일, 랭킹·마을 이전', async () => {
+    const remote = progress('remote', {
+      bugeo: 5,
+      affinityPoints: 300,
+      biteMarks: ['neck'],
+      ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+      updatedAt: 5000,
+    });
+    await backup(remote);
+    const local = progress('local', {
+      bugeo: 20,
+      affinityPoints: 100,
+      biteMarks: ['leftArm'],
+      ownedItems: ['top_basic', 'bottom_basic', 'top_vneck_short'],
+      updatedAt: 3000,
+    });
+    await backup(local);
+
+    // 옛 기기 ID로 남긴 랭킹 기록과 마을 참여
+    expect((await post('/api/scores', score('local', 'flee366', 50, 60_000))).body).toMatchObject({
+      accepted: true,
+    });
+    const villageCode = (
+      (await post('/api/villages', { playerId: 'local' })).body as { code: string }
+    ).code;
+
+    const code = ((await post('/api/players/remote/transfer-code', {})).body as { code: string })
+      .code;
+    const res = await post('/api/transfer', { code, localProgress: local });
+    expect(res.status).toBe(200);
+    const merged = (res.body as { progress: PlayerProgress }).progress;
+    expect(merged.playerId).toBe('remote');
+    expect(merged.bugeo).toBe(20);
+    expect(merged.affinityPoints).toBe(300);
+    expect([...merged.biteMarks].sort()).toEqual(['leftArm', 'neck']);
+    expect([...merged.ownedItems].sort()).toEqual([
+      'bottom_basic',
+      'hat_straw',
+      'top_basic',
+      'top_vneck_short',
+    ]);
+
+    expect(getPlayerProgress(db, 'remote')).toEqual(merged);
+    expect(getPlayerProgress(db, 'local')).toBe(null);
+
+    const rankings = await get('/api/rankings/flee366?scope=global&playerId=remote');
+    expect(rankings.body).toMatchObject({
+      entries: [{ score: 50, rank: 1 }],
+      me: { score: 50, rank: 1 },
+    });
+    expect(villageCodesOf(db, 'remote')).toEqual([villageCode]);
+    expect(villageCodesOf(db, 'local')).toEqual([]);
+  });
+
+  test('같은 기기 ID의 진행을 넣어도 지우지 않는다', async () => {
+    const p = progress('p1', { bugeo: 4 });
+    await backup(p);
+    const code = ((await post('/api/players/p1/transfer-code', {})).body as { code: string }).code;
+    const res = await post('/api/transfer', { code, localProgress: p });
+    expect(res.status).toBe(200);
+    expect(getPlayerProgress(db, 'p1')).toEqual(p);
+  });
+});
+
+describe('마을', () => {
+  test('만들고 조회, 소문자 코드도 된다', async () => {
+    const created = await post('/api/villages', { playerId: 'p1' });
+    expect(created.status).toBe(200);
+    const { code } = created.body as { code: string };
+    expect(code).toMatch(/^[23456789A-HJKMNP-Z]{6}$/);
+    expect(await get(`/api/villages/${code.toLowerCase()}`)).toMatchObject({
+      status: 200,
+      body: { code, plays: 0, revealedAt: null },
+    });
+  });
+
+  test('없는 코드·혼동 문자는 404 NO_VILLAGE이고 마을이 생기지 않는다', async () => {
+    const count = () =>
+      db.prepare<[], { n: number }>('SELECT COUNT(*) AS n FROM villages').get()?.n;
+    for (const code of ['ZZZZZZ', 'ABC0DE', 'abc', '']) {
+      expect(await get(`/api/villages/${code}`)).toMatchObject({
+        status: 404,
+        body: code === '' ? expect.anything() : { error: 'NO_VILLAGE' },
+      });
+    }
+    expect(count()).toBe(0);
+  });
+
+  test('플레이어당 1분에 3번까지 만든다', async () => {
+    useClock();
+    for (let i = 0; i < 3; i++)
+      expect((await post('/api/villages', { playerId: 'p1' })).status).toBe(200);
+    expect(await post('/api/villages', { playerId: 'p1' })).toMatchObject({
+      status: 429,
+      body: { error: 'RATE_LIMITED' },
+    });
+    expect((await post('/api/villages', { playerId: 'p2' })).status).toBe(200);
+    advance(60_001);
+    expect((await post('/api/villages', { playerId: 'p1' })).status).toBe(200);
+  });
+
+  test('playerId가 없으면 400', async () => {
+    expect(await post('/api/villages', {})).toMatchObject({ status: 400, body: BAD });
+  });
+});
+
+function score(
+  playerId: string,
+  game: 'flee366' | 'patChallenge' | 'findSeungjil',
+  value: number,
+  durationMs: number,
+  villageCode?: string,
+) {
+  return {
+    playerId,
+    nickname: `주민${playerId}`.slice(0, 10),
+    game,
+    score: value,
+    durationMs,
+    villageCode,
+  };
+}
+
+describe('POST /api/scores', () => {
+  test('불가능한 점수는 accepted:false이고 랭킹·발전도 불변', async () => {
+    const code = ((await post('/api/villages', { playerId: 'p1' })).body as { code: string }).code;
+    const res = await post('/api/scores', score('p1', 'patChallenge', 201, 10_000, code));
+    expect(res).toMatchObject({ status: 200, body: { accepted: false } });
+    expect(res.body).not.toHaveProperty('village');
+    expect((await get('/api/rankings/patChallenge')).body).toEqual({ entries: [] });
+    expect(getVillage(db, code)?.plays).toBe(0);
+  });
+
+  test('최고 기록만 유지하고 rankGlobal을 준다', async () => {
+    useClock();
+    expect((await post('/api/scores', score('p1', 'patChallenge', 120, 10_000))).body).toEqual({
+      accepted: true,
+      rankGlobal: 1,
+    });
+    advance(5000);
+    expect(
+      (await post('/api/scores', score('p2', 'patChallenge', 150, 10_000))).body,
+    ).toMatchObject({
+      rankGlobal: 1,
+    });
+    advance(5000);
+    expect((await post('/api/scores', score('p1', 'patChallenge', 90, 10_000))).body).toMatchObject(
+      {
+        accepted: true,
+        rankGlobal: 2,
+      },
+    );
+    const r = (await get('/api/rankings/patChallenge')).body as { entries: { score: number }[] };
+    expect(r.entries.map((e) => e.score)).toEqual([150, 120]);
+  });
+
+  test('씅질이 찾기는 낮을수록 위', async () => {
+    await post('/api/scores', score('p1', 'findSeungjil', 30.5, 31_000));
+    await post('/api/scores', score('p2', 'findSeungjil', 12.25, 13_000));
+    const r = (await get('/api/rankings/findSeungjil')).body as { entries: { score: number }[] };
+    expect(r.entries.map((e) => e.score)).toEqual([12.25, 30.5]);
+  });
+
+  test('구성원의 10판째 revealedNow, 11판째는 아님', async () => {
+    useClock();
+    const code = ((await post('/api/villages', { playerId: 'p1' })).body as { code: string }).code;
+    const results = [];
+    for (let i = 0; i < 11; i++) {
+      advance(5000);
+      const res = await post(
+        '/api/scores',
+        score('p1', 'patChallenge', 10 + i, 10_000, code.toLowerCase()),
+      );
+      results.push((res.body as { village?: unknown }).village);
+    }
+    expect(results[0]).toEqual({ plays: 1, revealedNow: false, decorationIndex: 0 });
+    expect(results[9]).toEqual({ plays: 10, revealedNow: true, decorationIndex: 9 });
+    expect(results[10]).toEqual({ plays: 11, revealedNow: false, decorationIndex: null });
+    expect(getVillage(db, code)).toMatchObject({ plays: 11, revealedAt: clock - 5000 });
+  });
+
+  test('구성원이 아니면 점수는 받되 발전도 불변', async () => {
+    const code = ((await post('/api/villages', { playerId: 'p1' })).body as { code: string }).code;
+    const res = await post('/api/scores', score('stranger', 'patChallenge', 50, 10_000, code));
+    expect(res).toMatchObject({ status: 200, body: { accepted: true, rankGlobal: 1 } });
+    expect(res.body).not.toHaveProperty('village');
+    expect(getVillage(db, code)?.plays).toBe(0);
+  });
+
+  test('나중에 들어온 구성원의 판은 반영된다', async () => {
+    const code = ((await post('/api/villages', { playerId: 'p1' })).body as { code: string }).code;
+    addVillageMember(db, code, 'p2', Date.now());
+    const res = await post('/api/scores', score('p2', 'patChallenge', 50, 10_000, code));
+    expect(res.body).toMatchObject({ village: { plays: 1 } });
+  });
+
+  test('같은 playerId가 10초에 3번을 넘기면 429', async () => {
+    useClock();
+    for (let i = 0; i < 3; i++) {
+      expect((await post('/api/scores', score('p1', 'patChallenge', 10, 10_000))).status).toBe(200);
+    }
+    expect(await post('/api/scores', score('p1', 'patChallenge', 10, 10_000))).toMatchObject({
+      status: 429,
+      body: { error: 'RATE_LIMITED' },
+    });
+    expect((await post('/api/scores', score('p2', 'patChallenge', 10, 10_000))).status).toBe(200);
+    advance(10_001);
+    expect((await post('/api/scores', score('p1', 'patChallenge', 10, 10_000))).status).toBe(200);
+  });
+
+  test('모르는 게임·숫자 아닌 점수·허용 안 되는 닉네임은 400', async () => {
+    expect(
+      await post('/api/scores', { ...score('p1', 'patChallenge', 1, 10_000), game: 'golf' }),
+    ).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(
+      await post('/api/scores', { ...score('p1', 'patChallenge', 1, 10_000), score: '1' }),
+    ).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(
+      await post('/api/scores', { ...score('p1', 'patChallenge', 1, 10_000), nickname: '이장님' }),
+    ).toMatchObject({ status: 400, body: BAD });
+  });
+});
+
+describe('GET /api/rankings', () => {
+  interface Entry {
+    nickname: string;
+    playerId: string;
+    score: number;
+    rank: number;
+  }
+  const rankings = async (q: string) =>
+    (await get(`/api/rankings/${q}`)).body as { entries: Entry[]; me?: Entry };
+
+  test('상위 50개로 자르고, me는 50위 밖이어도 순위를 준다', async () => {
+    useClock();
+    for (let i = 0; i < 55; i++) {
+      advance(1);
+      await post('/api/scores', score(`p${String(i).padStart(2, '0')}`, 'patChallenge', i, 10_000));
+    }
+    const r = await rankings('patChallenge?scope=global&playerId=p00');
+    expect(r.entries).toHaveLength(50);
+    expect(r.entries[0]).toMatchObject({ score: 54, rank: 1, nickname: '주민p54' });
+    expect(r.entries.map((e) => e.score)).toEqual([...Array(50).keys()].map((i) => 54 - i));
+    expect(r.me).toMatchObject({ score: 0, rank: 55 });
+  });
+
+  test('playerId 자리에는 전체 ID 대신 앞 4자리 꼬리표만 내려 준다', async () => {
+    await post('/api/scores', score('abcd-1234-secret', 'patChallenge', 10, 10_000));
+    const r = await rankings('patChallenge?playerId=abcd-1234-secret');
+    expect(r.entries[0]?.playerId).toBe('abcd');
+    expect(r.me?.playerId).toBe('abcd');
+  });
+
+  test('기록이 없으면 me를 생략', async () => {
+    expect(await rankings('patChallenge?playerId=nobody')).toEqual({ entries: [] });
+  });
+
+  test('친구 범위: 마을을 공유하지 않는 사람은 안 보인다', async () => {
+    const a = ((await post('/api/villages', { playerId: 'me' })).body as { code: string }).code;
+    addVillageMember(db, a, 'friend', 1);
+    const b = ((await post('/api/villages', { playerId: 'stranger' })).body as { code: string })
+      .code;
+    addVillageMember(db, b, 'friendOfFriend', 1);
+    addVillageMember(db, b, 'friend', 1);
+    for (const [id, s] of [
+      ['me', 10],
+      ['friend', 30],
+      ['stranger', 50],
+      ['friendOfFriend', 40],
+    ] as const) {
+      await post('/api/scores', score(id, 'patChallenge', s, 10_000));
+    }
+    const r = await rankings('patChallenge?scope=friends&playerId=me');
+    expect(r.entries.map((e) => [e.nickname, e.rank])).toEqual([
+      ['주민friend', 1],
+      ['주민me', 2],
+    ]);
+    expect(r.me).toMatchObject({ rank: 2 });
+  });
+
+  test('일일 범위는 오늘(KST) 기록만', async () => {
+    useClock();
+    await post('/api/scores', score('p1', 'findSeungjil', 10, 11_000));
+    advance(24 * 3600 * 1000);
+    await post('/api/scores', score('p2', 'findSeungjil', 20, 21_000));
+    expect((await rankings('findSeungjil?period=today')).entries.map((e) => e.score)).toEqual([20]);
+    expect((await rankings('findSeungjil?period=all')).entries.map((e) => e.score)).toEqual([
+      10, 20,
+    ]);
+    expect((await rankings('findSeungjil')).entries.map((e) => e.score)).toEqual([10, 20]);
+  });
+
+  test('잘못된 질의는 400', async () => {
+    expect(await get('/api/rankings/golf')).toMatchObject({ status: 400, body: BAD });
+    expect(await get('/api/rankings/flee366?scope=friends')).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(await get('/api/rankings/flee366?scope=everyone')).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+    expect(await get('/api/rankings/flee366?period=week')).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+  });
+});
+
+describe('본문·CORS', () => {
+  test('잘못된 JSON은 400', async () => {
+    expect(await call('POST', '/api/players', undefined, '{"playerId":')).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+  });
+
+  test('64KB를 넘는 본문은 400', async () => {
+    const big = progress('p1', {
+      ownedItems: Array.from({ length: 5000 }, (_, i) => `item-${i}-xxxxxxxx`),
+    });
+    expect(await post('/api/players', { playerId: 'p1', progress: big })).toMatchObject({
+      status: 400,
+      body: BAD,
+    });
+  });
+
+  test('사전 요청(OPTIONS)에 204와 허용 헤더', async () => {
+    const res = await fetch(`${base}/api/players`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://192.168.0.5:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-origin')).toBe('http://192.168.0.5:5173');
+    expect(res.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain(
+      'content-type',
+    );
+  });
+
+  test('CORS_ORIGIN을 정하면 그 출처만 돌려준다', async () => {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+    await start(['https://psv.vercel.app']);
+    const allowed = await fetch(`${base}/health`, {
+      headers: { Origin: 'https://psv.vercel.app' },
+    });
+    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://psv.vercel.app');
+    const other = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
+    expect(other.headers.get('access-control-allow-origin')).not.toBe('https://evil.example');
+  });
+});

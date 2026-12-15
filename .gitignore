@@ -18,6 +18,8 @@ coverage/
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite-wal
+*.sqlite-shm
 
 # 배포 도구 로컬 상태
 .vercel/

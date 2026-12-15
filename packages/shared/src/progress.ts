@@ -1,27 +1,37 @@
-import type { BodyPart, Gender, InteractionId, MinigameId } from './ids';
+import { z } from 'zod';
+import { BODY_PARTS, GENDERS, INTERACTION_IDS, MINIGAME_IDS } from './ids';
+import type { Gender } from './ids';
 import { DEFAULT_OUTFIT } from './wardrobe';
 
-export interface PlayerProgress {
-  version: 1;
-  playerId: string;
-  nickname: string;
-  gender: Gender;
-  outfit: { top: string; bottom: string; hat: string | null };
-  bugeo: number;
-  churu: number;
-  affinityPoints: number;
-  affinityDay: {
-    dayKey: string;
-    gained: number;
-    perInteraction: Partial<Record<InteractionId | 'dailyGreeting' | 'findSuccess', number>>;
-  };
-  biteMarks: BodyPart[];
-  ownedItems: string[];
-  villageCodes: string[];
-  revealSeen: string[];
-  bestScores: Partial<Record<MinigameId, number>>;
-  updatedAt: number;
-}
+const count = z.number().int().nonnegative();
+
+// 기기 저장·서버 백업·이전 코드 병합이 모두 이 모양으로 검증한다. 타입도 여기서 나온다.
+export const playerProgressSchema = z.object({
+  version: z.literal(1),
+  playerId: z.string().min(1).max(64),
+  nickname: z.string(),
+  gender: z.enum(GENDERS),
+  outfit: z.object({ top: z.string(), bottom: z.string(), hat: z.string().nullable() }),
+  bugeo: count,
+  churu: count,
+  affinityPoints: count,
+  affinityDay: z.object({
+    dayKey: z.string(),
+    gained: count,
+    perInteraction: z.partialRecord(
+      z.enum([...INTERACTION_IDS, 'dailyGreeting', 'findSuccess']),
+      count,
+    ),
+  }),
+  biteMarks: z.array(z.enum(BODY_PARTS)),
+  ownedItems: z.array(z.string()),
+  villageCodes: z.array(z.string()),
+  revealSeen: z.array(z.string()),
+  bestScores: z.partialRecord(z.enum(MINIGAME_IDS), z.number()),
+  updatedAt: z.number(),
+});
+
+export type PlayerProgress = z.infer<typeof playerProgressSchema>;
 
 // 처음 만난 씅질이에게 바로 북어를 드려 볼 수 있게 몇 개 쥐여 준다.
 export const STARTING_BUGEO = 3;
