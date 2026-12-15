@@ -10,6 +10,16 @@ const MEOW_URL = '/audio/meow.mp3';
 const FULL_GAIN_DIST = 4;
 const SILENT_DIST = 30;
 
+/** 주소 ?mute=1, 자동화 브라우저, 빌드 변수 VITE_MUTE=1 중 하나면 소리를 아예 내지 않는다(저장된 설정과 별개). */
+export function isForceMuted(search: string, webdriver: boolean, envFlag: string | undefined): boolean {
+  return webdriver || envFlag === '1' || new URLSearchParams(search).get('mute') === '1';
+}
+
+function forceMuted(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isForceMuted(window.location.search, navigator.webdriver === true, import.meta.env.VITE_MUTE);
+}
+
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 
 /** 가까우면 1, 30m에서 0으로 줄어드는 거리 감쇠. */
@@ -84,7 +94,7 @@ function applyMaster(): void {
 
 function getCtx(): AudioContext | null {
   if (ctx) return ctx;
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || forceMuted()) return null;
   const Ctor =
     window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return null;

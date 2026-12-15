@@ -7,6 +7,7 @@ import {
   playBgm,
   purr,
   hiss,
+  isForceMuted,
   setAudioSettings,
   setListener,
   stopBgm,
@@ -103,5 +104,22 @@ describe('AudioContext가 없는 환경', () => {
       hiss();
       stopBgm();
     }).not.toThrow();
+  });
+});
+
+describe('isForceMuted', () => {
+  it('?mute=1 이면 true', () => {
+    expect(isForceMuted('?mute=1', false, undefined)).toBe(true);
+    expect(isForceMuted('?debug&mute=1', false, undefined)).toBe(true);
+  });
+  it('webdriver 이면 true', () => {
+    expect(isForceMuted('', true, undefined)).toBe(true);
+  });
+  it('VITE_MUTE=1 이면 true', () => {
+    expect(isForceMuted('', false, '1')).toBe(true);
+  });
+  it('아무것도 없거나 mute=0 이면 false', () => {
+    expect(isForceMuted('', false, undefined)).toBe(false);
+    expect(isForceMuted('?mute=0', false, '0')).toBe(false);
   });
 });

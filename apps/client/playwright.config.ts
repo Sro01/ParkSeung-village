@@ -13,9 +13,14 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './node_modules/.e2e-results',
   reporter: 'list',
-  use: { baseURL, trace: 'retain-on-failure' },
+  use: { baseURL, trace: 'retain-on-failure', headless: true },
   projects: [
-    { name: 'chromium-phone', use: { ...devices['Desktop Chrome'], ...phoneLandscape } },
+    { name: 'chromium-phone', use: {
+        ...devices['Desktop Chrome'],
+        ...phoneLandscape,
+        launchOptions: { args: ['--mute-audio'] },
+      },
+    },
     { name: 'webkit-phone', use: { ...devices['Desktop Safari'], ...phoneLandscape } },
   ],
   webServer: {
