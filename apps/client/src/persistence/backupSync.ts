@@ -1,0 +1,51 @@
+import type { PlayerProgress } from '@psv/shared';
+import { api } from '@/net/api';
+
+export const BACKUP_DELAY_MS = 5000;
+
+let pending: PlayerProgress | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+async function flush(): Promise<void> {
+  timer = null;
+  const p = pending;
+  if (!p) return;
+  pending = null;
+  const ok = await api.backupProgress(p).then(
+    (res) => res.ok,
+    () => false,
+  );
+  // 실패한 값은 새 타이머 없이 쥐고만 있다가 다음 변경이나 탭 가림 때 함께 보낸다
+  if (!ok && pending === null) pending = p;
+}
+
+// 첫 변경부터 5초 뒤에 그 사이 마지막 진행 하나만 보낸다(계속 바뀌어도 5초마다 한 번은 나간다)
+export function scheduleBackup(p: PlayerProgress): void {
+  pending = p;
+  timer ??= setTimeout(() => void flush(), BACKUP_DELAY_MS);
+}
+
+export function cancelPendingBackup(): void {
+  pending = null;
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+}
+
+function flushOnHide(): void {
+  const p = pending;
+  if (!p) return;
+  cancelPendingBackup();
+  api.sendBackupKeepalive(p);
+}
+
+export function installBackupOnHide(): () => void {
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') flushOnHide();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', flushOnHide);
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', flushOnHide);
+  };
+}

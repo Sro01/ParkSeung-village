@@ -1,0 +1,235 @@
+import {
+  checkNickname,
+  DEFAULT_OUTFIT,
+  OUTFIT_ITEMS,
+  type Gender,
+  type Outfit,
+  type PlayerProgress,
+} from '@psv/shared';
+import { Copy, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { getAudioSettings, setAudioSettings } from '@/audio/audio';
+import { issueTransferCode, useProgressStore } from '@/store/progress';
+import { useSessionStore } from '@/store/session';
+import { GameButton } from '@/ui/components/GameButton';
+import { toast } from '@/ui/components/Toast';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/ui/shadcn/dialog';
+import { Slider } from '@/ui/shadcn/slider';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
+import { GenderPicker, NicknameField } from './Onboarding';
+import { TransferCodeDialog } from './TransferCode';
+
+/** 어디서든 `useSessionStore.getState().setSettingsOpen(true)`로 연다. App이 한 번만 그린다 */
+export function Settings() {
+  const open = useSessionStore((s) => s.settingsOpen);
+  const setOpen = useSessionStore((s) => s.setSettingsOpen);
+  const [transferOpen, setTransferOpen] = useState(false);
+  // 대화상자를 닫았다 열어도 방금 발급한 코드는 다시 보이게 여기 둔다
+  const [issuedCode, setIssuedCode] = useState<string | null>(null);
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="w-[min(40rem,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-2rem))] gap-2 p-4">
+          <DialogTitle className="text-xl">설정</DialogTitle>
+          <DialogDescription className="sr-only">소리, 내 정보, 이전 코드</DialogDescription>
+          <Tabs defaultValue="sound" orientation="vertical" className="flex-row gap-4">
+            <TabsList className="h-fit shrink-0 flex-col">
+              <TabsTrigger value="sound">소리</TabsTrigger>
+              <TabsTrigger value="profile">내 정보</TabsTrigger>
+              <TabsTrigger value="transfer">이전 코드</TabsTrigger>
+              <TabsTrigger value="home">홈 화면</TabsTrigger>
+            </TabsList>
+            <div className="min-w-0 flex-1">
+              <TabsContent value="sound">
+                <SoundSettings />
+              </TabsContent>
+              <TabsContent value="profile">
+                <ProfileSettings />
+              </TabsContent>
+              <TabsContent value="transfer">
+                <TransferSettings
+                  code={issuedCode}
+                  onIssued={setIssuedCode}
+                  onEnterCode={() => setTransferOpen(true)}
+                />
+              </TabsContent>
+              <TabsContent value="home">
+                <HomeScreenGuide />
+              </TabsContent>
+            </div>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
+      <TransferCodeDialog
+        open={transferOpen}
+        onOpenChange={setTransferOpen}
+        onApplied={() => setIssuedCode(null)}
+      />
+    </>
+  );
+}
+
+function SoundSettings() {
+  // 오디오 모듈이 설정의 주인이라 화면은 처음 값만 읽어 온다
+  const [initial] = useState(getAudioSettings);
+  const [muted, setMuted] = useState(initial.muted);
+  const toggle = () => {
+    setMuted(!muted);
+    setAudioSettings({ muted: !muted });
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <GameButton
+        variant={muted ? 'secondary' : 'primary'}
+        aria-pressed={!muted}
+        onClick={toggle}
+        className="self-start"
+      >
+        {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
+        {muted ? '소리 꺼짐' : '소리 켜짐'}
+      </GameButton>
+      <div className="flex flex-col gap-1">
+        <span id="volume-label" className="text-base font-extrabold">
+          음량
+        </span>
+        <Slider
+          aria-labelledby="volume-label"
+          defaultValue={[Math.round(initial.volume * 100)]}
+          onValueChange={([v]) => setAudioSettings({ volume: (v ?? 0) / 100 })}
+          disabled={muted}
+        />
+      </div>
+    </div>
+  );
+}
+
+function fitOutfitToGender(outfit: Outfit, gender: Gender): Outfit {
+  const fits = (id: string | null) => {
+    const item = OUTFIT_ITEMS.find((i) => i.id === id);
+    return !item || item.gender === 'any' || item.gender === gender;
+  };
+  return {
+    top: fits(outfit.top) ? outfit.top : DEFAULT_OUTFIT.top,
+    bottom: fits(outfit.bottom) ? outfit.bottom : DEFAULT_OUTFIT.bottom,
+    hat: fits(outfit.hat) ? outfit.hat : DEFAULT_OUTFIT.hat,
+  };
+}
+
+function ProfileSettings() {
+  const progress = useProgressStore((s) => s.progress);
+  const update = useProgressStore((s) => s.update);
+  const [nickname, setNickname] = useState(progress?.nickname ?? '');
+  if (!progress) return <p className="font-bold">아직 주민 등록 전이에요.</p>;
+
+  const trimmed = nickname.trim();
+  const canRename = trimmed !== progress.nickname && checkNickname(trimmed) === null;
+  const rename = () => {
+    update((p) => ({ ...p, nickname: trimmed }));
+    toast.success('닉네임을 바꿨어요');
+  };
+  const changeGender = (gender: Gender) => {
+    if (gender === progress.gender) return;
+    update((p): PlayerProgress => ({ ...p, gender, outfit: fitOutfitToGender(p.outfit, gender) }));
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <NicknameField value={nickname} onChange={setNickname} />
+        </div>
+        <GameButton disabled={!canRename} onClick={rename} className="mt-7 shrink-0">
+          바꾸기
+        </GameButton>
+      </div>
+      <span className="text-base font-extrabold">성별</span>
+      <GenderPicker value={progress.gender} onChange={changeGender} />
+    </div>
+  );
+}
+
+function TransferSettings({
+  code,
+  onIssued,
+  onEnterCode,
+}: {
+  code: string | null;
+  onIssued: (code: string) => void;
+  onEnterCode: () => void;
+}) {
+  const hasProgress = useProgressStore((s) => s.progress !== null);
+  const [busy, setBusy] = useState(false);
+
+  const issue = async () => {
+    setBusy(true);
+    const res = await issueTransferCode();
+    setBusy(false);
+    if (res.ok) onIssued(res.data);
+    else if (res.error === 'NETWORK')
+      toast.error('서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요');
+    else toast.error('코드를 발급하지 못했어요. 잠시 뒤 다시 해 주세요');
+  };
+  const copy = async () => {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success('코드를 복사했어요');
+    } catch {
+      toast.error('복사하지 못했어요. 코드를 적어 두세요');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm leading-snug font-bold text-ink/80">
+        다른 기기나 홈 화면 앱에서 이 코드를 넣으면 지금 진행을 그대로 이어 갈 수 있어요.
+      </p>
+      {code && (
+        <div className="flex items-center gap-2">
+          <output
+            aria-label="발급한 이전 코드"
+            className="flex h-12 flex-1 items-center justify-center rounded-game border-3 border-ink bg-secondary font-mono text-2xl font-black tracking-[0.25em]"
+          >
+            {code.slice(0, 4)}-{code.slice(4)}
+          </output>
+          <GameButton variant="secondary" onClick={() => void copy()} className="shrink-0">
+            <Copy aria-hidden />
+            복사
+          </GameButton>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <GameButton disabled={!hasProgress || busy} onClick={() => void issue()}>
+          <RefreshCw aria-hidden />
+          {busy ? '발급 중…' : code ? '재발급' : '코드 발급'}
+        </GameButton>
+        <GameButton variant="secondary" onClick={onEnterCode}>
+          <KeyRound aria-hidden />
+          코드 입력
+        </GameButton>
+      </div>
+      <p className="text-sm font-bold text-danger-deep">재발급하면 이전 코드는 못 써요.</p>
+    </div>
+  );
+}
+
+function HomeScreenGuide() {
+  return (
+    <div className="flex flex-col gap-2 text-sm leading-snug font-bold">
+      <p>
+        <b className="text-primary-deep">아이폰</b>: 사파리 아래쪽 공유 버튼 →{' '}
+        <b className="text-primary-deep">홈 화면에 추가</b>
+      </p>
+      <p>
+        <b className="text-primary-deep">안드로이드</b>: 크롬 오른쪽 위 메뉴(⋮) →{' '}
+        <b className="text-primary-deep">홈 화면에 추가</b>
+      </p>
+      <p>주소창 없이 전체 화면으로 즐길 수 있어요.</p>
+      <p className="rounded-game border-3 border-ink bg-accent/40 px-3 py-2">
+        홈 화면 앱은 사파리와 저장 공간이 달라요. 사파리에서 하던 진행을 옮기려면 <b>이전 코드</b>를
+        쓰세요.
+      </p>
+    </div>
+  );
+}

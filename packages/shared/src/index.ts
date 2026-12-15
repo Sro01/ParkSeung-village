@@ -11,3 +11,4 @@ export * from './decorations';
 export * from './progress';
 export * from './codes';
 export * from './maps';
+export * from './nickname';

@@ -23,11 +23,11 @@ const viewportScale = (page: Page) => page.evaluate(() => window.visualViewport?
 
 test('버튼을 60번 빠르게 탭해도 화면이 확대되지 않는다', async ({ page }) => {
   await openShell(page);
-  const { x, y } = await centerOf(page, 'button:has-text("시작하기")');
+  const { x, y } = await centerOf(page, 'button:has-text("남자")');
   for (let i = 0; i < 60; i++) await page.touchscreen.tap(x, y);
   await page.waitForTimeout(600);
   expect(await viewportScale(page)).toBe(1);
-  await expect(page.locator('[data-sonner-toast]').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '남자' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('두 손가락 벌리기로도 확대되지 않는다', async ({ page, browserName }) => {
