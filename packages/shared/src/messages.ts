@@ -22,6 +22,10 @@ export const CHAT_MAX_LENGTH = 60;
 export const ROOM_JOIN_ERRORS = {
   NO_VILLAGE: { code: 404, message: 'NO_VILLAGE' },
   BAD_OPTIONS: { code: 400, message: 'BAD_OPTIONS' },
+  /** 101동: 친구 마을은 그 마을이 반전 전, 공개 채널은 revealSeen에 실제로 반전된 마을이 없음 */
+  NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
+  /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
+  VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
 } as const;
 export type RoomJoinError = keyof typeof ROOM_JOIN_ERRORS;
 
@@ -50,6 +54,9 @@ export function outfitFitsGender(outfit: Outfit, gender: Gender): boolean {
   );
 }
 
+/** 입장 옵션 revealSeen 길이 상한 */
+export const REVEAL_SEEN_MAX = 200;
+
 const levelSchema = z.number().int().min(1).max(AFFINITY_LEVELS.length);
 
 /**
@@ -67,6 +74,8 @@ export const joinOptionsSchema = z.object({
   level: levelSchema,
   /** 북어를 손에 들고 있는지(기기 저장 신고). 3단계 이상이면 씅질이가 먼저 다가온다 */
   holdingBugeo: z.boolean().optional(),
+  /** 반전을 본 마을 코드(기기 진행의 revealSeen). 공개 채널 101동 입장 조건 */
+  revealSeen: z.array(z.string().max(32)).max(REVEAL_SEEN_MAX).optional(),
 });
 export type JoinOptions = z.infer<typeof joinOptionsSchema>;
 
@@ -154,6 +163,8 @@ export interface ServerMessages {
   interactResult: { interaction: InteractionId; ok: boolean; reason?: InteractRejectReason };
   /** 이동이 거부됐을 때 그 주민에게만: 서버가 아는 위치로 되돌린다. */
   position: { x: number; z: number; ry: number };
+  /** 그 마을 10판째: 지금 접속 중인 모두가 동시에 반전 연출을 시작한다(마을마다 한 번) */
+  reveal: { code: string };
 }
 
 // 제어·서식 문자(줄바꿈, 제로폭 공백, 방향 표시 등). 이모지를 잇는 ZWJ(U+200D)는 남긴다.

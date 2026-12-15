@@ -91,12 +91,21 @@ const publicEntry = (e: RankingEntry) => ({
   rank: e.rank,
 });
 
+/** 마을 발전도가 한 판 늘었다는 알림(열린 방에 장식·반전을 반영하는 쪽이 받는다) */
+export interface VillagePlay {
+  plays: number;
+  revealedNow: boolean;
+  decorationIndex: number | null;
+}
+
 export function createApp({
   db,
   corsOrigins = [],
+  onVillagePlay,
 }: {
   db: Db;
   corsOrigins?: readonly string[];
+  onVillagePlay?: (code: string, play: VillagePlay) => void;
 }): Express {
   const app = express();
   const allowScore = rateLimiter(SCORE_RATE);
@@ -180,10 +189,8 @@ export function createApp({
     res.json({ code: village.code, plays: village.plays, revealedAt: village.revealedAt });
   });
 
-  // 마을 발전도를 바꾸는 곳은 이 함수 하나다. 그 마을의 구성원이 한 판만 쌓는다.
-  function applyVillagePlay(rawCode: string, playerId: string, nowMs: number) {
-    const code = normalizeCode(rawCode, VILLAGE_CODE_LENGTH);
-    if (code === null || !isVillageMember(db, code, playerId)) return null;
+  // 읽고 더하고 쓰기를 한 트랜잭션으로 묶어, 같은 마을에 동시에 온 판도 하나씩 쌓이고 반전은 한 번만 난다.
+  const recordVillagePlay = db.transaction((code: string, nowMs: number): VillagePlay | null => {
     const village = getVillage(db, code);
     if (!village) return null;
     const result = recordPlay(village, nowMs);
@@ -193,6 +200,21 @@ export function createApp({
       revealedNow: result.revealedNow,
       decorationIndex: result.decorationIndex,
     };
+  });
+
+  // 마을 발전도를 바꾸는 곳은 이 함수 하나다. 그 마을의 구성원이 한 판만 쌓는다.
+  function applyVillagePlay(rawCode: string, playerId: string, nowMs: number) {
+    const code = normalizeCode(rawCode, VILLAGE_CODE_LENGTH);
+    if (code === null || !isVillageMember(db, code, playerId)) return null;
+    const play = recordVillagePlay(code, nowMs);
+    if (play === null) return null;
+    try {
+      onVillagePlay?.(code, play);
+    } catch (err) {
+      // 점수·발전도는 이미 저장됐다. 방 반영 실패로 응답을 망치지 않는다.
+      console.error('마을 발전도 알림 실패', err);
+    }
+    return play;
   }
 
   app.post('/api/scores', (req, res) => {

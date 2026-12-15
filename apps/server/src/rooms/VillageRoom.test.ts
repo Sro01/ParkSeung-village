@@ -12,7 +12,7 @@ import {
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { createVillage, villageCodesOf } from '../db/villages';
+import { createVillage, saveVillageProgress, villageCodesOf } from '../db/villages';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
@@ -97,8 +97,11 @@ describe('입장', () => {
   });
 
   test('맵이 다르면 다른 공개 채널', async () => {
+    // 공개 채널 101동은 실제로 반전된 마을을 본 적이 있어야 들어간다(Task 11)
+    const revealed = createVillage(db, 'owner', Date.now(), Math.random);
+    saveVillageProgress(db, revealed, { plays: 10, revealedAt: Date.now() });
     const a = await join({ map: 'parkseung' });
-    const b = await join({ map: 'dong101' });
+    const b = await join({ map: 'dong101', revealSeen: [revealed] });
     expect(a.roomId).not.toBe(b.roomId);
     expect(serverRoom(b).state.channelLabel).toBe('101동 1채널');
   });

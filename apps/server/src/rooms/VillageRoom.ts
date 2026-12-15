@@ -26,11 +26,13 @@ import {
   type RoomKind,
   type ServerMessages,
   type Vec2,
+  VILLAGE_DECORATIONS,
 } from '@psv/shared';
 import { createRng, type CatPlayerView } from '@psv/game-core';
 import type { z } from 'zod';
 import type { Db } from '../db/database';
 import { addVillageMember, getVillage } from '../db/villages';
+import type { VillagePlay } from '../http/routes';
 import { CAT_TICK_MS, CatController } from './catController';
 import { TokenBucket, type RateRule } from './rateLimit';
 import { PlayerState, RoomState } from './state';
@@ -106,13 +108,41 @@ function authorize(db: Db, options: unknown): JoinAuth {
   if (!isNicknameAllowed(nickname) || !outfitFitsGender(o.outfit, o.gender)) {
     throw joinError('BAD_OPTIONS');
   }
+  const { revealSeen, ...rest } = o;
   let code: string | null = null;
   if (o.kind === 'friend') {
     code = normalizeCode(o.code ?? '', VILLAGE_CODE_LENGTH);
+    const village = code === null ? null : getVillage(db, code);
     // 없는 코드로 새 마을을 몰래 만들지 않는다. 형식이 틀린 코드도 같은 "없는 마을"이다.
-    if (code === null || !getVillage(db, code)) throw joinError('NO_VILLAGE');
+    if (code === null || !village) throw joinError('NO_VILLAGE');
+    if (o.map === 'dong101' && village.revealedAt === null) throw joinError('NOT_REVEALED');
+    // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
+    if (openVillageRoom(code, o.map)?.hasReachedMaxClients()) throw joinError('VILLAGE_FULL');
+  } else if (o.map === 'dong101' && !anyRevealed(db, revealSeen ?? [])) {
+    // 기기 진행만 믿지 않고, 본 적 있다는 마을 중 하나라도 실제로 반전됐는지 DB로 확인한다
+    throw joinError('NOT_REVEALED');
   }
-  return { ...o, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
+  return { ...rest, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
+}
+
+function anyRevealed(db: Db, codes: readonly string[]): boolean {
+  return codes.some((raw) => {
+    const code = normalizeCode(raw, VILLAGE_CODE_LENGTH);
+    return code !== null && (getVillage(db, code)?.revealedAt ?? null) !== null;
+  });
+}
+
+// 친구 마을 코드 → 열려 있는 방들(박승마을·101동). 점수 알림과 정원 검사에 쓴다.
+const villageRooms = new Map<string, Set<VillageRoom>>();
+
+function openVillageRoom(code: string, map: MapId): VillageRoom | undefined {
+  for (const room of villageRooms.get(code) ?? []) if (room.mapId === map) return room;
+  return undefined;
+}
+
+/** 마을 발전도가 한 판 늘면(routes의 onVillagePlay) 그 마을의 열린 방 모두에 반영한다. */
+export function notifyVillagePlay(code: string, play: VillagePlay): void {
+  for (const room of villageRooms.get(code) ?? []) room.applyVillagePlay(play);
 }
 
 const roomOptionsSchema = joinOptionsSchema.pick({ kind: true, map: true, code: true });
@@ -189,7 +219,14 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       this.#channel = takeChannelNumber(o.map);
       this.state.channelLabel = `${mapLabel} ${this.#channel}채널`;
     } else {
+      // 동시에 들어온 두 요청이 정원 검사를 함께 통과해도 같은 마을·맵의 두 번째 방은 만들지 않는다
+      if (openVillageRoom(this.code, o.map)) throw joinError('VILLAGE_FULL');
+      const rooms = villageRooms.get(this.code) ?? new Set<VillageRoom>();
+      rooms.add(this);
+      villageRooms.set(this.code, rooms);
       this.state.channelLabel = `${mapLabel} · ${this.code}`;
+      this.state.code = this.code;
+      this.restoreVillage(this.code);
     }
 
     // 모르는 메시지 종류는 연결을 끊지 않고 조용히 버린다.
@@ -359,10 +396,35 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   }
 
   override onDispose() {
+    if (this.code !== null) {
+      const rooms = villageRooms.get(this.code);
+      rooms?.delete(this);
+      if (rooms?.size === 0) villageRooms.delete(this.code);
+    }
     if (this.#catTimer !== undefined) clearInterval(this.#catTimer);
     this.#catTimer = undefined;
     if (this.#channel > 0) usedChannels.get(this.mapId)?.delete(this.#channel);
     for (const sessionId of [...this.members.keys()]) this.removeMember(sessionId);
+  }
+
+  /** 공개 채널은 기본 상태(장식 없음, 반전 전). 친구 마을은 DB의 판 수·반전 여부로 되살린다. */
+  private restoreVillage(code: string): void {
+    const village = getVillage(this.db, code);
+    if (!village) return;
+    const shown = Math.min(village.plays, VILLAGE_DECORATIONS.length);
+    for (const deco of VILLAGE_DECORATIONS.slice(0, shown)) this.state.decorations.push(deco.id);
+    this.state.revealed = village.revealedAt !== null;
+  }
+
+  /** 이 마을에 한 판이 더해졌다: 장식 하나, 10판째면 반전을 접속 중인 모두에게 한 번 */
+  applyVillagePlay(play: VillagePlay): void {
+    const deco =
+      play.decorationIndex === null ? undefined : VILLAGE_DECORATIONS[play.decorationIndex];
+    if (deco && !this.state.decorations.includes(deco.id)) this.state.decorations.push(deco.id);
+    if (play.revealedNow && !this.state.revealed && this.code !== null) {
+      this.state.revealed = true;
+      this.broadcast('reveal', { code: this.code } satisfies ServerMessages['reveal']);
+    }
   }
 
   /** 같은 playerId가 다른 연결로 들어왔을 때 이 방의 이전 자리를 정리한다. */

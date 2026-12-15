@@ -42,6 +42,8 @@ export const RoomState = schema(
     decorations: t.array('string'),
     revealed: t.boolean().default(false),
     channelLabel: t.string().default(''),
+    /** 친구 마을의 정규화된 코드(공개 채널은 ''). 반전 연출·revealSeen 기록에 쓴다 */
+    code: t.string().default(''),
   },
   'RoomState',
 );

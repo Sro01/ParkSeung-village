@@ -5,6 +5,8 @@ import {
   joinOptionsSchema,
   outfitFitsGender,
   outfitSchema,
+  REVEAL_SEEN_MAX,
+  ROOM_JOIN_ERRORS,
 } from './messages';
 import { DEFAULT_OUTFIT } from './wardrobe';
 
@@ -134,5 +136,37 @@ describe('씅질이 메시지', () => {
     };
     expect(joinOptionsSchema.safeParse(base).success).toBe(true);
     expect(joinOptionsSchema.parse({ ...base, holdingBugeo: true }).holdingBugeo).toBe(true);
+  });
+});
+
+describe('반전·101동', () => {
+  const base = {
+    kind: 'public',
+    map: 'dong101',
+    playerId: 'p1',
+    nickname: '주민',
+    gender: 'male',
+    outfit: DEFAULT_OUTFIT,
+    level: 1,
+  };
+
+  test('입장 옵션 revealSeen은 선택, 문자열 배열', () => {
+    expect(joinOptionsSchema.parse(base).revealSeen).toBeUndefined();
+    expect(joinOptionsSchema.parse({ ...base, revealSeen: ['ABC234'] }).revealSeen).toEqual([
+      'ABC234',
+    ]);
+    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: 'ABC234' }).success).toBe(false);
+    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: [1] }).success).toBe(false);
+  });
+
+  test('revealSeen은 길이 상한까지만', () => {
+    const many = Array.from({ length: REVEAL_SEEN_MAX + 1 }, () => 'ABC234');
+    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: many.slice(1) }).success).toBe(true);
+    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: many }).success).toBe(false);
+  });
+
+  test('새 입장 오류', () => {
+    expect(ROOM_JOIN_ERRORS.NOT_REVEALED.message).toBe('NOT_REVEALED');
+    expect(ROOM_JOIN_ERRORS.VILLAGE_FULL.message).toBe('VILLAGE_FULL');
   });
 });
