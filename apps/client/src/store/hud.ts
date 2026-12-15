@@ -1,0 +1,101 @@
+import { create } from 'zustand';
+
+/**
+ * 미니게임 HUD 표시값. 미니게임이 값이 바뀔 때만 setHud로 쓰고 MinigameHud가 selector로 읽는다.
+ * 프레임마다 바뀌는 값(타이머·게이지·점수 숫자)은 여기가 아니라 아래 hudFrame으로 쓴다.
+ */
+export interface MinigameHudValues {
+  /** 가운데 큰 카운트다운. 3·2·1, 0이면 "시작!", null이면 숨김 */
+  countdown: number | null;
+  /** 가운데 아래 한 줄(반응 단계, "끝!" 등) */
+  caption: string | null;
+  /** 게이지 이름. null이면 게이지를 숨긴다 */
+  meterLabel: string | null;
+  /** 위 가운데 남은 시간 칸을 보일지 */
+  showTimer: boolean;
+  /** 오른쪽 위 점수 칸 뒤에 붙는 단위. null이면 점수 칸을 숨긴다 */
+  scoreUnit: string | null;
+  /** 오른쪽 아래 큰 행동 버튼 글자. null이면 숨김. 누르면 input.trigger('act')와 같다 */
+  actionLabel: string | null;
+}
+
+const EMPTY: MinigameHudValues = {
+  countdown: null,
+  caption: null,
+  meterLabel: null,
+  showTimer: false,
+  scoreUnit: null,
+  actionLabel: null,
+};
+
+export const useMinigameHud = create<MinigameHudValues>()(() => ({ ...EMPTY }));
+
+/** 바뀐 칸만 반영한다. 같은 값을 다시 써도 리렌더가 일어나지 않는다 */
+export function setHud(patch: Partial<MinigameHudValues>): void {
+  const current = useMinigameHud.getState();
+  const changed = (Object.keys(patch) as (keyof MinigameHudValues)[]).some(
+    (k) => patch[k] !== undefined && patch[k] !== current[k],
+  );
+  if (changed) useMinigameHud.setState(patch);
+}
+
+export function resetHud(): void {
+  useMinigameHud.setState({ ...EMPTY });
+  lastWritten = {};
+  actionHandler = null;
+}
+
+// ---- 프레임 통로: HUD가 요소를 걸어 두면 미니게임이 React를 거치지 않고 DOM에 직접 쓴다 ----
+
+export interface HudFrameSlots {
+  /** 남은 시간 글자 */
+  timer?: HTMLElement | null;
+  /** 게이지 채움 요소(가로 scaleX 0~1) */
+  meter?: HTMLElement | null;
+  /** 점수 숫자 */
+  score?: HTMLElement | null;
+}
+
+let slots: HudFrameSlots = {};
+let lastWritten: { timer?: string; meter?: number; score?: string } = {};
+
+/** MinigameHud가 마운트 때 부른다. 반환값은 해제 */
+export function bindHudFrame(next: HudFrameSlots): () => void {
+  slots = next;
+  lastWritten = {};
+  return () => {
+    if (slots === next) slots = {};
+  };
+}
+
+/** 미니게임이 프레임마다 불러도 된다. 값이 같으면 DOM을 건드리지 않는다 */
+export const hudFrame = {
+  timer(text: string): void {
+    if (lastWritten.timer === text || !slots.timer) return;
+    lastWritten.timer = text;
+    slots.timer.textContent = text;
+  },
+  meter(ratio: number): void {
+    const r = Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 1000;
+    if (lastWritten.meter === r || !slots.meter) return;
+    lastWritten.meter = r;
+    slots.meter.style.transform = `scaleX(${r})`;
+  },
+  score(text: string): void {
+    if (lastWritten.score === text || !slots.score) return;
+    lastWritten.score = text;
+    slots.score.textContent = text;
+  },
+};
+
+// ---- 행동 버튼: HUD 버튼 → 실행기가 걸어 둔 처리기(보통 input.trigger('act')) ----
+
+let actionHandler: (() => void) | null = null;
+
+export function setHudActionHandler(fn: (() => void) | null): void {
+  actionHandler = fn;
+}
+
+export function pressHudAction(): void {
+  actionHandler?.();
+}

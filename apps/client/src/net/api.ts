@@ -6,6 +6,8 @@ export type ApiError = 'INVALID_CODE' | 'NO_VILLAGE' | 'BAD_REQUEST' | 'SERVER' 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 export type RankingScope = 'global' | 'friends';
+/** today = KST 오늘 하루 랭킹(씅질이 찾기 일일 랭킹) */
+export type RankingPeriod = 'all' | 'today';
 
 export interface ScoreSubmission {
   playerId: string;
@@ -127,9 +129,14 @@ export const api = {
 
   submitScore: (score: ScoreSubmission) => post('/api/scores', scoreResultSchema, score),
 
-  getRankings: (game: MinigameId, scope: RankingScope, playerId: string) =>
-    request(
-      `/api/rankings/${game}?${new URLSearchParams({ scope, playerId }).toString()}`,
-      rankingsSchema,
-    ),
+  getRankings: (
+    game: MinigameId,
+    scope: RankingScope,
+    playerId: string,
+    period: RankingPeriod = 'all',
+  ) => {
+    const query = new URLSearchParams({ scope, playerId });
+    if (period !== 'all') query.set('period', period);
+    return request(`/api/rankings/${game}?${query.toString()}`, rankingsSchema);
+  },
 };

@@ -1,9 +1,13 @@
-import type { MapId, RoomKind } from '@psv/shared';
+import { isPlausibleScore } from '@psv/game-core';
+import type { MapId, MinigameId, RoomKind } from '@psv/shared';
 import { create } from 'zustand';
+import { applyPlayReward, bugeoReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
+import { api } from '@/net/api';
 import { useProgressStore } from './progress';
+import { refreshRankings } from './rankings';
 
 /** 화면 값. 새 화면을 만드는 담당이 여기에 값을 더하고 App.tsx의 분기에 화면을 꽂는다 */
-export type Screen = 'onboarding' | 'lobby';
+export type Screen = 'onboarding' | 'lobby' | 'minigame' | 'minigameResult' | 'rankings';
 
 export interface RoomInfo {
   kind: RoomKind;
@@ -11,20 +15,197 @@ export interface RoomInfo {
   villageCode: string | null;
 }
 
+export interface MinigameSession {
+  id: MinigameId;
+  /** error: 불러오기 실패(HUD가 안내하고 나가기만 남긴다) */
+  status: 'loading' | 'playing' | 'error';
+}
+
+/** 결과 화면이 읽는 이번 판 정보. submit이 'sending'인 동안 북어·신기록은 아직 정해지지 않았다 */
+export interface MinigameOutcome {
+  id: MinigameId;
+  score: number;
+  durationMs: number;
+  /** 이번 판 전의 내 최고 기록 */
+  previousBest: number | null;
+  /** accepted: 서버 인정 / rejected: 서버가 불가능한 점수로 거부 / offline: 서버에 못 보냄(기기에만 기록) */
+  submit: 'sending' | 'accepted' | 'rejected' | 'offline';
+  newRecord: boolean;
+  bugeo: number;
+  rankGlobal: number | null;
+}
+
+/** 점수를 보낸 마을이 이번 판으로 발전했다(연출은 Task 25가 읽어 간다) */
+export interface VillageGrowth {
+  code: string;
+  plays: number;
+  decorationIndex: number | null;
+  revealNow: boolean;
+}
+
 interface SessionState {
   screen: Screen;
   room: RoomInfo | null;
   settingsOpen: boolean;
+  /** 진행 중인 미니게임(화면 'minigame') */
+  minigame: MinigameSession | null;
+  lastOutcome: MinigameOutcome | null;
+  villageGrowth: VillageGrowth | null;
+  /** 미니게임을 마치거나 나가면 돌아갈 화면 */
+  returnTo: Screen;
+  /** 랭킹을 닫으면 돌아갈 화면 */
+  rankingsFrom: Screen;
   goTo(screen: Screen): void;
   setRoom(room: RoomInfo | null): void;
   setSettingsOpen(open: boolean): void;
+  /** 미니게임 입구(샌드박스)·딥링크가 부른다 */
+  startMinigame(id: MinigameId): void;
+  /** 도중 나가기: 확인 없이 바로, 기록 없음 */
+  quitMinigame(): void;
+  /** 결과 화면에서 "마을로" */
+  leaveMinigame(): void;
+  openRankings(): void;
+  closeRankings(): void;
+  clearVillageGrowth(): void;
 }
 
-export const useSessionStore = create<SessionState>()((set) => ({
+let abortRun: (() => void) | null = null;
+let runToken = 0;
+
+const IN_MINIGAME: readonly Screen[] = ['minigame', 'minigameResult'];
+
+export const useSessionStore = create<SessionState>()((set, get) => ({
   screen: useProgressStore.getState().progress ? 'lobby' : 'onboarding',
   room: null,
   settingsOpen: false,
+  minigame: null,
+  lastOutcome: null,
+  villageGrowth: null,
+  returnTo: 'lobby',
+  rankingsFrom: 'lobby',
   goTo: (screen) => set({ screen }),
   setRoom: (room) => set({ room }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+
+  startMinigame(id) {
+    abortRun?.();
+    const token = ++runToken;
+    const { screen, returnTo } = get();
+    set({
+      screen: 'minigame',
+      minigame: { id, status: 'loading' },
+      returnTo: IN_MINIGAME.includes(screen) ? returnTo : screen,
+    });
+    const stillMine = () => token === runToken;
+    const failed = () => {
+      if (stillMine()) set({ minigame: { id, status: 'error' } });
+    };
+    void import('@/minigames/runner').then(({ runMinigame }) => {
+      if (!stillMine()) return;
+      abortRun = runMinigame(id, {
+        onStarted: () => {
+          if (stillMine()) set({ minigame: { id, status: 'playing' } });
+        },
+        onFinished: (result) => {
+          abortRun = null;
+          if (stillMine()) finishMinigame(id, result.score, result.durationMs, token);
+        },
+        onError: () => {
+          abortRun = null;
+          failed();
+        },
+      });
+    }, failed);
+  },
+
+  quitMinigame() {
+    runToken++;
+    abortRun?.();
+    abortRun = null;
+    set({ screen: get().returnTo, minigame: null });
+  },
+
+  leaveMinigame() {
+    runToken++;
+    set({ screen: get().returnTo, minigame: null, lastOutcome: null });
+  },
+
+  openRankings() {
+    const { screen } = get();
+    if (screen === 'rankings') return;
+    set({ screen: 'rankings', rankingsFrom: screen });
+  },
+
+  closeRankings() {
+    set({ screen: get().rankingsFrom });
+  },
+
+  clearVillageGrowth: () => set({ villageGrowth: null }),
 }));
+
+function finishMinigame(id: MinigameId, score: number, durationMs: number, token: number): void {
+  const progress = useProgressStore.getState().progress;
+  const previousBest = progress?.bestScores[id] ?? null;
+  const outcome: MinigameOutcome = {
+    id,
+    score,
+    durationMs,
+    previousBest,
+    submit: 'sending',
+    newRecord: false,
+    bugeo: 0,
+    rankGlobal: null,
+  };
+  useSessionStore.setState({ screen: 'minigameResult', minigame: null, lastOutcome: outcome });
+  void submitOutcome(outcome, token);
+}
+
+async function submitOutcome(outcome: MinigameOutcome, token: number): Promise<void> {
+  const { id, score, durationMs } = outcome;
+  const progress = useProgressStore.getState().progress;
+  const settle = (patch: Partial<MinigameOutcome>) => {
+    if (token === runToken) useSessionStore.setState({ lastOutcome: { ...outcome, ...patch } });
+  };
+  // 서버도 거를 값이면 보내지 않는다(기록·보상 없음)
+  if (!progress || !isPlausibleScore(id, score, durationMs)) {
+    settle({ submit: 'rejected' });
+    return;
+  }
+
+  const villageCode = pickVillageCode(useSessionStore.getState().room, progress.villageCodes);
+  const res = await api.submitScore({
+    playerId: progress.playerId,
+    nickname: progress.nickname,
+    game: id,
+    score,
+    durationMs,
+    ...(villageCode ? { villageCode } : {}),
+  });
+
+  if (res.ok && !res.data.accepted) {
+    settle({ submit: 'rejected' });
+    return;
+  }
+
+  const newRecord = isBetterScore(id, score, progress.bestScores[id]);
+  const bugeo = bugeoReward(id, score);
+  useProgressStore.getState().update((p) => applyPlayReward(p, id, score, bugeo));
+
+  if (!res.ok) {
+    settle({ submit: 'offline', newRecord, bugeo });
+    return;
+  }
+  const { village, rankGlobal } = res.data;
+  if (village && villageCode) {
+    useSessionStore.setState({
+      villageGrowth: {
+        code: villageCode,
+        plays: village.plays,
+        decorationIndex: village.decorationIndex,
+        revealNow: village.revealedNow,
+      },
+    });
+  }
+  settle({ submit: 'accepted', newRecord, bugeo, rankGlobal: rankGlobal ?? null });
+  refreshRankings(id);
+}
