@@ -154,7 +154,7 @@ function ActionButton() {
       <button
         type="button"
         onPointerDown={pressHudAction}
-        className="game-press flex size-32 cursor-pointer items-center justify-center rounded-full border-4 border-ink bg-danger text-3xl font-black text-white text-shadow-game [--press-color:var(--color-danger-deep)]"
+        className="game-press flex size-32 cursor-pointer items-center justify-center rounded-full border-4 text-center leading-tight break-keep border-ink bg-danger text-3xl font-black text-white text-shadow-game [--press-color:var(--color-danger-deep)]"
       >
         {label}
       </button>

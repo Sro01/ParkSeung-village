@@ -6,6 +6,7 @@ export type MinigameLoader = () => Promise<Minigame>;
 /** 미니게임마다 한 줄. 동적 import라 게임마다 청크가 따로 나온다 */
 export const MINIGAME_REGISTRY = {
   patChallenge: () => import('./patChallenge').then((m) => m.createPatChallenge()),
+  flee366: () => import('./flee366').then((m) => m.createFlee366()),
 } satisfies Partial<Record<MinigameId, MinigameLoader>>;
 
 const loaders: Partial<Record<MinigameId, MinigameLoader>> = MINIGAME_REGISTRY;

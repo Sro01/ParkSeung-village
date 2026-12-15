@@ -1,4 +1,4 @@
-import { Scene } from 'three';
+import { Group, Scene } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createActionStream } from '@/input/actions';
 import { createFakeEngine, fakeGltf } from './fakeEngine';
@@ -11,6 +11,18 @@ vi.mock('@/render/assets', () => ({
     ),
   ),
   unloadGltf: vi.fn(() => Promise.resolve()),
+}));
+// 주민 glb는 가짜 모델로 만들 수 없어 366일 도망이 쓰는 주민 뷰만 빈 껍데기로 바꾼다
+vi.mock('@/render/sandbox/avatars', () => ({
+  createResidentView: vi.fn(() =>
+    Promise.resolve({
+      root: new Group(),
+      setLocomotion() {},
+      play() {},
+      update() {},
+      dispose() {},
+    }),
+  ),
 }));
 vi.mock('@/audio/audio', () => ({
   meow: vi.fn(),
