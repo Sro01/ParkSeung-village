@@ -18,6 +18,8 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: './node_modules/.e2e-results',
   reporter: 'list',
+  // 3D 화면 여러 개를 동시에 그리면 걷기가 제시간에 못 닿아 흔들린다
+  workers: 2,
   use: { baseURL, trace: 'retain-on-failure', headless: true },
   projects: [
     {

@@ -222,6 +222,34 @@ async function takePortal(
   throw new Error(`${button}: 옮겨 가지 못했다`);
 }
 
+/** 미니게임 입구 앞에서 시작 버튼을 누른다(씅질이 요구·추격으로 버튼이 안 나오면 달랜 뒤 입구로 돌아와 다시) */
+async function startMinigame(
+  page: Page,
+  map: keyof typeof KEYS,
+  entrance: { x: number; z: number },
+  button: string,
+) {
+  const start = page.getByRole('button', { name: button });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await walkTo(page, map, entrance);
+    if (await start.isVisible({ timeout: 4000 }).catch(() => false)) {
+      await start.tap({ timeout: 3000 });
+      return;
+    }
+    await settleCat(page);
+  }
+  const at = await probe(page);
+  const chased = await page
+    .getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/)
+    .first()
+    .textContent()
+    .catch(() => null);
+  const actions = await page.getByRole('button').allTextContents();
+  throw new Error(
+    `"${button}" 버튼이 안 나타났다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)}), 입구 (${entrance.x}, ${entrance.z}), 요구·추격 배너 ${JSON.stringify(chased)}, 버튼 ${JSON.stringify(actions)}`,
+  );
+}
+
 const loaded = async (page: Page) => {
   await expect(page.getByText(/불러오는 중|가는 중/)).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => probe(page), { timeout: 30_000 }).not.toBeNull();
@@ -256,8 +284,7 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
   const start = await probe(a.page);
   await walkTo(a.page, 'parkseung', { x: start?.x ?? 9.5, z: 21.5 });
   await walkTo(a.page, 'parkseung', { x: 87, z: 21.5 });
-  await walkTo(a.page, 'parkseung', { x: 87, z: 32.4 });
-  await a.page.getByRole('button', { name: '궁디팡팡 챌린지 시작' }).tap();
+  await startMinigame(a.page, 'parkseung', { x: 87, z: 32.4 }, '궁디팡팡 챌린지 시작');
   const pat = a.page.getByRole('button', { name: '팡팡!' });
   await expect(pat).toBeVisible({ timeout: 20_000 });
   await a.page.waitForTimeout(3500);
