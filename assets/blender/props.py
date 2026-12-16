@@ -1,7 +1,7 @@
 """박승마을·101동 환경 소품을 처음부터 만든다(맵 하나에 glb 하나).
 
-    blender -b -P assets-src/blender/props.py -- --map parkseung \
-        --out apps/client/public/models/props-parkseung.glb --renders assets-src/blender/renders
+    blender -b -P assets/blender/props.py -- --map parkseung \
+        --out apps/client/public/models/props-parkseung.glb --renders assets/blender/renders
 
 glb 최상위에 kind마다 빈 노드 하나(이름 = kind). 그 아래 `<kind>_body`(공용 재질 PropColor, 버텍스 컬러),
 필요하면 `<kind>_glow`(PropGlow), 글자·사진 면(캔버스 텍스처용 메시, UV 0~1)이 붙는다.

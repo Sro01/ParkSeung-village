@@ -102,9 +102,9 @@ pnpm --filter @psv/server exec tsx scripts/load.mjs --url ws://localhost:2580 --
 Blender 5.2가 필요하다. 원본 사진·소리는 저장소에 없다(`assets/`는 git 제외). 가공본은 `apps/client/public/`에 커밋되어 있어 평소에는 다시 만들 필요가 없다.
 
 ```sh
-# <스크립트 이름> <나갈 glb> [검사 인자]. 인자 예시는 assets-src/blender/export.sh 머리말 참고
-assets-src/blender/export.sh seungjil apps/client/public/models/seungjil.glb
-BLENDER_ARGS="--variant female" assets-src/blender/export.sh resident apps/client/public/models/resident-female.glb
+# <스크립트 이름> <나갈 glb> [검사 인자]. 인자 예시는 assets/blender/export.sh 머리말 참고
+assets/blender/export.sh seungjil apps/client/public/models/seungjil.glb
+BLENDER_ARGS="--variant female" assets/blender/export.sh resident apps/client/public/models/resident-female.glb
 ```
 
 위 명령은 `export.sh` 머리말과 공용 목록을 보고 적었고, 이번에 직접 실행해 보지는 않았다(검사 인자는 에셋마다 다르다).

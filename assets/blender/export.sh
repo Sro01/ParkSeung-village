@@ -1,8 +1,8 @@
 #!/bin/sh
 # 에셋 한 개를 처음부터 만든다: Blender 생성 → gltf-transform 압축(meshopt, 텍스처 webp ≤512px) → 검사.
 #
-#   assets-src/blender/export.sh <스크립트 이름> <나갈 glb> [check-glb.mjs 인자...]
-#   예) assets-src/blender/export.sh seungjil apps/client/public/models/seungjil.glb \
+#   assets/blender/export.sh <스크립트 이름> <나갈 glb> [check-glb.mjs 인자...]
+#   예) assets/blender/export.sh seungjil apps/client/public/models/seungjil.glb \
 #         --clips idle,walk --max-kb 600 --max-tris 6000 --root Seungjil
 #
 # 스크립트에 더 줄 인자는 BLENDER_ARGS 환경 변수로 넘긴다(예: BLENDER_ARGS="--variant female").

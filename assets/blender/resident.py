@@ -1,7 +1,7 @@
 """주민 캐릭터(남/여) 모델·리그·클립·렌더를 처음부터 만든다.
 
-    blender -b -P assets-src/blender/resident.py -- --variant male \
-        --out apps/client/public/models/resident-male.glb --renders assets-src/blender/renders
+    blender -b -P assets/blender/resident.py -- --variant male \
+        --out apps/client/public/models/resident-male.glb --renders assets/blender/renders
 
 블록형(로블록스풍) 독자 디자인. 옷은 파츠 표시·재질 색으로 갈아입는다(Top·Bottom·Hat 재질은 흰색에 가깝다).
 남/여는 파츠·본·클립 이름이 같고 체형·머리 모양만 다르다.

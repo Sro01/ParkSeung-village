@@ -1,7 +1,7 @@
 """씅질이(박씅질 이장) 모델·리그·클립·렌더를 처음부터 만든다(v2: 둥글고 통통한 몸 + r3 얼굴).
 
-    blender -b -P assets-src/blender/seungjil.py -- \
-        --out apps/client/public/models/seungjil.glb --renders assets-src/blender/renders
+    blender -b -P assets/blender/seungjil.py -- \
+        --out apps/client/public/models/seungjil.glb --renders assets/blender/renders
 
 몸의 비율은 `seungjil-proportions.md`(머리 폭 = 1)를 따르고, 머리·얼굴은 r3의 쐐기꼴을 줄여 얹었다. 사진과 맞는지는 `--silhouettes <폴더>`로
 사진 세 장과 같은 자세·카메라의 실루엣을 뽑아 `silhouette_iou.py`로 겹침 비율을 잰다.

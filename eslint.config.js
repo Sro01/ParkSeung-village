@@ -62,7 +62,6 @@ export default tseslint.config(
     ignores: [
       'prototype/**',
       'assets/**',
-      'assets-src/**',
       'docs/**',
       '**/dist/**',
       '**/node_modules/**',

@@ -1,6 +1,6 @@
 """사진 실루엣과 모델 실루엣의 겹침 비율(IoU)을 잰다.
 
-    python3 assets-src/blender/silhouette_iou.py \
+    python3 assets/blender/silhouette_iou.py \
         --photo assets/images/seungjil-ref/02-back-topdown-cutout.png --mode alpha \
         --model <실루엣 폴더>/backTop.png [--overlay <겹침 그림.png>]
 
