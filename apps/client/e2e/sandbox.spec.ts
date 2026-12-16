@@ -49,12 +49,15 @@ async function resident(browser: Browser, nickname: string, gender: 'male' | 'fe
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.addInitScript((p) => {
-    localStorage.setItem('psv.pwaHintSeen', '1');
-    if (!localStorage.getItem('psv.progress.v1')) {
-      localStorage.setItem('psv.progress.v1', JSON.stringify(p));
-    }
-  }, progressFor(nickname, gender));
+  await page.addInitScript(
+    (p) => {
+      localStorage.setItem('psv.pwaHintSeen', '1');
+      if (!localStorage.getItem('psv.progress.v1')) {
+        localStorage.setItem('psv.progress.v1', JSON.stringify(p));
+      }
+    },
+    progressFor(nickname, gender),
+  );
   await page.goto('/?mute=1');
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return { page, errors };
@@ -68,7 +71,9 @@ async function enterNewVillage(a: Page, b: Page) {
   await b.getByLabel('마을 코드').fill(shown);
   await b.getByRole('button', { name: '코드로 입장' }).tap();
   for (const page of [a, b]) {
-    await expect(page.getByTestId('channel-label')).toHaveText(`박승마을 · ${shown.replace('-', '')}`);
+    await expect(page.getByTestId('channel-label')).toHaveText(
+      `박승마을 · ${shown.replace('-', '')}`,
+    );
     await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
   }
 }
@@ -211,7 +216,9 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   const after = await probe(a.page);
   expect(after?.x).toBeCloseTo(before?.x ?? NaN, 3);
   expect(after?.z).toBeCloseTo(before?.z ?? NaN, 3);
-  await expect(action).toBeVisible();
+  // 돌아온 사이 씅질이가 북어를 달라시거나 쫓아오면(확률) 입구 버튼 대신 북어 버튼이 나오는 것이 정상이다
+  const catBusy = a.page.getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/);
+  if (!(await catBusy.first().isVisible())) await expect(action).toBeVisible();
   await shot(a.page, 'back-from-minigame');
   expect(a.errors).toEqual([]);
   await a.page.context().close();

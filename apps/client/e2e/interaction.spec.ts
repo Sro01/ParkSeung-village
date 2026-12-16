@@ -173,7 +173,14 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
         await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
         await more.tap(quick);
       }
-      await expect(menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' })).toBeDisabled();
+      const lockedWalk = menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' });
+      // 씅질이가 멀어져 메뉴가 닫혔으면 다음 바퀴에서 다시 연다
+      const shown = await lockedWalk
+        .waitFor({ state: 'visible', timeout: 3000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!shown) continue;
+      await expect(lockedWalk).toBeDisabled();
       await shot(page, 'menu-more');
       await menu
         .getByRole('button', { name: '북어 드리기' })
