@@ -61,14 +61,14 @@ export function PwaHint() {
         <DialogHeader>
           <DialogTitle>홈 화면에 추가하면 더 넓게!</DialogTitle>
           <DialogDescription>
-            사파리 아래쪽 <b className="text-primary-deep">공유</b> 버튼 →{' '}
-            <b className="text-primary-deep">홈 화면에 추가</b>를 누르면 주소창 없이 전체 화면으로
+            사파리 아래쪽 <b className="font-extrabold text-fg">공유</b> 버튼 →{' '}
+            <b className="font-extrabold text-fg">홈 화면에 추가</b>를 누르면 주소창 없이 전체 화면으로
             즐길 수 있어요.
           </DialogDescription>
         </DialogHeader>
-        <p className="rounded-game border-3 border-ink bg-accent/40 px-3 py-2 text-sm leading-snug font-bold">
+        <p className="rounded-ui border border-line bg-fg/8 px-3 py-2 text-caption font-medium text-fg-dim">
           홈 화면 앱은 사파리와 저장 공간이 달라요. 사파리에서 하던 진행을 옮기려면 설정의{' '}
-          <b>이전 코드</b>를 쓰세요.
+          <b className="font-extrabold text-fg">이전 코드</b>를 쓰세요.
         </p>
         <DialogFooter>
           <DialogClose asChild>

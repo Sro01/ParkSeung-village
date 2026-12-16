@@ -78,7 +78,7 @@ function TransferCodeForm({ onApplied }: { onApplied: () => void }) {
         </DialogDescription>
       </DialogHeader>
       {hasLocal && (
-        <p className="rounded-game border-3 border-ink bg-accent/40 px-3 py-1.5 text-sm leading-snug font-bold">
+        <p className="rounded-ui border border-line bg-fg/8 px-3 py-2 text-caption font-medium text-fg-dim">
           지금 기기의 진행과 합쳐집니다. 북어·친밀도는 큰 쪽을, 도감·옷은 모두 남겨요.
         </p>
       )}
@@ -114,8 +114,8 @@ function TransferCodeForm({ onApplied }: { onApplied: () => void }) {
           role={message ? 'alert' : undefined}
           className={
             message
-              ? 'min-h-5 text-sm font-extrabold text-danger-deep'
-              : 'min-h-5 text-sm font-bold text-ink/60'
+              ? 'min-h-4 text-caption font-semibold text-danger'
+              : 'min-h-4 text-caption font-medium text-fg-mute'
           }
         >
           {message ?? '소문자·띄어쓰기·하이픈은 그대로 넣어도 돼요'}

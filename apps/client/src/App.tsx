@@ -59,10 +59,16 @@ export function App() {
 
   return (
     <>
-      <div ref={rootRef} className="app-root bg-sky">
+      <div ref={rootRef} className="app-root bg-panel">
+        {/* 3D가 없는 화면(온보딩·로비 등)의 바탕. 어두운 남색 그라데이션 위에 옅은 블록 무늬 */}
+        <div aria-hidden className="absolute inset-0 bg-linear-to-b from-panel-hover to-panel" />
         <div
           aria-hidden
-          className="absolute inset-x-0 bottom-0 h-[22%] border-t-4 border-ink bg-grass"
+          className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgb(90_120_210/.32),transparent_65%)]"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-[repeating-conic-gradient(rgb(255_255_255/.022)_0_25%,transparent_0_50%)] bg-size-[56px_56px]"
         />
         <GameCanvas inputTarget={rootRef} />
         {/* 3D 화면에서는 빈 곳의 터치가 캔버스로 가도록 화면 자리는 터치를 받지 않고 버튼 묶음만 받는다 */}
@@ -107,9 +113,12 @@ function useDevMinigameLink() {
 
 function RotateNotice() {
   return (
-    <div className="safe-top safe-right safe-bottom safe-left fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-royal text-white">
-      <Smartphone className="size-16 rotate-90" strokeWidth={2.5} />
-      <p className="text-outline text-3xl font-black">가로로 돌려 주세요</p>
+    <div className="safe-top safe-right safe-bottom safe-left fixed inset-0 z-(--z-rotate) flex flex-col items-center justify-center gap-3 bg-panel text-fg">
+      <div className="flex size-20 items-center justify-center rounded-panel border border-line bg-panel-item">
+        <Smartphone className="size-10 rotate-90" aria-hidden />
+      </div>
+      <p className="text-title font-extrabold">가로로 돌려 주세요</p>
+      <p className="text-body font-medium text-fg-dim">박승마을은 가로 화면에서 즐겨요</p>
     </div>
   );
 }

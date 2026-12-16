@@ -37,7 +37,7 @@ export function NicknameField({
   const problem = value === '' ? null : checkNickname(value);
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-base font-extrabold">
+      <label htmlFor={id} className="text-body font-semibold">
         닉네임
       </label>
       <GameInput
@@ -53,15 +53,11 @@ export function NicknameField({
         aria-describedby={`${id}-msg`}
       />
       {problem ? (
-        <p
-          id={`${id}-msg`}
-          role="alert"
-          className="min-h-5 text-sm font-extrabold text-danger-deep"
-        >
+        <p id={`${id}-msg`} role="alert" className="min-h-4 text-caption font-semibold text-danger">
           {NICKNAME_MESSAGES[problem]}
         </p>
       ) : (
-        <p id={`${id}-msg`} className="min-h-5 text-sm font-bold text-ink/60">
+        <p id={`${id}-msg`} className="min-h-4 text-caption font-medium text-fg-mute">
           {LENGTH_HINT}, 다른 주민에게 보이는 이름이에요
         </p>
       )}
@@ -71,6 +67,7 @@ export function NicknameField({
 
 const GENDER_LABELS: Record<Gender, string> = { male: '남자', female: '여자' };
 
+/** 선택 표시는 노란 테두리 + 체크(노란 채움은 주 행동 버튼 몫) */
 export function GenderPicker({
   value,
   onChange,
@@ -79,18 +76,21 @@ export function GenderPicker({
   onChange: (gender: Gender) => void;
 }) {
   return (
-    <div role="group" aria-label="성별" className="grid grid-cols-2 gap-3">
+    <div role="group" aria-label="성별" className="grid grid-cols-2 gap-2">
       {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => {
         const selected = value === g;
         return (
           <GameButton
             key={g}
-            variant={selected ? 'primary' : 'secondary'}
+            variant="secondary"
             aria-pressed={selected}
             onClick={() => onChange(g)}
-            className={cn(!selected && 'text-ink/70')}
+            className={cn(
+              'border-2',
+              selected ? 'border-accent bg-accent/15' : 'border-transparent text-fg-dim',
+            )}
           >
-            {selected && <Check strokeWidth={4} aria-hidden />}
+            {selected && <Check className="text-accent" strokeWidth={3} aria-hidden />}
             {GENDER_LABELS[g]}
           </GameButton>
         );
@@ -117,44 +117,41 @@ export function Onboarding() {
     // 가상 키보드가 올라와 보이는 높이가 줄면 입력칸까지 굴려 볼 수 있게 이 상자만 세로 스크롤을 연다
     <div className="flex h-full touch-pan-y overflow-y-auto overscroll-contain">
       {/* 폭 740px 이하(작은 폰 가로)에서는 두 열을 좁혀 가로 스크롤 없이 들어오게 한다 */}
-      <div className="m-auto flex items-center gap-8 p-3 max-[740px]:gap-3">
-        <div className="flex w-[19rem] min-w-0 shrink flex-col items-center gap-3 max-[740px]:w-[15.5rem] max-[740px]:gap-2">
-          <h1 className="text-outline text-6xl font-black tracking-tight text-white max-[740px]:text-5xl">
-            박승마을
-          </h1>
-          <p className="rounded-game border-3 border-ink bg-royal px-3 py-1 text-center text-base font-extrabold text-white text-shadow-game break-keep max-[740px]:text-sm">
+      <div className="m-auto flex w-full max-w-3xl items-center justify-center gap-8 p-3 max-[740px]:gap-4">
+        <div className="flex w-64 min-w-0 shrink flex-col items-center gap-2 text-center max-[740px]:w-56">
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            className="size-20 rounded-panel shadow-sheet max-[740px]:size-16 [@media(max-height:340px)]:hidden"
+          />
+          <h1 className="text-outline text-display font-extrabold text-white">박승마을</h1>
+          <p className="text-body font-medium text-fg-dim break-keep">
             박씅질 이장님이 기다리고 있어요
           </p>
-          <p className="rounded-game border-3 border-ink bg-paper px-3 py-2 text-sm leading-snug font-bold break-keep max-[740px]:py-1.5 max-[740px]:text-xs">
-            브라우저 데이터를 지우면 진행이 사라져요. 설정에서{' '}
-            <b className="text-primary-deep">이전 코드</b>를 발급해 두세요.
-          </p>
           <GameButton
-            variant="secondary"
+            variant="ghost"
             onClick={() => setTransferOpen(true)}
-            className="max-[740px]:px-3 max-[740px]:text-base"
+            className="px-2 font-medium text-fg-dim underline underline-offset-4"
           >
             <KeyRound aria-hidden />
             이미 하던 진행이 있어요
           </GameButton>
+          <p className="text-caption font-medium text-fg-mute break-keep">
+            브라우저 데이터를 지우면 진행이 사라져요. 설정에서 이전 코드를 발급해 두세요.
+          </p>
         </div>
 
         <Panel
           title="주민 등록"
-          className="w-[22rem] min-w-0 shrink gap-2 max-[740px]:w-[16.5rem] max-[740px]:p-3 max-[740px]:pt-6 max-[740px]:gap-1.5"
+          className="w-[22rem] min-w-0 shrink gap-2 p-4 max-[740px]:w-[17rem] max-[740px]:p-3"
         >
-          <form onSubmit={submit} className="flex flex-col gap-2 max-[740px]:gap-1.5">
+          <form onSubmit={submit} className="flex flex-col gap-2">
             <NicknameField value={nickname} onChange={setNickname} />
             <GenderPicker value={gender} onChange={setGender} />
-            <p className="text-sm leading-snug font-bold text-ink/70 break-keep [@media(max-height:340px)]:hidden">
+            <p className="text-caption font-medium text-fg-mute break-keep [@media(max-height:340px)]:hidden">
               처음엔 기본 긴팔·긴바지를 입어요. 옷은 북어로 바꿀 수 있어요.
             </p>
-            <GameButton
-              type="submit"
-              size="lg"
-              disabled={!ready}
-              className="mt-1 max-[740px]:h-14 max-[740px]:text-xl"
-            >
+            <GameButton type="submit" size="lg" disabled={!ready} className="mt-1">
               시작하기
             </GameButton>
           </form>

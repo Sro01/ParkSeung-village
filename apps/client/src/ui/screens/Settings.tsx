@@ -6,7 +6,7 @@ import {
   type Outfit,
   type PlayerProgress,
 } from '@psv/shared';
-import { Copy, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { Copy, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { getAudioSettings, setAudioSettings } from '@/audio/audio';
 import { issueTransferCode, useProgressStore } from '@/store/progress';
@@ -32,7 +32,7 @@ export function Settings() {
     <>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="w-[min(40rem,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-2rem))] gap-2 p-4">
-          <DialogTitle className="text-xl">설정</DialogTitle>
+          <DialogTitle>설정</DialogTitle>
           <DialogDescription className="sr-only">소리, 내 정보, 이전 코드</DialogDescription>
           <Tabs defaultValue="sound" orientation="vertical" className="flex-row gap-4">
             <TabsList className="h-fit shrink-0 flex-col">
@@ -82,16 +82,16 @@ function SoundSettings() {
   return (
     <div className="flex flex-col gap-4">
       <GameButton
-        variant={muted ? 'secondary' : 'primary'}
+        variant="secondary"
         aria-pressed={!muted}
         onClick={toggle}
-        className="self-start"
+        className="self-start border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
       >
         {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
         {muted ? '소리 꺼짐' : '소리 켜짐'}
       </GameButton>
       <div className="flex flex-col gap-1">
-        <span id="volume-label" className="text-base font-extrabold">
+        <span id="volume-label" className="text-body font-semibold">
           음량
         </span>
         <Slider
@@ -121,7 +121,7 @@ function ProfileSettings() {
   const progress = useProgressStore((s) => s.progress);
   const update = useProgressStore((s) => s.update);
   const [nickname, setNickname] = useState(progress?.nickname ?? '');
-  if (!progress) return <p className="font-bold">아직 주민 등록 전이에요.</p>;
+  if (!progress) return <p className="text-body font-medium text-fg-dim">아직 주민 등록 전이에요.</p>;
 
   const trimmed = nickname.trim();
   const canRename = trimmed !== progress.nickname && checkNickname(trimmed) === null;
@@ -144,7 +144,7 @@ function ProfileSettings() {
           바꾸기
         </GameButton>
       </div>
-      <span className="text-base font-extrabold">성별</span>
+      <span className="text-body font-semibold">성별</span>
       <GenderPicker value={progress.gender} onChange={changeGender} />
     </div>
   );
@@ -182,14 +182,14 @@ function TransferSettings({
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm leading-snug font-bold text-ink/80 break-keep">
+      <p className="text-body font-medium text-fg-dim break-keep">
         다른 기기나 홈 화면 앱에서 이 코드를 넣으면 지금 진행을 그대로 이어 갈 수 있어요.
       </p>
       {code && (
         <div className="flex items-center gap-2">
           <output
             aria-label="발급한 이전 코드"
-            className="flex h-12 flex-1 items-center justify-center rounded-game border-3 border-ink bg-secondary font-mono text-2xl font-black tracking-[0.25em]"
+            className="flex h-12 flex-1 items-center justify-center rounded-ui border border-line bg-panel-item font-mono text-title font-extrabold tracking-[0.2em]"
           >
             {code.slice(0, 4)}-{code.slice(4)}
           </output>
@@ -209,26 +209,29 @@ function TransferSettings({
           코드 입력
         </GameButton>
       </div>
-      <p className="text-sm font-bold text-danger-deep">재발급하면 이전 코드는 못 써요.</p>
+      <p className="text-caption font-medium text-danger">재발급하면 이전 코드는 못 써요.</p>
     </div>
   );
 }
 
 function HomeScreenGuide() {
   return (
-    <div className="flex flex-col gap-2 text-sm leading-snug font-bold break-keep">
+    <div className="flex flex-col gap-2 text-body font-medium break-keep">
       <p>
-        <b className="text-primary-deep">아이폰</b>: 사파리 아래쪽 공유 버튼 →{' '}
-        <b className="text-primary-deep">홈 화면에 추가</b>
+        <b className="font-extrabold">아이폰</b>: 사파리 아래쪽 공유 버튼 →{' '}
+        <b className="font-extrabold">홈 화면에 추가</b>
       </p>
       <p>
-        <b className="text-primary-deep">안드로이드</b>: 크롬 오른쪽 위 메뉴(⋮) →{' '}
-        <b className="text-primary-deep">홈 화면에 추가</b>
+        <b className="font-extrabold">안드로이드</b>: 크롬 오른쪽 위 메뉴(⋮) →{' '}
+        <b className="font-extrabold">홈 화면에 추가</b>
       </p>
-      <p>주소창 없이 전체 화면으로 즐길 수 있어요.</p>
-      <p className="rounded-game border-3 border-ink bg-accent/40 px-3 py-2">
-        홈 화면 앱은 사파리와 저장 공간이 달라요. 사파리에서 하던 진행을 옮기려면 <b>이전 코드</b>를
-        쓰세요.
+      <p className="text-fg-dim">주소창 없이 전체 화면으로 즐길 수 있어요.</p>
+      <p className="flex gap-2 rounded-ui border border-line bg-fg/8 px-3 py-2 text-caption text-fg-dim">
+        <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <span>
+          홈 화면 앱은 사파리와 저장 공간이 달라요. 사파리에서 하던 진행을 옮기려면{' '}
+          <b className="font-extrabold text-fg">이전 코드</b>를 쓰세요.
+        </span>
       </p>
     </div>
   );
