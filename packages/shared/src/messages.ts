@@ -15,7 +15,10 @@ import type { Outfit, OutfitSlot } from './wardrobe';
 /** Colyseus 방 이름(공개 채널·친구 마을 모두). */
 export const VILLAGE_ROOM = 'village';
 
+/** 자유 채팅 글자 수 상한. 보이는 글자(글자 묶음) 단위로 센다(가족 이모지 하나 = 1자) */
 export const CHAT_MAX_LENGTH = 60;
+/** 결합 문자를 수백 개 붙인 글자처럼 한 묶음이 끝없이 길어지지 않게 UTF-16 길이로도 막는다 */
+export const CHAT_MAX_UNITS = CHAT_MAX_LENGTH * 16;
 
 /**
  * 입장 거절 사유. 클라이언트는 `@colyseus/sdk`가 던지는 `MatchMakeError`의 `message`로 구분한다
@@ -114,14 +117,19 @@ export const clientMessageSchemas = {
   chat: z.object({
     text: z
       .string()
-      .max(CHAT_MAX_LENGTH * 4)
+      .max(CHAT_MAX_UNITS)
       .transform((text, ctx) => {
         const cleaned = cleanChatText(text);
         if (cleaned === null) ctx.addIssue({ code: 'custom', message: 'empty or too long' });
         return cleaned ?? '';
       }),
   }),
-  profile: z.object({ outfit: outfitSchema, level: levelSchema }),
+  /** gender는 성별을 바꿨을 때(설정). 없으면 지금 성별 그대로 */
+  profile: z.object({
+    outfit: outfitSchema,
+    level: levelSchema,
+    gender: z.enum(GENDERS).optional(),
+  }),
   /** 북어를 들었는지 바뀔 때 */
   holding: z.object({ bugeo: z.boolean() }),
   interact: z.object({ interaction: z.enum(INTERACTION_IDS) }),
@@ -191,10 +199,44 @@ export interface ServerMessages {
 
 // 제어·서식 문자(줄바꿈, 제로폭 공백, 방향 표시 등). 이모지를 잇는 ZWJ(U+200D)는 남긴다.
 const CONTROL_CHARS = /(?!\u200d)[\p{C}\p{Zl}\p{Zp}]/gu;
+// Intl.Segmenter가 없을 때 앞 글자에 붙이는 것: 결합 문자(변형 선택자 포함)·피부색·ZWJ·태그 문자
+const EXTEND = /\p{M}|\p{Emoji_Modifier}|\u200d|[\u{e0020}-\u{e007f}]/u;
 
-/** 자유 채팅 정리: 제어 문자를 빼고 앞뒤 공백을 지운다. 비거나 60자(코드 포인트)를 넘으면 null. */
+let segmenter: Intl.Segmenter | null = null;
+
+/** 글자 묶음(사람이 한 글자로 보는 단위)으로 나눈다. 클라이언트 입력창과 서버가 같은 기준으로 센다 */
+function graphemes(text: string): string[] {
+  if (typeof Intl.Segmenter === 'function') {
+    segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(text), (s) => s.segment);
+  }
+  const out: string[] = [];
+  let joinNext = false;
+  for (const ch of text) {
+    if (out.length > 0 && (joinNext || EXTEND.test(ch))) out[out.length - 1] += ch;
+    else out.push(ch);
+    joinNext = ch === '\u200d';
+  }
+  return out;
+}
+
+/** 자유 채팅 정리: 제어 문자를 빼고 앞뒤 공백을 지운다. 비거나 60자(글자 묶음)·UTF-16 상한을 넘으면 null. */
 export function cleanChatText(text: string): string | null {
   const cleaned = text.replace(CONTROL_CHARS, '').trim();
-  const length = [...cleaned].length;
-  return length === 0 || length > CHAT_MAX_LENGTH ? null : cleaned;
+  const length = graphemes(cleaned).length;
+  return length === 0 || length > CHAT_MAX_LENGTH || cleaned.length > CHAT_MAX_UNITS
+    ? null
+    : cleaned;
+}
+
+/** 입력창용: 60자(글자 묶음)·UTF-16 상한 안에 드는 앞부분만 남긴다. 글자 묶음 중간에서는 자르지 않는다 */
+export function clampChatText(text: string): string {
+  let kept = '';
+  let count = 0;
+  for (const g of graphemes(text)) {
+    if (count === CHAT_MAX_LENGTH || kept.length + g.length > CHAT_MAX_UNITS) break;
+    kept += g;
+    count++;
+  }
+  return kept;
 }

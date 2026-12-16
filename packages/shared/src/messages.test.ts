@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import {
+  CHAT_MAX_LENGTH,
+  clampChatText,
   cleanChatText,
   clientMessageSchemas,
   joinOptionsSchema,
@@ -110,6 +113,57 @@ describe('cleanChatText', () => {
     expect(cleanChatText('가'.repeat(61))).toBe(null);
     expect(cleanChatText('😹'.repeat(60))).toBe('😹'.repeat(60));
   });
+
+  test('글자 수는 보이는 글자(글자 묶음) 단위로 센다', () => {
+    expect(cleanChatText(FAMILY.repeat(60))).toBe(FAMILY.repeat(60));
+    expect(cleanChatText(FAMILY.repeat(61))).toBe(null);
+    expect(cleanChatText(`${THUMB}${KR}`.repeat(30))).toBe(`${THUMB}${KR}`.repeat(30));
+    expect(clientMessageSchemas.chat.safeParse({ text: FAMILY.repeat(60) }).success).toBe(true);
+  });
+
+  test('결합 문자를 잔뜩 붙인 글은 UTF-16 길이 상한으로 막는다', () => {
+    const zalgo = `가${'\u0301'.repeat(40)}`;
+    expect(cleanChatText(zalgo.repeat(10))).toBe(zalgo.repeat(10));
+    expect(cleanChatText(zalgo.repeat(60))).toBe(null);
+  });
+});
+
+const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+const THUMB = '\u{1F44D}\u{1F3FD}';
+const KR = '\u{1F1F0}\u{1F1F7}';
+
+describe('clampChatText(입력창)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('60자 넘게 치면 글자 묶음 경계에서 자른다(가족 이모지를 반쪽으로 남기지 않는다)', () => {
+    const typed = `${'가'.repeat(CHAT_MAX_LENGTH - 1)}${FAMILY}${FAMILY}`;
+    expect(clampChatText(typed)).toBe(`${'가'.repeat(CHAT_MAX_LENGTH - 1)}${FAMILY}`);
+    expect(cleanChatText(clampChatText(typed))).not.toBe(null);
+    expect(clampChatText('안녕')).toBe('안녕');
+  });
+
+  test('자른 글은 언제나 서버 검사를 통과한다', () => {
+    const zalgo = `가${'\u0301'.repeat(40)}`;
+    for (const typed of [zalgo.repeat(60), FAMILY.repeat(80), `${THUMB}${KR}가`.repeat(40)]) {
+      const kept = clampChatText(typed);
+      expect(typed.startsWith(kept)).toBe(true);
+      expect(cleanChatText(kept)).not.toBe(null);
+    }
+  });
+
+  test('Intl.Segmenter가 없는 브라우저에서도 ZWJ·피부색·변형 선택자 중간에서 자르지 않는다', () => {
+    vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined });
+    const typed = `${'가'.repeat(CHAT_MAX_LENGTH - 2)}${THUMB}${FAMILY}❤\uFE0F`;
+    expect(clampChatText(typed)).toBe(`${'가'.repeat(CHAT_MAX_LENGTH - 2)}${THUMB}${FAMILY}`);
+    expect(cleanChatText(FAMILY.repeat(60))).toBe(FAMILY.repeat(60));
+  });
+});
+
+test('profile은 성별을 선택으로 받는다(기존 모양도 그대로)', () => {
+  const base = { outfit: DEFAULT_OUTFIT, level: 2 };
+  expect(clientMessageSchemas.profile.safeParse(base).success).toBe(true);
+  expect(clientMessageSchemas.profile.parse({ ...base, gender: 'male' }).gender).toBe('male');
+  expect(clientMessageSchemas.profile.safeParse({ ...base, gender: 'cat' }).success).toBe(false);
 });
 
 describe('씅질이 메시지', () => {

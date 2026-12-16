@@ -424,6 +424,36 @@ describe('프로필', () => {
     expect(me.outfitBottom).toBe('bottom_short_gym');
     expect(me.level).toBe(4);
   });
+
+  test('성별을 바꾸면 상태가 갱신되고, 성별 전용 옷은 새 성별 기준으로 검사한다', async () => {
+    const a = await join({ gender: 'female' });
+    const room = serverRoom(a);
+    const me = room.state.players.get(a.sessionId)!;
+    // 치마를 입은 채 남자로 바꾸려 하면 버린다
+    a.send('profile', { outfit: { ...DEFAULT_OUTFIT, bottom: 'bottom_skirt_pink' }, level: 1 });
+    await room.waitForMessage('profile');
+    expect(me.outfitBottom).toBe('bottom_skirt_pink');
+    a.send('profile', {
+      outfit: { ...DEFAULT_OUTFIT, bottom: 'bottom_skirt_pink' },
+      level: 1,
+      gender: 'male',
+    });
+    await room.waitForMessage('profile');
+    expect([me.gender, me.outfitBottom]).toEqual(['female', 'bottom_skirt_pink']);
+
+    a.send('profile', {
+      outfit: { ...DEFAULT_OUTFIT, bottom: 'bottom_short_gym' },
+      level: 1,
+      gender: 'male',
+    });
+    await room.waitForMessage('profile');
+    expect([me.gender, me.outfitBottom]).toEqual(['male', 'bottom_short_gym']);
+    expect(room.members.get(a.sessionId)?.exposed).toContain('leftLeg');
+    // 성별 없이 오면 지금 성별(남) 기준
+    a.send('profile', { outfit: { ...DEFAULT_OUTFIT, bottom: 'bottom_skirt_pink' }, level: 1 });
+    await room.waitForMessage('profile');
+    expect([me.gender, me.outfitBottom]).toEqual(['male', 'bottom_short_gym']);
+  });
 });
 
 describe('재접속·중복 입장', () => {

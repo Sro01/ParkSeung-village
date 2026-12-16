@@ -281,7 +281,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       } satisfies ServerMessages['chat']);
     });
     this.handle('profile', (_client, member, player, msg) => {
-      if (!outfitFitsGender(msg.outfit, player.gender as Gender)) return;
+      const gender = msg.gender ?? (player.gender as Gender);
+      if (!outfitFitsGender(msg.outfit, gender)) return;
+      player.gender = gender;
       player.outfitTop = msg.outfit.top;
       player.outfitBottom = msg.outfit.bottom;
       player.outfitHat = msg.outfit.hat ?? '';

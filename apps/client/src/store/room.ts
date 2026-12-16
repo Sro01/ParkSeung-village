@@ -1,6 +1,7 @@
 import { levelForPoints } from '@psv/game-core';
 import {
   cleanChatText,
+  DEFAULT_OUTFIT,
   PRESET_PHRASES,
   RECONNECT_GRACE_SEC,
   type JoinOptions,
@@ -49,7 +50,7 @@ export interface ChatEntry {
 /** 채팅 로그에 남기는 최근 대화 수 */
 export const CHAT_LOG_LIMIT = 30;
 
-/** UI가 읽는 방 요약. 주민 위치처럼 프레임마다 바뀌는 값은 넣지 않는다(getRoomHandle()에서 직접 읽는다) */
+/** UI가 읽는 방 요약. 주민 위치처럼 프레임마다 바뀌는 값은 넣지 않는다(샌드박스 씬이 방 핸들에서 직접 읽는다) */
 export interface RoomSummary {
   status: 'idle' | ConnectionStatus;
   /** 마지막으로 방이 닫힌 이유(로비가 안내한다). 내가 나간 경우는 null */
@@ -90,11 +91,6 @@ let handle: RoomHandle | null = null;
 let unbind: (() => void)[] = [];
 let joinSeq = 0;
 let chatKey = 0;
-
-/** 조립 쪽(샌드박스 씬)이 프레임 단위 값(sample·setLocalPose)을 읽고 쓰는 통로 */
-export function getRoomHandle(): RoomHandle | null {
-  return handle;
-}
 
 function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
   const opts: JoinOptions & { revealSeen?: string[] } = {
@@ -150,7 +146,7 @@ function openSandbox(h: RoomHandle): void {
   useSandboxHud.setState({ scene: 'loading', action: null, playerMenu: null });
   const look = {
     gender: progress?.gender ?? 'female',
-    outfit: progress?.outfit ?? { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+    outfit: progress?.outfit ?? DEFAULT_OUTFIT,
   };
   void import('@/render/sandbox/sandboxScene')
     .then((m) =>
@@ -345,11 +341,15 @@ async function travelTo(map: MapId): Promise<void> {
     return;
   }
   if (h.map !== map) {
-    showToast(
-      (failure && TRAVEL_FAILURES[failure]) ?? '가지 못했어요. 잠시 뒤 다시 해 주세요',
-    );
+    showToast((failure && TRAVEL_FAILURES[failure]) ?? '가지 못했어요. 잠시 뒤 다시 해 주세요');
   }
-  useRoomStore.setState({ ...EMPTY, status: 'connected', kind: h.kind, mapId: h.map, code: h.code });
+  useRoomStore.setState({
+    ...EMPTY,
+    status: 'connected',
+    kind: h.kind,
+    mapId: h.map,
+    code: h.code,
+  });
   bind(h);
   useSessionStore.getState().enterSandbox({ kind: h.kind, mapId: h.map, villageCode: h.code });
 }
@@ -359,7 +359,10 @@ export { pressSandboxAction } from './cat';
 
 const lookKey = (p: PlayerProgress) => `${p.outfit.top}|${p.outfit.bottom}|${p.outfit.hat ?? ''}`;
 
-/** 북어를 들었는지(0 ↔ 1 이상), 단계·옷이 바뀌면 서버에 알린다(씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷) */
+/**
+ * 북어를 들었는지(0 ↔ 1 이상), 단계·옷·성별이 바뀌면 서버에 알린다
+ * (씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷과 성별 모델)
+ */
 function reportProfile(h: RoomHandle): () => void {
   return useProgressStore.subscribe((now, prev) => {
     const a = now.progress;
@@ -367,8 +370,12 @@ function reportProfile(h: RoomHandle): () => void {
     if (!a || !b) return;
     if (a.bugeo > 0 !== b.bugeo > 0) h.send('holding', { bugeo: a.bugeo > 0 });
     const level = levelForPoints(a.affinityPoints).level;
-    if (level !== levelForPoints(b.affinityPoints).level || lookKey(a) !== lookKey(b)) {
-      h.send('profile', { outfit: a.outfit, level });
+    if (
+      level !== levelForPoints(b.affinityPoints).level ||
+      lookKey(a) !== lookKey(b) ||
+      a.gender !== b.gender
+    ) {
+      h.send('profile', { outfit: a.outfit, level, gender: a.gender });
     }
   });
 }
