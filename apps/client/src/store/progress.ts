@@ -74,16 +74,22 @@ export async function applyTransferCode(code: string): Promise<ApiResult<PlayerP
 }
 
 /**
- * 앱 시작 때 한 번: 지난번에 못 보낸 백업을 다시 보내고, 탭이 가려질 때 밀린 백업을 보낸다.
- * 백업 응답에 다른 기기에서 모은 것(옷·자국·친밀도 등)이 있으면 그것만 받아들인다(소모성 값은 기기 것).
+ * 앱 시작 때 한 번: 지난번에 못 보낸 백업을 다시 보내고(그 응답으로 다른 기기의 저장을 받는다), 탭이 가려질 때 밀린 백업을 보낸다.
+ * 백업 응답은 absorbServerProgress로 반영한다: 모은 것은 합집합, 닉네임·북어 등은 다른 기기가 더 나중에 저장했을 때만.
  */
 export function startProgressSync(): () => void {
   const p = useProgressStore.getState().progress;
   if (p) scheduleBackup(p);
-  // 받아들일 것이 없으면 absorbServerProgress가 같은 객체를 돌려줘 update가 다시 백업하지 않는다
-  const stopSaved = onBackupSaved((server) =>
-    useProgressStore.getState().update((local) => absorbServerProgress(local, server)),
-  );
+  const stopSaved = onBackupSaved((server) => {
+    const local = useProgressStore.getState().progress;
+    if (!local) return;
+    const next = absorbServerProgress(local, server);
+    if (next === local) return;
+    // 서버가 이미 가진 값이라 updatedAt을 새로 찍지도, 다시 백업하지도 않는다.
+    // 응답을 기다리는 동안 기기에서 또 바꾼 것은 그때 잡힌 백업으로 따로 올라간다.
+    saveProgress(next);
+    useProgressStore.setState({ progress: next });
+  });
   const stopHide = installBackupOnHide();
   return () => {
     stopSaved();

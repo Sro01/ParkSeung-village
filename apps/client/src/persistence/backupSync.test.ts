@@ -1,6 +1,7 @@
 import { mergeBackup } from '@psv/game-core';
 import { createProgress, type PlayerProgress } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type * as ProgressStore from '@/store/progress';
 
 type BackupResult =
   { ok: true; data: { ok: true; progress: PlayerProgress } } | { ok: false; error: 'NETWORK' };
@@ -98,8 +99,8 @@ describe('백업 응답 반영(진행 저장소)', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  test('서버에만 있던 모은 것은 받아들이고 소모성 값은 기기 것, 다시 백업한 뒤 멈춘다', async () => {
-    // 다른 기기가 먼저 올려 둔 진행: 옷 하나·자국 하나·친밀도가 더 있다
+  test('서버에만 있던 모은 것은 받아들이고, 기기가 더 최신인 소모성 값은 기기 것이며 다시 백업하지 않는다', async () => {
+    // 다른 기기가 먼저(더 옛 시각에) 올려 둔 진행: 옷 하나·자국 하나·친밀도가 더 있다
     let server: PlayerProgress = {
       ...createProgress('id-1', '고양이집사', 'male', 500),
       bugeo: 99,
@@ -123,11 +124,120 @@ describe('백업 응답 반영(진행 저장소)', () => {
     const local = store.useProgressStore.getState().progress;
     expect(local).toMatchObject({ bugeo: 2, affinityPoints: 200, biteMarks: ['neck'] });
     expect(local?.ownedItems).toContain('hat_straw');
+    expect(server.bugeo).toBe(2);
 
-    // 받아들인 변화가 한 번 더 백업되고, 그 응답에는 새것이 없어 거기서 끝난다
+    // 서버는 이미 합친 값을 갖고 있으므로 받아들였다고 다시 백업하지 않는다
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(backupProgress).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  test('앱 시작 백업의 응답에서 다른 기기가 나중에 저장한 닉네임·북어를 받아 두 기기가 같아진다', async () => {
+    // 이전 코드로 합친 뒤 다른 기기(새기기)가 더 나중에 저장했다
+    let server: PlayerProgress = {
+      ...createProgress('id-1', '새기기', 'female', 5_000),
+      bugeo: 20,
+      ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+    };
+    backupProgress.mockImplementation((p) => {
+      server = mergeBackup(server, p);
+      return Promise.resolve(saved(server));
+    });
+    localStorage.setItem(
+      'psv.progress.v1',
+      JSON.stringify({ ...createProgress('id-1', '원래주민', 'male', 1_000), bugeo: 10 }),
+    );
+    vi.resetModules();
+    const store = await import('@/store/progress');
+    const stop = store.startProgressSync();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const local = store.useProgressStore.getState().progress;
+    expect(local).toMatchObject({
+      nickname: '새기기',
+      gender: 'female',
+      bugeo: 20,
+      updatedAt: 5_000,
+    });
+    expect(JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}')).toMatchObject({
+      nickname: '새기기',
+      bugeo: 20,
+    });
+    expect(server).toMatchObject({ nickname: '새기기', bugeo: 20 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(backupProgress).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  test('오프라인으로 쌓인 변경은 서버의 옛 값이 덮지 않고, 연결되면 그 값이 올라간다', async () => {
+    let server: PlayerProgress = {
+      ...createProgress('id-1', '고양이집사', 'male', 1_000),
+      bugeo: 3,
+    };
+    let online = false;
+    backupProgress.mockImplementation((p) => {
+      if (!online) return Promise.resolve(failed);
+      server = mergeBackup(server, p);
+      return Promise.resolve(saved(server));
+    });
+    localStorage.setItem(
+      'psv.progress.v1',
+      JSON.stringify({ ...createProgress('id-1', '고양이집사', 'male', 1_000), bugeo: 3 }),
+    );
+    vi.resetModules();
+    const store = await import('@/store/progress');
+    const stop = store.startProgressSync();
+    await vi.advanceTimersByTimeAsync(5_000);
+    store.useProgressStore.getState().update((p) => ({ ...p, bugeo: 10, nickname: '바꾼이름' }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(backupProgress).toHaveBeenCalledTimes(2);
+
+    online = true;
+    store.useProgressStore.getState().update((p) => ({ ...p, churu: 1 }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(store.useProgressStore.getState().progress).toMatchObject({
+      nickname: '바꾼이름',
+      bugeo: 10,
+      churu: 1,
+    });
+    expect(server).toMatchObject({ nickname: '바꾼이름', bugeo: 10, churu: 1 });
+    stop();
+  });
+
+  test('백업 응답을 기다리는 동안 기기에서 또 바꾸면 그 변경을 지키고 다음 백업으로 올린다', async () => {
+    // 다른 기기가 내가 보낼 것보다 나중(2,000)에 저장해 두었다
+    let server: PlayerProgress = {
+      ...createProgress('id-1', '새기기', 'male', 2_000),
+      bugeo: 20,
+    };
+    let store: typeof ProgressStore | null = null;
+    let changedMidway = false;
+    backupProgress.mockImplementation((p) => {
+      server = mergeBackup(server, p);
+      if (!changedMidway) {
+        changedMidway = true;
+        store?.useProgressStore.getState().update((q) => ({ ...q, bugeo: 1 }));
+      }
+      return Promise.resolve(saved(server));
+    });
+    localStorage.setItem(
+      'psv.progress.v1',
+      JSON.stringify({ ...createProgress('id-1', '원래주민', 'male', 1_000), bugeo: 10 }),
+    );
+    vi.resetModules();
+    store = await import('@/store/progress');
+    const stop = store.startProgressSync();
+    await vi.advanceTimersByTimeAsync(5_000);
+    // 응답(새기기·20)보다 내 변경(bugeo 1, 지금 시각)이 새로우므로 기기 것을 둔다
+    expect(store.useProgressStore.getState().progress).toMatchObject({
+      nickname: '원래주민',
+      bugeo: 1,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(backupProgress).toHaveBeenCalledTimes(2);
+    expect(server).toMatchObject({ nickname: '원래주민', bugeo: 1 });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(backupProgress).toHaveBeenCalledTimes(2);
-    expect(server.bugeo).toBe(2);
     stop();
   });
 

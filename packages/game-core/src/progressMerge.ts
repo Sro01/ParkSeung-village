@@ -74,6 +74,23 @@ export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): Pl
   };
 }
 
+type LastWrite = Pick<
+  PlayerProgress,
+  'nickname' | 'gender' | 'outfit' | 'bugeo' | 'churu' | 'affinityDay'
+>;
+
+// 마지막 저장 우선 값: 기기를 오가면 가장 나중에 저장한 쪽의 것을 그대로 쓴다(스펙 5.11).
+function lastWrite(p: PlayerProgress): LastWrite {
+  return {
+    nickname: p.nickname,
+    gender: p.gender,
+    outfit: { ...p.outfit },
+    bugeo: p.bugeo,
+    churu: p.churu,
+    affinityDay: { ...p.affinityDay, perInteraction: { ...p.affinityDay.perInteraction } },
+  };
+}
+
 /**
  * 같은 플레이어의 서버 백업을 저장할 때(스펙 5.11): 소모성 값(북어·츄르)·외형·닉네임·성별·하루 기록은
  * updatedAt이 새로운 쪽, 모으는 값은 큰 값·합집합. 옛 기기가 늦게 보낸 백업도 모은 것은 잃지 않는다.
@@ -83,15 +100,7 @@ export function mergeBackup(stored: PlayerProgress, incoming: PlayerProgress): P
   return {
     version: 1,
     playerId: stored.playerId,
-    nickname: newer.nickname,
-    gender: newer.gender,
-    outfit: { ...newer.outfit },
-    bugeo: newer.bugeo,
-    churu: newer.churu,
-    affinityDay: {
-      ...newer.affinityDay,
-      perInteraction: { ...newer.affinityDay.perInteraction },
-    },
+    ...lastWrite(newer),
     ...mergeCollected(stored, incoming),
     updatedAt: Math.max(stored.updatedAt, incoming.updatedAt),
   };
@@ -100,22 +109,52 @@ export function mergeBackup(stored: PlayerProgress, incoming: PlayerProgress): P
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
+function sameCounts(a: PerInteraction, b: PerInteraction): boolean {
+  const keys = Object.keys(a) as (keyof PerInteraction)[];
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+}
+
+function sameLastWrite(a: PlayerProgress, b: PlayerProgress): boolean {
+  return (
+    a.nickname === b.nickname &&
+    a.gender === b.gender &&
+    a.outfit.top === b.outfit.top &&
+    a.outfit.bottom === b.outfit.bottom &&
+    a.outfit.hat === b.outfit.hat &&
+    a.bugeo === b.bugeo &&
+    a.churu === b.churu &&
+    a.affinityDay.dayKey === b.affinityDay.dayKey &&
+    a.affinityDay.gained === b.affinityDay.gained &&
+    sameCounts(a.affinityDay.perInteraction, b.affinityDay.perInteraction)
+  );
+}
+
+function sameCollected(merged: Collected, p: PlayerProgress): boolean {
+  return (
+    merged.affinityPoints === p.affinityPoints &&
+    sameSet(merged.biteMarks, p.biteMarks) &&
+    sameSet(merged.ownedItems, p.ownedItems) &&
+    sameSet(merged.villageCodes, p.villageCodes) &&
+    sameSet(merged.revealSeen, p.revealSeen) &&
+    MINIGAME_IDS.every((g) => merged.bestScores[g] === p.bestScores[g])
+  );
+}
+
 /**
- * 백업 응답(병합된 서버 진행)에서 이 기기에 없는 모은 값만 받아들인다. 소모성 값·외형은 기기 것을 둔다.
- * 새로 받을 것이 없으면 local을 그대로 돌려준다(받아들임 → 다시 백업이 끝없이 돌지 않게).
+ * 백업 응답(서버에 저장된 병합 결과)을 이 기기 진행에 반영한다. 모은 값은 큰 값·합집합으로 받고,
+ * 마지막 저장 우선 값은 서버 쪽 updatedAt이 이 기기의 마지막 변경보다 새로울 때(다른 기기가 더 나중에 저장)만 받는다.
+ * 이 기기가 더 최신이면(백업을 보낸 뒤 또 바꿨거나 오프라인으로 쌓인 변경) 기기 것을 둔다 — 그 값은 밀린 백업으로 올라간다.
+ * 받을 것이 없으면 local을 그대로 돌려준다(흡수 → 다시 백업이 되풀이되지 않게).
  */
 export function absorbServerProgress(
   local: PlayerProgress,
   server: PlayerProgress,
 ): PlayerProgress {
   if (server.playerId !== local.playerId) return local;
-  const merged = mergeCollected(local, server);
-  const unchanged =
-    merged.affinityPoints === local.affinityPoints &&
-    sameSet(merged.biteMarks, local.biteMarks) &&
-    sameSet(merged.ownedItems, local.ownedItems) &&
-    sameSet(merged.villageCodes, local.villageCodes) &&
-    sameSet(merged.revealSeen, local.revealSeen) &&
-    MINIGAME_IDS.every((g) => merged.bestScores[g] === local.bestScores[g]);
-  return unchanged ? local : { ...local, ...merged };
+  const collected = mergeCollected(local, server);
+  const adopt = server.updatedAt > local.updatedAt && !sameLastWrite(local, server);
+  if (!adopt && sameCollected(collected, local)) return local;
+  return adopt
+    ? { ...local, ...lastWrite(server), ...collected, updatedAt: server.updatedAt }
+    : { ...local, ...collected };
 }

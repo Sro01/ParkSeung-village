@@ -201,45 +201,93 @@ describe('mergeBackup (서버 백업 저장)', () => {
 describe('absorbServerProgress (백업 응답을 기기에 반영)', () => {
   const mine = base({
     playerId: 'p',
+    nickname: '원래주민',
+    gender: 'female',
     bugeo: 7,
+    churu: 1,
     affinityPoints: 100,
+    affinityDay: { dayKey: '2026-12-16', gained: 10, perInteraction: { pat: 1 } },
     biteMarks: ['neck'],
     ownedItems: ['top_basic', 'bottom_basic'],
     bestScores: { patChallenge: 100 },
     updatedAt: 9_000,
   });
+  const other = base({
+    playerId: 'p',
+    nickname: '새기기',
+    gender: 'male',
+    outfit: { top: 'top_basic', bottom: 'bottom_short_gym', hat: null },
+    bugeo: 20,
+    churu: 3,
+    affinityPoints: 250,
+    affinityDay: { dayKey: '2026-12-16', gained: 30, perInteraction: { pat: 2, walk: 1 } },
+    biteMarks: ['neck', 'leftArm'],
+    ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
+    bestScores: { patChallenge: 300 },
+    updatedAt: 9_500,
+  });
 
-  test('서버에만 있는 모은 것만 받아들이고 소모성 값·외형은 기기 것', () => {
-    const server = base({
-      playerId: 'p',
-      nickname: '다른폰',
-      bugeo: 0,
+  test('다른 기기가 더 나중에 저장했으면 마지막 저장 우선 값(닉네임·성별·외형·북어·츄르·하루 기록)을 받아들인다', () => {
+    // 서버 응답 = 서버에 있던 다른 기기 것(9,500)과 내가 보낸 것(9,000)을 합친 결과
+    const next = absorbServerProgress(mine, mergeBackup(other, mine));
+    expect(next).toMatchObject({
+      nickname: '새기기',
+      gender: 'male',
+      outfit: other.outfit,
+      bugeo: 20,
+      churu: 3,
+      affinityDay: other.affinityDay,
       affinityPoints: 250,
-      biteMarks: ['neck', 'leftArm'],
-      ownedItems: ['top_basic', 'bottom_basic', 'hat_straw'],
       bestScores: { patChallenge: 300 },
       updatedAt: 9_500,
     });
-    const next = absorbServerProgress(mine, server);
-    expect(next).not.toBe(mine);
-    expect(next).toMatchObject({
-      nickname: mine.nickname,
-      bugeo: 7,
-      affinityPoints: 250,
-      bestScores: { patChallenge: 300 },
-      updatedAt: 9_000,
-    });
     expect(next.biteMarks).toEqual(['neck', 'leftArm']);
+    expect(next.ownedItems).toContain('hat_straw');
+    expect(next.outfit).not.toBe(other.outfit);
+  });
+
+  test('내 기기가 더 최신이면(보낸 뒤 또 바꿨거나 오프라인으로 쌓은 변경) 그 값을 지키고 모은 것만 받는다', () => {
+    const changedAfterSend = { ...mine, bugeo: 2, nickname: '바꾼이름', updatedAt: 9_800 };
+    const next = absorbServerProgress(changedAfterSend, mergeBackup(other, mine));
+    expect(next).toMatchObject({
+      nickname: '바꾼이름',
+      gender: 'female',
+      bugeo: 2,
+      churu: 1,
+      affinityDay: mine.affinityDay,
+      affinityPoints: 250,
+      updatedAt: 9_800,
+    });
     expect(next.ownedItems).toContain('hat_straw');
   });
 
-  test('새로 받을 것이 없으면 같은 객체를 돌려준다(다시 백업하지 않게)', () => {
-    const echo = mergeBackup(mine, { ...mine, bugeo: 3, updatedAt: 9_100 });
-    expect(absorbServerProgress(mine, echo)).toBe(mine);
+  test('서버의 옛 값은 오프라인으로 쌓인 로컬 변경을 덮지 않는다', () => {
+    const offline = {
+      ...mine,
+      bugeo: 30,
+      ownedItems: [...mine.ownedItems, 'hat_cap_red'],
+      updatedAt: 20_000,
+    };
+    const stale = { ...mine, bugeo: 7, updatedAt: 9_000 };
+    expect(absorbServerProgress(offline, stale)).toBe(offline);
+    // 오프라인 변경을 올린 백업의 응답(같은 시각)도 그대로
+    expect(absorbServerProgress(offline, mergeBackup(stale, offline))).toBe(offline);
+  });
+
+  test('받아들인 결과를 다시 흡수하면 같은 객체(백업 → 흡수 → 백업이 되풀이되지 않는다)', () => {
+    const server = mergeBackup(other, mine);
+    const once = absorbServerProgress(mine, server);
+    expect(absorbServerProgress(once, server)).toBe(once);
+    // 받아들인 진행을 다시 올려도 서버 값이 바뀌지 않는다
+    expect(mergeBackup(server, once)).toEqual(server);
+  });
+
+  test('서버가 더 새로워도 값이 같고 새로 모은 것이 없으면 같은 객체', () => {
+    expect(absorbServerProgress(mine, { ...mine, updatedAt: 9_900 })).toBe(mine);
     expect(absorbServerProgress(mine, { ...mine, ownedItems: ['top_basic'] })).toBe(mine);
   });
 
   test('다른 플레이어의 진행은 받아들이지 않는다', () => {
-    expect(absorbServerProgress(mine, { ...mine, playerId: 'q', affinityPoints: 999 })).toBe(mine);
+    expect(absorbServerProgress(mine, { ...other, playerId: 'q', updatedAt: 99_999 })).toBe(mine);
   });
 });
