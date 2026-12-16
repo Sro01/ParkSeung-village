@@ -16,7 +16,7 @@ import { disposeObject } from '@/render/dispose';
 import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
 import { cameraRelativeMove, createFollowCamera, type FollowCamera } from '@/render/followCamera';
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
-import { CAT_URL } from '@/render/sandbox/catView';
+import { CAT_URL, CAT_VIEW_SCALE } from '@/render/sandbox/catView';
 import { buildMap, type MapView } from '@/render/sandbox/mapBuilder';
 import {
   createCameraOccluder,
@@ -39,7 +39,6 @@ import {
 } from './rules';
 
 const map = MAPS.parkseung;
-const CAT_SCALE = 1.5;
 const CAMERA_DISTANCE = 6.5;
 const CAMERA_HEIGHT = 1.3;
 const CAMERA_PITCH = 0.32;
@@ -253,12 +252,12 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       // 숨은 씅질이: 모델은 앱 내내 캐시에 두고 복제본만 쓴다
       const body = cloneSkinned(gltf.scene);
       body.name = 'HiddenSeungjil';
-      body.scale.setScalar(CAT_SCALE);
+      body.scale.setScalar(CAT_VIEW_SCALE);
       body.position.set(hide.x, 0, hide.z);
       // 길(z=20)을 향해 웅크린다
       body.rotation.y = hide.z < 20 ? 0 : Math.PI;
       cat = body;
-      const blob = createBlobShadow(0.28);
+      const blob = createBlobShadow(0.3 * CAT_VIEW_SCALE);
       blob.position.set(hide.x, 0.01, hide.z);
       mixer = new AnimationMixer(body);
       for (const clip of gltf.animations) actions.set(clip.name, mixer.clipAction(clip));

@@ -40,7 +40,7 @@ const REACTION_CLIP: Readonly<Record<PatReaction, string>> = {
   calm: 'idle',
   purr: 'purr',
   tailUp: 'patReact',
-  melt: 'loaf',
+  melt: 'bellyUp',
 };
 const REACTION_PURR_MS: Readonly<Record<PatReaction, number>> = {
   calm: 0,
@@ -101,8 +101,8 @@ export function createPatChallenge(): PatChallengeGame {
   let disposed = false;
 
   // 연출 상태
-  const handRest = new Vector3(0, 0.85, 0.5);
-  const handHit = new Vector3(0, 0.44, 0.22);
+  const handRest = new Vector3(0, 0.62, 0.55);
+  const handHit = new Vector3(0, 0.4, 0.26);
   let sinceSlap = Number.POSITIVE_INFINITY;
   let slapSide = 1;
   let squish = 0;
@@ -212,7 +212,7 @@ export function createPatChallenge(): PatChallengeGame {
 
       // 엉덩이가 화면을 향하도록 앞(+Z)을 뒤로 돌리고 살짝 비스듬히 둔다
       const model = cloneSkinned(gltf.scene);
-      model.rotation.y = Math.PI + 0.35;
+      model.rotation.y = Math.PI + 0.2;
       cat = model;
 
       hand = buildHand();
@@ -233,8 +233,8 @@ export function createPatChallenge(): PatChallengeGame {
       root = group;
 
       const camera = e.camera;
-      camera.position.set(0.35, 0.95, 1.55);
-      camera.lookAt(0, 0.3, 0);
+      camera.position.set(0.12, 0.62, 1.05);
+      camera.lookAt(0, 0.3, 0.05);
       camera.updateMatrixWorld();
       for (const h of hearts) h.quaternion.copy(camera.quaternion);
 

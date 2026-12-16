@@ -15,7 +15,9 @@ import {
 } from './rules';
 
 vi.mock('@/render/assets', () => ({
-  loadGltf: vi.fn(() => Promise.resolve(fakeGltf(['idle', 'purr', 'patReact', 'loaf', 'nap']))),
+  loadGltf: vi.fn(() =>
+    Promise.resolve(fakeGltf(['idle', 'purr', 'patReact', 'loaf', 'nap', 'bellyUp'])),
+  ),
   unloadGltf: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('@/audio/audio', () => ({ purr: vi.fn() }));

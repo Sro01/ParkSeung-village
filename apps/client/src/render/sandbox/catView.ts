@@ -17,7 +17,7 @@ import { createBlobShadow } from '../engine';
 
 export const CAT_URL = '/models/seungjil.glb';
 
-/** 씅질이 glb의 클립 20개 */
+/** 씅질이 glb의 클립 22개 */
 export const CAT_CLIPS = [
   'idle',
   'walk',
@@ -39,6 +39,8 @@ export const CAT_CLIPS = [
   'bite',
   'wailFollow',
   'hide',
+  'lickNose',
+  'bellyUp',
 ] as const;
 export type CatClip = (typeof CAT_CLIPS)[number];
 
@@ -63,23 +65,41 @@ export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loo
   lapSit: { clip: 'lapSit', loop: true },
   hiss: { clip: 'hiss', loop: false },
   bite: { clip: 'bite', loop: false },
+  lickNose: { clip: 'lickNose', loop: false },
+  bellyUp: { clip: 'bellyUp', loop: true },
 };
+
+/** 게임 안 씅질이 배율. 원본(등 높이 0.45m)은 주민(1.8m) 옆에서 너무 작아 화면에서 찾기 어렵다 */
+export const CAT_VIEW_SCALE = 1.5;
+/** 주민 품·무릎에 붙어 있을 때 배율(주민을 다 가리지 않게 조금 낮춘다) */
+export const CAT_HELD_SCALE = 1.1;
 
 const MOVING_SPEED = 0.15;
 // 걷기 클립은 자연 속도가 0.52m/s라 1.6m/s 배회를 걷기로 맞추려면 많이 빨리 돌려야 한다. 이보다 빠르면 run
 const WALK_MAX_SPEED = 1.8;
 // 대응표 그대로: 추격은 우다다(3m/s 이상)일 때만 run, 그 아래는 울며 따라오기
 const CHASE_RUN_SPEED = 3;
+// 자연 속도는 배율 1.0 기준(걷기 0.52, 달리기 2.5m/s). 키운 만큼 보폭도 커진다
 const GAIT: Readonly<
   Record<'walk' | 'followWalk' | 'wailFollow' | 'run', { natural: number; max: number }>
 > = {
-  walk: { natural: 0.52, max: 2.4 },
-  followWalk: { natural: 0.52, max: 2.4 },
-  wailFollow: { natural: 0.52, max: 3.2 },
-  run: { natural: 2.5, max: 1.8 },
+  walk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
+  followWalk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
+  wailFollow: { natural: 0.52 * CAT_VIEW_SCALE, max: 3.2 },
+  run: { natural: 2.5 * CAT_VIEW_SCALE, max: 1.8 },
 };
 const MIN_TIME_SCALE = 0.6;
-const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set(['sit', 'loaf', 'nap', 'hide', 'lapSit']);
+const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set([
+  'sit',
+  'loaf',
+  'nap',
+  'hide',
+  'lapSit',
+  'lickNose',
+  'bellyUp',
+]);
+/** 한 번 재생 클립이 끝난 뒤 이어 둘 자세(기본 idle). 코 핥기는 앉은 자세로 끝난다 */
+const AFTER_ONCE: Partial<Record<CatClip, CatClip>> = { lickNose: 'sit' };
 
 const gait = (clip: keyof typeof GAIT, speed: number) => ({
   clip,
@@ -169,7 +189,9 @@ export async function createCatView(): Promise<CatView> {
     addRim(fur);
     o.material = fur;
   });
-  const blob = createBlobShadow(0.28);
+  body.scale.setScalar(CAT_VIEW_SCALE);
+  // 몸통 폭 0.36m·길이 0.82m(배율 1.0)를 덮는 정도
+  const blob = createBlobShadow(0.3 * CAT_VIEW_SCALE);
   root.add(body, blob);
 
   const mixer = new AnimationMixer(body);
@@ -187,7 +209,8 @@ export async function createCatView(): Promise<CatView> {
   let state: CatStateName = 'idle';
   let forcedSpeed: number | undefined;
   let current: { clip: CatClip; action: AnimationAction; loop: boolean } | null = null;
-  let onceDone = false;
+  /** 한 번 재생 클립이 끝났으면 상태가 바뀔 때까지 이어 둘 클립 */
+  let afterOnce: CatClip | null = null;
   const listeners = new Set<(next: CatStateName, prev: CatStateName) => void>();
 
   const cur = { x: 0, y: 0, z: 0, facing: 0 };
@@ -225,8 +248,8 @@ export async function createCatView(): Promise<CatView> {
   };
 
   const refreshClip = () => {
-    if (onceDone) {
-      play('idle', true, 1);
+    if (afterOnce) {
+      play(afterOnce, true, 1);
       return;
     }
     const pick = catClipFor(state, forcedSpeed ?? speed);
@@ -245,7 +268,7 @@ export async function createCatView(): Promise<CatView> {
       if (next === state) return;
       const prev = state;
       state = next;
-      onceDone = false;
+      afterOnce = null;
       refreshClip();
       for (const cb of listeners) cb(next, prev);
     },
@@ -273,9 +296,11 @@ export async function createCatView(): Promise<CatView> {
         anchor.add(body);
         body.position.set(0, 0, 0);
         body.rotation.set(0, 0, 0);
+        body.scale.setScalar(CAT_HELD_SCALE);
         blob.visible = false;
       } else {
         root.add(body);
+        body.scale.setScalar(CAT_VIEW_SCALE);
         Object.assign(cur, target);
         blob.visible = true;
         applyPose();
@@ -297,9 +322,9 @@ export async function createCatView(): Promise<CatView> {
         cur.facing = smoothAngle(cur.facing, target.facing, 1 - Math.exp(-dtMs / FACING_TAU_MS));
         applyPose();
       }
-      if (current && !current.loop && !onceDone) {
+      if (current && !current.loop && !afterOnce) {
         const len = current.action.getClip().duration;
-        if (current.action.time >= len - 1e-3) onceDone = true;
+        if (current.action.time >= len - 1e-3) afterOnce = AFTER_ONCE[current.clip] ?? 'idle';
       }
       refreshClip();
       mixer.update(dtMs / 1000);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CAT_STATE_NAMES } from '@psv/shared';
-import { CAT_CLIPS, CAT_STATE_CLIPS, catClipFor, smoothAngle } from './catView';
+import { CAT_CLIPS, CAT_STATE_CLIPS, CAT_VIEW_SCALE, catClipFor, smoothAngle } from './catView';
 
 describe('CAT_STATE_CLIPS', () => {
-  it('모든 상태가 씅질이 glb의 20개 클립 중 하나에 대응한다', () => {
-    expect(CAT_CLIPS).toHaveLength(20);
+  it('모든 상태가 씅질이 glb의 22개 클립 중 하나에 대응한다', () => {
+    expect(CAT_CLIPS).toHaveLength(22);
     for (const state of CAT_STATE_NAMES) {
       const entry = CAT_STATE_CLIPS[state];
       expect(entry, state).toBeDefined();
@@ -26,14 +26,16 @@ describe('CAT_STATE_CLIPS', () => {
     expect(CAT_STATE_CLIPS.lapSit.clip).toBe('lapSit');
     expect(CAT_STATE_CLIPS.hiss.loop).toBe(false);
     expect(CAT_STATE_CLIPS.bite.loop).toBe(false);
+    expect(CAT_STATE_CLIPS.lickNose).toEqual({ clip: 'lickNose', loop: false });
+    expect(CAT_STATE_CLIPS.bellyUp).toEqual({ clip: 'bellyUp', loop: true });
   });
 });
 
 describe('catClipFor', () => {
-  it('걷기 계열: 느리면 walk(속도에 맞춘 재생), 빠르면 run', () => {
-    const slow = catClipFor('wander', 0.5);
+  it('걷기 계열: 느리면 walk(키운 보폭에 맞춘 재생), 빠르면 run', () => {
+    const slow = catClipFor('wander', 0.9);
     expect(slow.clip).toBe('walk');
-    expect(slow.timeScale).toBeCloseTo(0.5 / 0.52, 2);
+    expect(slow.timeScale).toBeCloseTo(0.9 / (0.52 * CAT_VIEW_SCALE), 2);
     expect(catClipFor('wander', 6).clip).toBe('run');
     expect(catClipFor('goHome', 6).timeScale).toBeLessThanOrEqual(2.4);
   });

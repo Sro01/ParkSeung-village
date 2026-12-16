@@ -44,8 +44,6 @@ const THROW_ARC = 1.1;
 /** 씅질이가 달릴 때 쓰는 속도 값: 이 값이면 울며 쫓는 클립(wailFollow)이 나온다 */
 const CAT_WAIL_SPEED = 2.9;
 const EAT_PURR_MS = 1500;
-/** 씅질이를 화면에서 알아보기 쉽게 키운다(원본은 몸길이 0.7m) */
-const CAT_SCALE = 1.4;
 const CAM_BACK = 8.6;
 const CAM_HEIGHT = 4.8;
 
@@ -188,7 +186,7 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
     shownGap += (targetGap - shownGap) * (1 - Math.exp(-dtMs / (state.over ? 160 : 90)));
     catX += (state.x - catX) * (1 - Math.exp(-dtMs / 220));
     const catZ = z + catDisplayOffset(shownGap);
-    cat.setPose({ x: catX / CAT_SCALE, z: catZ / CAT_SCALE }, 0, Math.PI);
+    cat.setPose({ x: catX, z: catZ }, 0, Math.PI);
     if (!state.over) {
       if (!started) cat.setState('chase', { speed: 0 });
       else if (state.eatMs > 0) cat.setState('eat');
@@ -252,7 +250,6 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
       }
       me = resident;
       cat = cat3d;
-      cat.root.scale.setScalar(CAT_SCALE);
 
       const group = new Group();
       group.name = 'Flee366';
