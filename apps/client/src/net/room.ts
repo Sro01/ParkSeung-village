@@ -1,6 +1,7 @@
 import { Client } from '@colyseus/sdk';
 import {
   normalizeCode,
+  RECONNECT_GRACE_SEC,
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
   SHARED_VERSION,
@@ -136,8 +137,16 @@ const EMPTY_STATE: RoomStateView = {
 
 const HEALTH_TIMEOUT_MS = 5000;
 const PING_TIMEOUT_MS = 3000;
-const REJOIN_ATTEMPTS = 3;
-const REJOIN_DELAY_MS = 1500;
+/** SDK 자동 재접속은 짧은 끊김만 맡긴다(약 6초). 그 뒤는 recover가 서버 유예 시간에 맞춰 이어 간다 */
+const SDK_RETRIES = 5;
+/** 끊긴 뒤 이 시간 안에는 토큰으로 같은 자리에 돌아가 본다(서버가 자리를 지켜 주는 시간) */
+const SEAT_GRACE_MS = RECONNECT_GRACE_SEC * 1000;
+/** 끊긴 뒤 이 시간이 지나도록 못 붙으면 로비로 보낸다(유예 뒤 새 입장을 몇 번 더 해 볼 여유) */
+const RECOVER_GIVE_UP_MS = SEAT_GRACE_MS + 15_000;
+const MAX_RETRY_DELAY_MS = 5000;
+const RETRY_DELAYS_MS = [500, 1000, 2000, 3000, 4000, MAX_RETRY_DELAY_MS];
+/** 프록시가 서버를 못 찾을 때의 응답. 방이 사라졌다는 답이 아니다 */
+const GATEWAY_ERRORS: readonly number[] = [502, 503, 504];
 const CONSENTED = 4000;
 const CAT_ID = '\u0000cat';
 
@@ -170,6 +179,28 @@ export function joinFailureOf(e: unknown): JoinFailure {
     if (typeof (e as { code?: unknown }).code === 'number') return 'SERVER';
   }
   return 'NETWORK';
+}
+
+/** 서버가 답했는데 그 자리가 없다(재시작으로 방이 사라짐·유예 만료). 닿지 않은 것과 달리 기다려도 소용없다 */
+function seatGone(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === 'number' && !GATEWAY_ERRORS.includes(code);
+}
+
+/** ms 뒤에 돌아온다. 탭이 가려져 있으면 보일 때까지 더 기다리고, 가려져 있던 시간을 돌려준다 */
+async function pause(ms: number): Promise<number> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  if (document.visibilityState !== 'hidden') return 0;
+  const hiddenAt = Date.now();
+  await new Promise<void>((resolve) => {
+    const onShow = () => {
+      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', onShow);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', onShow);
+  });
+  return Date.now() - hiddenAt;
 }
 
 async function checkProtocol(): Promise<void> {
@@ -273,6 +304,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let leaving = false;
   let recovering = false;
   let seenState = false;
+  /** 이번 끊김이 시작된 시각(SDK 자동 재접속 시간도 유예에 넣는다) */
+  let droppedAt: number | null = null;
 
   const known = new Map<string, { view: PlayerView; key: string }>();
   let cat: { view: CatView; key: string } | null = null;
@@ -352,6 +385,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
 
   function attach(r: SdkRoom): void {
     room = r;
+    r.reconnection.maxRetries = SDK_RETRIES;
     saveToken(r.reconnectionToken, opts);
     r.onStateChange((s) => onState(s));
     r.onMessage('*', (type: string | number, payload: unknown) => {
@@ -360,10 +394,13 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         (cb as (p: unknown) => void)(payload);
     });
     r.onDrop(() => {
-      if (r === room) setStatus('reconnecting');
+      if (r !== room) return;
+      droppedAt ??= Date.now();
+      setStatus('reconnecting');
     });
     r.onReconnect(() => {
       if (r !== room) return;
+      droppedAt = null;
       setStatus('connected');
       // SDK는 onReconnect를 부른 뒤에 새 토큰을 넣는다
       setTimeout(() => {
@@ -386,16 +423,44 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     setStatus('closed', reason);
   }
 
+  /**
+   * SDK가 포기했거나 다른 이유로 닫혔을 때. 끊긴 뒤 서버 유예(20초) 동안은 간격을 늘려 가며 토큰으로 같은 자리에 돌아가 보고,
+   * 서버가 그 자리를 모른다고 답하거나 유예가 지나면 같은 옵션으로 새로 입장한다. 끊긴 지 RECOVER_GIVE_UP_MS가 지나면 lost.
+   * 탭이 가려져 있던 시간은 셈에 넣지 않는다(돌아와서 이어 간다).
+   */
   async function recover(): Promise<void> {
     if (recovering || status === 'closed') return;
     recovering = true;
     setStatus('reconnecting');
     const old = room;
     old.removeAllListeners();
-    for (let attempt = 0; attempt < REJOIN_ATTEMPTS && !leaving; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, REJOIN_DELAY_MS));
+    let token: string | null = old.reconnectionToken;
+    let since = droppedAt ?? Date.now();
+
+    const reconnectOrJoin = async (): Promise<SdkRoom> => {
+      if (token && Date.now() - since < SEAT_GRACE_MS) {
+        try {
+          return await getClient().reconnect<RoomStateView>(token);
+        } catch (e) {
+          if (!seatGone(e)) throw e;
+          token = null;
+        }
+      }
       try {
-        const next = await connect(opts);
+        return await rawJoin(getClient(), opts);
+      } catch (e) {
+        throw new JoinError(joinFailureOf(e));
+      }
+    };
+
+    for (let attempt = 0; !leaving; attempt++) {
+      if (attempt > 0) {
+        const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1];
+        since += await pause(delay ?? MAX_RETRY_DELAY_MS);
+      }
+      if (leaving || Date.now() - since > RECOVER_GIVE_UP_MS) break;
+      try {
+        const next = await reconnectOrJoin();
         if (leaving) {
           void next.leave(true);
           break;
@@ -406,6 +471,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         cat = null;
         seenState = false;
         recovering = false;
+        droppedAt = null;
         attach(next);
         setStatus('connected');
         return;
@@ -415,6 +481,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       }
     }
     recovering = false;
+    droppedAt = null;
     close(leaving ? 'left' : 'lost');
   }
 

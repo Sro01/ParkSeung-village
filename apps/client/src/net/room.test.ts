@@ -1,4 +1,9 @@
-import { ROOM_CLOSE_REPLACED, SHARED_VERSION, type JoinOptions } from '@psv/shared';
+import {
+  RECONNECT_GRACE_SEC,
+  ROOM_CLOSE_REPLACED,
+  SHARED_VERSION,
+  type JoinOptions,
+} from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 interface FakePlayer {
@@ -44,6 +49,7 @@ class FakeRoom {
   sessionId: string;
   reconnectionToken: string;
   connection = { isOpen: true };
+  reconnection = { maxRetries: 15 };
   state = {
     players: new Map<string, FakePlayer>(),
     cat: { x: 5, z: 5, ry: 0, state: 'idle', targetId: '', mood: 'normal' },
@@ -171,6 +177,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/** 서버에 닿지 않음(SDK는 숫자 코드 없는 오류를 던진다) */
+const unreachable = () => Object.assign(new Error('Failed to fetch'), { code: undefined });
+/** 서버가 답했지만 그 자리가 없음(재시작으로 방이 사라짐·유예 만료) */
+const seatGone = () => Object.assign(new Error('room not found'), { code: 522 });
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => (hidden ? 'hidden' : 'visible'),
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 
 async function joined(room = new FakeRoom('r1', 's-me')) {
   sdk.joinOrCreate.mockResolvedValueOnce(room);
@@ -401,7 +420,7 @@ describe('연결 상태·재접속', () => {
     const statuses: string[] = [];
     handle.onStatus((s) => statuses.push(s));
 
-    sdk.reconnect.mockRejectedValueOnce(new Error('expired'));
+    sdk.reconnect.mockRejectedValueOnce(seatGone());
     const fresh = new FakeRoom('r1', 's-me2');
     sdk.joinOrCreate.mockResolvedValueOnce(fresh);
     room.closed(4003);
@@ -434,5 +453,138 @@ describe('연결 상태·재접속', () => {
     expect(closed).toEqual(['left']);
     expect(sdk.reconnect).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(ROOM_TOKEN_KEY)).toBe(null);
+  });
+});
+
+describe('서버가 멈췄을 때 재접속(서버 유예 시간에 맞춤)', () => {
+  const GRACE_MS = RECONNECT_GRACE_SEC * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  function watch(handle: Awaited<ReturnType<typeof joinVillage>>) {
+    const statuses: string[] = [];
+    const closed: (string | undefined)[] = [];
+    handle.onStatus((s, reason) => {
+      statuses.push(s);
+      if (s === 'closed') closed.push(reason);
+    });
+    return { statuses, closed };
+  }
+
+  test('SDK 자동 재접속은 짧은 끊김만 맡는다(오래 붙잡지 않게 횟수를 줄인다)', async () => {
+    const { room } = await joined();
+    expect(room.reconnection.maxRetries).toBeLessThanOrEqual(6);
+  });
+
+  test('서버에 닿지 않는 동안 유예 시간 안에서 간격을 늘려 가며 토큰 재접속을 되풀이하고, 돌아오면 같은 자리로 복귀한다', async () => {
+    const { room, handle } = await joined();
+    const { statuses, closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(unreachable());
+    room.drop();
+    room.closed(4001);
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(closed).toEqual([]);
+    expect(statuses).toEqual(['reconnecting']);
+    const tries = sdk.reconnect.mock.calls.length;
+    expect(tries).toBeGreaterThanOrEqual(4);
+    expect(tries).toBeLessThanOrEqual(8);
+    expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
+
+    const back = new FakeRoom('r1', 's-me');
+    sdk.reconnect.mockReset();
+    sdk.reconnect.mockResolvedValue(back);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(statuses).toEqual(['reconnecting', 'connected']);
+    expect(handle.sessionId).toBe('s-me');
+    expect(sdk.reconnect).toHaveBeenCalledWith('r1:tok-s-me');
+    expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
+  });
+
+  test('서버가 다시 떴는데 그 자리가 없으면(재시작) 기다리지 않고 같은 옵션으로 새로 입장한다', async () => {
+    const { room, handle } = await joined();
+    const { statuses, closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(unreachable());
+    room.closed(4001);
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    sdk.reconnect.mockReset();
+    sdk.reconnect.mockRejectedValue(seatGone());
+    sdk.joinOrCreate.mockResolvedValueOnce(new FakeRoom('r9', 's-new'));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(closed).toEqual([]);
+    expect(statuses).toEqual(['reconnecting', 'connected']);
+    expect(handle.sessionId).toBe('s-new');
+    expect(sdk.joinOrCreate).toHaveBeenLastCalledWith('village', options);
+  });
+
+  test('유예 시간이 지나도록 닿지 않으면 새 입장을 몇 번 더 해 본 뒤에야 lost로 닫는다(약 30~40초)', async () => {
+    const { room, handle } = await joined();
+    const { closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(unreachable());
+    sdk.joinOrCreate.mockRejectedValue(unreachable());
+    room.drop();
+    room.closed(4003);
+
+    await vi.advanceTimersByTimeAsync(GRACE_MS + 5_000);
+    expect(closed).toEqual([]);
+    const reconnectsInGrace = sdk.reconnect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sdk.reconnect.mock.calls.length).toBe(reconnectsInGrace);
+    expect(sdk.joinOrCreate.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(closed).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(closed).toEqual(['lost']);
+  });
+
+  test('서버가 입장을 거절하는 이유(BAD_OPTIONS 등)는 다시 해도 같아서 곧바로 닫는다', async () => {
+    const { room, handle } = await joined();
+    const { closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(seatGone());
+    sdk.joinOrCreate.mockRejectedValue(Object.assign(new Error('BAD_OPTIONS'), { code: 400 }));
+    room.closed(4001);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(closed).toEqual(['lost']);
+  });
+
+  test('탭이 가려져 있는 동안은 포기하지 않고, 돌아오면 이어서 시도한다', async () => {
+    const { room, handle } = await joined();
+    const { statuses, closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(unreachable());
+    sdk.joinOrCreate.mockRejectedValue(unreachable());
+    room.closed(4001);
+    await vi.advanceTimersByTimeAsync(3_000);
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(closed).toEqual([]);
+
+    sdk.reconnect.mockReset();
+    sdk.reconnect.mockRejectedValue(seatGone());
+    sdk.joinOrCreate.mockReset();
+    sdk.joinOrCreate.mockResolvedValue(new FakeRoom('r2', 's-back'));
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(statuses).toEqual(['reconnecting', 'connected']);
+    expect(handle.sessionId).toBe('s-back');
+  });
+
+  test('재접속을 기다리는 중에 나가면 더 시도하지 않고 left로 닫는다', async () => {
+    const { room, handle } = await joined();
+    const { closed } = watch(handle);
+    sdk.reconnect.mockRejectedValue(unreachable());
+    room.closed(4001);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const tries = sdk.reconnect.mock.calls.length;
+    await handle.leave();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(closed).toEqual(['left']);
+    expect(sdk.reconnect.mock.calls.length).toBe(tries);
   });
 });
