@@ -58,7 +58,7 @@ async function resident(browser: Browser, nickname: string) {
       nickname,
       gender: 'female',
       outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
-      bugeo: 3,
+      bugeo: 10,
       churu: 0,
       affinityPoints: 0,
       affinityDay: { dayKey: '', gained: 0, perInteraction: {} },
@@ -138,9 +138,23 @@ async function walkTo(page: Page, map: keyof typeof KEYS, target: { x: number; z
   };
   let last: Probe | null = null;
   let lastMovedAt = Date.now();
-  const deadline = Date.now() + 60_000;
+  let deadline = Date.now() + 60_000;
+  let checkedCatAt = 0;
   try {
     while (Date.now() < deadline) {
+      // 걷는 도중 씅질이가 추격·요구를 걸면(이동 ×0.6) 달랜 뒤 이어 걷는다. 달래는 시간은 상한에서 뺀다
+      if (Date.now() - checkedCatAt > 1000) {
+        checkedCatAt = Date.now();
+        if (await catBanner(page).isVisible()) {
+          await setKeys(new Set());
+          const t0 = Date.now();
+          const left = await settleCat(page);
+          deadline += Date.now() - t0;
+          if (left) throw new Error(`(${target.x}, ${target.z})로 걷다 씅질이를 못 달랬다: ${left}`);
+          last = null;
+          lastMovedAt = Date.now();
+        }
+      }
       const p = await probe(page);
       if (!p) throw new Error('샌드박스 씬이 없다');
       const dx = target.x - p.x;
@@ -161,7 +175,11 @@ async function walkTo(page: Page, map: keyof typeof KEYS, target: { x: number; z
       await setKeys(want);
       await page.waitForTimeout(50);
     }
-    throw new Error(`(${target.x}, ${target.z})까지 걷지 못했다`);
+    const at = await probe(page);
+    const buttons = await page.getByRole('button').allTextContents();
+    throw new Error(
+      `(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)}), 씅질이 배너 ${await catBanner(page).isVisible()}, 버튼 ${JSON.stringify(buttons)}`,
+    );
   } finally {
     await setKeys(new Set());
   }
@@ -171,8 +189,11 @@ async function walkTo(page: Page, map: keyof typeof KEYS, target: { x: number; z
  * 씅질이가 북어를 달라시거나 쫓아오면(확률) 플레이어처럼 북어를 드리고 궁디팡팡으로 달랜다.
  * 쫓기는 동안은 포털이 막히므로 포털 앞에서 먼저 부른다
  */
-async function settleCat(page: Page) {
-  const banner = page.getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/);
+const catBanner = (page: Page) => page.getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/);
+
+/** 달랜 뒤에도 배너가 남으면 그 상태(배너 문구·행동 버튼)를 문자열로 돌려준다 */
+async function settleCat(page: Page): Promise<string | null> {
+  const banner = catBanner(page);
   for (let i = 0; i < 6 && (await banner.isVisible()); i++) {
     const give = page.getByRole('button', { name: '북어 드리기', exact: true });
     const again = page.getByRole('button', { name: '궁디팡팡!', exact: true });
@@ -182,6 +203,10 @@ async function settleCat(page: Page) {
     if (await mash.isVisible({ timeout: 3000 }).catch(() => false)) await patTen(mash);
     await page.waitForTimeout(1500);
   }
+  if (!(await banner.first().isVisible())) return null;
+  const text = await banner.first().textContent();
+  const buttons = await page.getByRole('button').allTextContents();
+  return `배너 ${JSON.stringify(text)}, 버튼 ${JSON.stringify(buttons)}`;
 }
 
 async function patTen(target: ReturnType<Page['getByTestId']>) {
