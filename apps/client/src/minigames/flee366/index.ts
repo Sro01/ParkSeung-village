@@ -97,7 +97,7 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
     const label = `걸림 ${state.hits}/${MAX_HITS} · 북어 ${state.held}/${MAX_BUGEO}`;
     if (label === lastLabel) return;
     lastLabel = label;
-    setHud({ meterLabel: label });
+    setHud({ stats: label });
   };
 
   const moveLane = (dir: -1 | 1) => {
@@ -297,6 +297,7 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
       setHud({
         countdown: 3,
         caption: '좌우로 피하고 북어를 던져요',
+        meterLabel: '씅질이와의 거리',
         showTimer: false,
         scoreUnit: '일째',
         actionLabel: '북어 던지기',

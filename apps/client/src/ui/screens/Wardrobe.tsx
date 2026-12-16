@@ -7,12 +7,14 @@ import {
   type OutfitSlot,
   type PlayerProgress,
 } from '@psv/shared';
-import { Candy, X } from 'lucide-react';
+import { Candy, Fish, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
+import { HudChip } from '@/ui/components/HudChip';
+import { IconButton } from '@/ui/components/IconButton';
 import { Panel } from '@/ui/components/Panel';
 import { toast } from '@/ui/components/Toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
@@ -121,25 +123,25 @@ export function Wardrobe() {
   };
 
   return (
-    <div className="flex h-full items-stretch justify-end p-2 pt-6">
-      <Panel title="옷장" data-ui className="min-h-0 w-[min(26rem,56%)] gap-2 bg-paper/90 p-3 pt-7">
-        <div className="absolute top-2 right-2">
-          <GameButton variant="secondary" className="px-3" onClick={close} aria-label="닫기">
-            <X aria-hidden />
-          </GameButton>
-        </div>
+    <div className="flex h-full items-stretch justify-end p-(--edge)">
+      <Panel aria-label="옷장" data-ui className="min-h-0 w-[min(26rem,52%)] gap-2 bg-panel/90 p-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1 gap-2">
-          <TabsList aria-label="옷 종류" className="max-w-[calc(100%-3.5rem)]">
-            {TABS.map((t) => (
-              <TabsTrigger key={t.id} value={t.id} className="flex-1 px-1 whitespace-nowrap">
-                {t.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
           <Wallet progress={progress} />
+          <div className="flex items-center gap-1">
+            <TabsList aria-label="옷 종류" className="min-w-0 flex-1">
+              {TABS.map((t) => (
+                <TabsTrigger key={t.id} value={t.id} className="flex-1 px-1 whitespace-nowrap">
+                  {t.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <IconButton label="닫기" variant="ghost" onClick={close}>
+              <X aria-hidden />
+            </IconButton>
+          </div>
           {SLOT_TABS.map((t) => (
             <TabsContent key={t.id} value={t.id} className={LIST}>
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col gap-1">
                 {t.id === 'hat' && (
                   <BareHeadRow
                     wearing={progress.outfit.hat === null}
@@ -173,21 +175,34 @@ export function Wardrobe() {
   );
 }
 
-const LIST = 'min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y pr-1 pb-1';
+const LIST = 'min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y';
 
 function Wallet({ progress }: { progress: PlayerProgress }) {
   return (
-    <p
+    <div
+      role="group"
       aria-label={`북어 ${progress.bugeo}개, 츄르 ${progress.churu}개`}
-      className="flex gap-4 text-base font-extrabold"
+      className="flex gap-2"
     >
-      <span aria-hidden>🐟 북어 {progress.bugeo}</span>
-      <span aria-hidden>츄르 {progress.churu}</span>
-    </p>
+      <HudChip aria-hidden>
+        <Fish />
+        북어 <b className="font-extrabold">{progress.bugeo}</b>
+      </HudChip>
+      <HudChip aria-hidden>
+        <Candy />
+        츄르 <b className="font-extrabold">{progress.churu}</b>
+      </HudChip>
+    </div>
   );
 }
 
-const ROW = 'flex items-center gap-2 rounded-game border-3 p-1';
+const ROW = 'flex items-center gap-2 rounded-ui py-1 pr-1 pl-2';
+const rowTone = (selected: boolean) =>
+  selected ? 'bg-accent/15 ring-1 ring-accent/60' : 'bg-panel-item';
+const PICK =
+  'press focus-ring flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-ui text-left';
+/** 행 오른쪽 작은 버튼(폭을 맞춰 줄이 가지런하다) */
+const ACTION = 'min-w-[5.5rem] shrink-0 px-2';
 
 function ItemRow({
   item,
@@ -208,58 +223,47 @@ function ItemRow({
   const worn = progress.outfit[item.slot] === item.id;
   const warning = exposureWarning(item.exposes);
   return (
-    <li
-      aria-label={item.name}
-      data-item={item.id}
-      className={cn(ROW, selected ? 'border-ink bg-accent/60' : 'border-transparent bg-white/70')}
-    >
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-game text-left outline-none focus-visible:ring-4 focus-visible:ring-accent"
-      >
+    <li aria-label={item.name} data-item={item.id} className={cn(ROW, rowTone(selected))}>
+      <button type="button" aria-pressed={selected} onClick={onSelect} className={PICK}>
         <span
           aria-hidden
-          className="size-9 shrink-0 rounded-lg border-3 border-ink"
+          className="size-7 shrink-0 rounded-[8px] border border-line-strong"
           style={{ backgroundColor: item.color }}
         />
         <span className="flex min-w-0 flex-col">
-          <span className="flex flex-wrap items-center gap-x-1.5 leading-tight">
-            <span className="text-base font-black">{item.name}</span>
-            <span className="rounded-full bg-ink/10 px-1.5 text-xs font-extrabold">
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <span className="text-body font-semibold">{item.name}</span>
+            <span className="rounded-[6px] bg-fg/12 px-1.5 text-caption font-medium text-fg-dim">
               {SHAPE_LABEL[item.slot][item.shape]}
             </span>
-            {owned && <span className="text-xs font-extrabold text-grass-deep">보유</span>}
+            {owned && <span className="text-caption font-semibold text-good">보유</span>}
           </span>
-          {warning && (
-            <span className="text-xs leading-tight font-bold text-danger-deep">{warning}</span>
-          )}
+          {warning && <span className="text-caption text-danger">{warning}</span>}
         </span>
       </button>
       {worn ? (
-        <GameButton variant="secondary" size="md" disabled className={ACTION}>
+        <GameButton variant="ghost" size="sm" disabled className={ACTION}>
           착용 중
         </GameButton>
       ) : owned ? (
-        <GameButton onClick={onWear} className={ACTION}>
+        <GameButton variant="secondary" size="sm" onClick={onWear} className={ACTION}>
           입기
         </GameButton>
       ) : (
         <GameButton
           variant="secondary"
+          size="sm"
           disabled={progress.bugeo < item.price}
           onClick={onBuy}
           className={ACTION}
         >
-          🐟 {item.price} 사기
+          <Fish aria-hidden />
+          {item.price} 사기
         </GameButton>
       )}
     </li>
   );
 }
-
-const ACTION = 'h-11 shrink-0 px-3 text-base';
 
 function BareHeadRow({
   wearing,
@@ -273,26 +277,19 @@ function BareHeadRow({
   onTakeOff(): void;
 }) {
   return (
-    <li
-      aria-label="모자 없음"
-      className={cn(ROW, selected ? 'border-ink bg-accent/60' : 'border-transparent bg-white/70')}
-    >
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-game text-left outline-none focus-visible:ring-4 focus-visible:ring-accent"
-      >
+    <li aria-label="모자 없음" className={cn(ROW, rowTone(selected))}>
+      <button type="button" aria-pressed={selected} onClick={onSelect} className={PICK}>
         <span
           aria-hidden
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg border-3 border-dashed border-ink text-lg"
+          className="grid size-7 shrink-0 place-items-center rounded-[8px] border border-dashed border-line-strong text-fg-dim [&_svg]:size-4"
         >
-          ✕
+          <X />
         </span>
-        <span className="text-base font-black">모자 없음</span>
+        <span className="text-body font-semibold">모자 없음</span>
       </button>
       <GameButton
-        variant={wearing ? 'secondary' : 'primary'}
+        variant={wearing ? 'ghost' : 'secondary'}
+        size="sm"
         disabled={wearing}
         onClick={onTakeOff}
         className={ACTION}
@@ -307,29 +304,31 @@ function SnackTab({ progress }: { progress: PlayerProgress }) {
   const level = levelForPoints(progress.affinityPoints).level;
   const unlockName = AFFINITY_LEVELS.find((l) => l.level === CHURU_MIN_LEVEL)?.name;
   return (
-    <ul className="flex flex-col gap-2">
-      <li aria-label="츄르" className={cn(ROW, 'flex-wrap border-transparent bg-white/70')}>
+    <ul className="flex flex-col gap-1">
+      <li aria-label="츄르" className={cn(ROW, 'flex-wrap bg-panel-item')}>
         <span
           aria-hidden
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg border-3 border-ink bg-accent"
+          className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-accent text-on-accent [&_svg]:size-4"
         >
-          <Candy className="size-5" />
+          <Candy />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="text-base font-black">츄르</span>
-          <span className="text-xs font-bold text-ink/70">씅질이가 제일 좋아하는 간식</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-body font-semibold">츄르</span>
+          <span className="text-caption text-fg-dim">씅질이가 제일 좋아하는 간식</span>
         </span>
         <GameButton
           variant="secondary"
+          size="sm"
           aria-label="츄르 사기"
           disabled={progress.bugeo < CHURU_PRICE}
           onClick={() => commit(buyChuru) && toast.success('츄르 구매 완료')}
           className={ACTION}
         >
-          🐟 {CHURU_PRICE} 사기
+          <Fish aria-hidden />
+          {CHURU_PRICE} 사기
         </GameButton>
         {level < CHURU_MIN_LEVEL && unlockName && (
-          <p className="w-full px-1 text-sm font-extrabold text-danger-deep">
+          <p className="w-full px-1 text-caption font-semibold text-danger">
             {withSubject(unlockName)} 되면 드릴 수 있어요
           </p>
         )}

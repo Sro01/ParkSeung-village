@@ -14,6 +14,8 @@ export interface MinigameHudValues {
   caption: string | null;
   /** 게이지 이름. null이면 게이지를 숨긴다 */
   meterLabel: string | null;
+  /** 게이지 옆 보조 수치 칩. " · "로 나눠 칩 여러 개로 그린다. null이면 숨김 */
+  stats: string | null;
   /** 위 가운데 남은 시간 칸을 보일지 */
   showTimer: boolean;
   /** 오른쪽 위 점수 칸 뒤에 붙는 단위. null이면 점수 칸을 숨긴다 */
@@ -26,6 +28,7 @@ const EMPTY: MinigameHudValues = {
   countdown: null,
   caption: null,
   meterLabel: null,
+  stats: null,
   showTimer: false,
   scoreUnit: null,
   actionLabel: null,
@@ -153,7 +156,9 @@ export interface SandboxMinimapFrame {
 let minimap: { draw(frame: SandboxMinimapFrame): void } | null = null;
 
 /** SandboxHud가 미니맵을 걸어 둔다. 반환값은 해제 */
-export function bindSandboxMinimap(target: { draw(frame: SandboxMinimapFrame): void } | null): () => void {
+export function bindSandboxMinimap(
+  target: { draw(frame: SandboxMinimapFrame): void } | null,
+): () => void {
   minimap = target;
   return () => {
     if (minimap === target) minimap = null;

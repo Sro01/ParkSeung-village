@@ -6,6 +6,7 @@ import { loadRankings, rankingKey, useRankingsStore } from '@/store/rankings';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
+import { IconButton } from '@/ui/components/IconButton';
 import { Panel } from '@/ui/components/Panel';
 import { Tabs, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
@@ -33,14 +34,10 @@ export function Rankings() {
   const period: RankingPeriod = game === 'findSeungjil' && today ? 'today' : 'all';
 
   return (
-    <div className="flex h-full items-stretch justify-center p-3 pt-6">
-      <Panel title="랭킹" className="w-full max-w-2xl min-h-0 gap-2">
-        <div data-ui className="absolute top-2 right-2">
-          <GameButton variant="secondary" className="px-3" onClick={close} aria-label="닫기">
-            <X aria-hidden />
-          </GameButton>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 pr-14">
+    <div className="flex h-full items-stretch justify-center p-(--edge)">
+      <Panel data-ui className="min-h-0 w-full max-w-3xl gap-2 p-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-title font-extrabold">랭킹</h2>
           <Tabs value={game} onValueChange={(v) => isMinigameId(v) && setGame(v)}>
             <TabsList aria-label="게임">
               {MINIGAME_IDS.map((id) => (
@@ -71,6 +68,9 @@ export function Rankings() {
               </TabsList>
             </Tabs>
           )}
+          <IconButton label="닫기" variant="ghost" onClick={close} className="ml-auto">
+            <X aria-hidden />
+          </IconButton>
         </div>
         <RankingList game={game} scope={scope} period={period} className="min-h-0 flex-1" />
       </Panel>
@@ -130,7 +130,7 @@ export function RankingList({
     <ol
       aria-label={`${MINIGAMES[game].name} ${SCOPE_LABEL[scope]} 랭킹`}
       className={cn(
-        'flex flex-col gap-1 overflow-y-auto overscroll-contain touch-pan-y pr-1',
+        'flex flex-col gap-1 overflow-y-auto overscroll-contain touch-pan-y',
         className,
       )}
     >
@@ -139,7 +139,7 @@ export function RankingList({
       ))}
       {me && !meShown && (
         <>
-          <li aria-hidden className="text-center leading-none text-ink/50">
+          <li aria-hidden className="text-center leading-none text-fg-mute">
             ⋮
           </li>
           <Row game={game} entry={me} me />
@@ -154,20 +154,18 @@ function Row({ game, entry, me }: { game: MinigameId; entry: RankingEntry; me: b
     <li
       data-me={me || undefined}
       className={cn(
-        'flex items-center gap-3 rounded-game border-3 px-3 py-1',
-        me ? 'border-ink bg-accent' : 'border-transparent bg-paper-deep/50',
+        'flex min-h-10 items-center gap-3 rounded-ui px-3 text-body',
+        me ? 'border border-accent/60 bg-accent/15' : 'bg-panel-item',
       )}
     >
-      <span className="w-10 shrink-0 text-right text-lg font-black tabular-nums">{entry.rank}</span>
-      <span className="min-w-0 flex-1 truncate text-base font-extrabold">
+      <span className="w-8 shrink-0 text-right font-extrabold tabular-nums">{entry.rank}</span>
+      <span className="min-w-0 flex-1 truncate font-semibold">
         {entry.nickname}
         {/* 같은 닉네임을 구분하는 기기 꼬리표(서버가 앞 4자리만 준다) */}
-        <span className="ml-1 text-sm font-bold text-ink/50">#{entry.playerId}</span>
-        {me && <span className="ml-2 text-sm font-black">나</span>}
+        <span className="ml-1 text-caption font-medium text-fg-mute">#{entry.playerId}</span>
+        {me && <span className="ml-2 text-caption font-extrabold text-accent">나</span>}
       </span>
-      <span className="shrink-0 text-lg font-black tabular-nums">
-        {formatScore(game, entry.score)}
-      </span>
+      <span className="shrink-0 font-extrabold tabular-nums">{formatScore(game, entry.score)}</span>
     </li>
   );
 }
@@ -176,7 +174,10 @@ function Notice({ children, className }: { children: ReactNode; className?: stri
   return (
     <div
       role="status"
-      className={cn('flex flex-col items-center justify-center gap-2 py-4 text-ink/70', className)}
+      className={cn(
+        'flex flex-col items-center justify-center gap-2 py-4 text-body text-fg-dim',
+        className,
+      )}
     >
       {children}
     </div>
