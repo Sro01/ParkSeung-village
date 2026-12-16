@@ -1,15 +1,12 @@
 @import 'tailwindcss';
 
-/*
- * 디자인 방향 "유리판 + 블록 한 점": UI는 어두운 반투명판 위의 흰 글자로 물러나고,
- * 주 행동 하나만 노란 블록(아래 두께 3px)으로 살아난다. 표·규칙은 shared-list "UI v2 기반".
- */
+/* 디자인 방향 "유리판 + 블록 한 점": 어두운 반투명판 위 흰 글자, 주 행동 하나만 노란 블록(아래 두께 3px) */
 @theme {
   --font-sans:
     'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', '맑은 고딕',
     system-ui, sans-serif;
 
-  /* ---- 색 (v2) ---- */
+  /* ---- 색 ---- */
   --color-glass: rgb(18 22 36 / 0.55);
   --color-glass-strong: rgb(18 22 36 / 0.78);
   --color-panel: #1b2033;
@@ -28,22 +25,6 @@
   --color-hot: #ff7a59;
   --color-scrim: rgb(8 10 18 / 0.55);
 
-  /* ---- 색 (v1, 옮기는 동안만 남긴다. 새 화면에서 쓰지 않는다) ---- */
-  --color-ink: #1b2033;
-  --color-sky: #8fd3ff;
-  --color-sky-deep: #5fb6ee;
-  --color-grass: #5cc84a;
-  --color-grass-deep: #3a9a2c;
-  --color-paper: #fff8e8;
-  --color-paper-deep: #e9d9b4;
-  --color-primary: #2f9bff;
-  --color-primary-deep: #1767c4;
-  --color-secondary: #ffffff;
-  --color-secondary-deep: #b9c1d3;
-  --color-danger-deep: #c42d2d;
-  --color-royal: #b257e8;
-  --color-royal-deep: #7d2fb5;
-
   /* ---- 글자 단계 4개 (+ 입력창 16px: iOS가 16px 미만 입력창에 포커스하면 화면을 확대한다) ---- */
   --text-caption: 12px;
   --text-caption--line-height: 16px;
@@ -59,14 +40,12 @@
   /* ---- 모서리 ---- */
   --radius-ui: 10px;
   --radius-panel: 14px;
-  --radius-game: 10px;
-  --radius-game-lg: 14px;
+  --radius-chip: 6px;
 
   /* ---- 그림자: 서랍·대화상자 한 번, 주 행동 두께, 3D 위 글자 ---- */
   --shadow-sheet: 0 8px 24px rgb(0 0 0 / 0.35);
   --shadow-block: 0 3px 0 0 var(--color-accent-deep);
   --text-shadow-scene: 0 1px 2px rgb(0 0 0 / 0.6);
-  --text-shadow-game: 0 1px 2px rgb(0 0 0 / 0.6);
 
   /* ---- 움직임 ---- */
   --animate-sheet-right: sheet-right 160ms ease-out;
@@ -105,6 +84,9 @@
   --touch: 44px;
   --action: 72px;
   --action-lg: 88px;
+  /* 오른쪽 아래 행동 묶음(채팅 버튼 + 행동 버튼 + 이름 줄)이 차지하는 폭·높이: 씅질이 메뉴·채팅 패널이 이만큼 비켜 앉는다 */
+  --cluster-w: 190px;
+  --cluster-h: 120px;
 
   /* 쌓임 층: 이름표 < HUD < 연출 덮개 < 서랍·시트 < 대화상자 < 가로 안내 < 토스트 */
   --z-labels: 0;
@@ -142,30 +124,18 @@
   }
 }
 
-/* v1 이름: press와 같다(옮긴 뒤 지운다) */
-@utility game-press {
-  transition:
-    scale 120ms ease-out,
-    filter 120ms ease-out;
-  &:active:not(:disabled),
-  &[data-pressed]:not(:disabled) {
-    scale: 0.95;
-    filter: brightness(1.15);
-  }
-}
-
 /* 로고 한 곳에만 쓰는 굵은 외곽선 */
 @utility text-outline {
   text-shadow:
-    -3px -3px 0 var(--color-ink),
-    3px -3px 0 var(--color-ink),
-    -3px 3px 0 var(--color-ink),
-    3px 3px 0 var(--color-ink),
-    0 -3px 0 var(--color-ink),
-    0 3px 0 var(--color-ink),
-    -3px 0 0 var(--color-ink),
-    3px 0 0 var(--color-ink),
-    0 7px 0 var(--color-ink);
+    -3px -3px 0 var(--color-panel),
+    3px -3px 0 var(--color-panel),
+    -3px 3px 0 var(--color-panel),
+    3px 3px 0 var(--color-panel),
+    0 -3px 0 var(--color-panel),
+    0 3px 0 var(--color-panel),
+    -3px 0 0 var(--color-panel),
+    3px 0 0 var(--color-panel),
+    0 7px 0 var(--color-panel);
 }
 
 /* 키보드 포커스 표시(마우스·터치에는 안 보인다) */
@@ -174,28 +144,6 @@
   &:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
-  }
-}
-
-/*
- * 옮기기 전 화면을 어두운 판(Panel·Dialog·Sheet) 안에서도 읽히게 하는 다리.
- * v1 화면은 밝은 종이 위 잉크 글자를 전제로 색을 적어 두었으므로, 판 안에서만 v1 색 이름을 어두운 판에 맞게 바꿔 끼운다.
- * 모든 화면을 v2로 옮기면 이 유틸과 v1 색을 함께 지운다.
- */
-@utility legacy-on-dark {
-  color: var(--color-fg);
-  --color-ink: var(--color-fg);
-  --color-paper: var(--color-panel);
-  --color-paper-deep: var(--color-panel-item);
-  --color-secondary: var(--color-panel-item);
-  --color-secondary-deep: var(--color-panel);
-  --color-white: var(--color-panel-item);
-  --color-danger-deep: var(--color-danger);
-  --color-primary-deep: #8cc8ff;
-  --color-grass-deep: var(--color-good);
-  & .bg-accent {
-    --color-ink: var(--color-on-accent);
-    color: var(--color-on-accent);
   }
 }
 
@@ -208,8 +156,8 @@
     overflow: hidden;
     overscroll-behavior: none;
     touch-action: none;
-    background: var(--color-sky);
-    color: var(--color-ink);
+    background: var(--color-panel);
+    color: var(--color-fg);
     font-family: var(--font-sans);
     font-weight: 600;
     -webkit-text-size-adjust: 100%;

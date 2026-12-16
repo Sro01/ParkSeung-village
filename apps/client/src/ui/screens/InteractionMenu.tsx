@@ -1,6 +1,6 @@
 import { INTERACTIONS, type InteractionDef } from '@psv/shared';
 import { Lock, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chooseInteraction, closeCatMenu, useCatStore } from '@/store/cat';
 import { interactionMenu, type MenuItem } from '@/store/catFlow';
 import { useProgressStore } from '@/store/progress';
@@ -15,7 +15,7 @@ const nameOf = (item: MenuItem) => (item.note ? `${item.label} (${item.note})` :
 
 /**
  * 씅질이 메뉴: 아래 한 줄 스트립. 상호작용 정의를 그대로 돌며 항목을 그린다(정의를 더하면 자동으로 나온다).
- * 지금 단계에서 열린 것만 가로로 늘어놓고, 잠긴 것은 "더 보기"를 눌렀을 때만 필요 단계 이름과 함께 흐리게 보인다.
+ * 지금 단계에서 열린 것만 가로로 늘어놓고, 잠긴 것은 "더 보기"를 눌렀을 때만 같은 줄 뒤쪽에 필요 단계 이름과 함께 흐리게 붙는다(줄 높이는 그대로).
  */
 export function InteractionMenu({
   defs = ALL_DEFS,
@@ -33,6 +33,12 @@ export function InteractionMenu({
   const pending = useCatStore((s) => s.pending);
   const progress = useProgressStore((s) => s.progress);
   const [showLocked, setShowLocked] = useState(false);
+  const rowRef = useRef<HTMLUListElement>(null);
+  // 펼치면 잠긴 항목이 보이는 곳까지 줄을 밀어 준다(열린 항목이 많으면 화면 밖에 붙기 때문)
+  useEffect(() => {
+    const first = rowRef.current?.querySelector<HTMLElement>('[data-locked-first]');
+    if (rowRef.current && first) rowRef.current.scrollLeft = first.offsetLeft;
+  }, [showLocked]);
   if (!open || !progress) return null;
 
   const items = interactionMenu(defs, { progress, nowMs: now(), chased, myExclusive, pending });
@@ -54,7 +60,8 @@ export function InteractionMenu({
         </p>
       )}
       <div className="flex items-center gap-1">
-        <ul className="flex min-w-0 flex-1 touch-pan-x gap-2 overflow-x-auto overscroll-contain">
+        {/* 오른쪽 끝을 흐리게 해 더 있다는 단서를 준다. 끝까지 밀면 여백이 흐림 자리로 들어와 마지막 항목은 선명하다 */}
+        <ul ref={rowRef} className="relative flex min-w-0 flex-1 touch-pan-x gap-2 overflow-x-auto overscroll-contain pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]">
           {available.map((item, i) => (
             <li key={`${item.id}-${i}`} className="shrink-0">
               <GameButton
@@ -76,6 +83,23 @@ export function InteractionMenu({
               </GameButton>
             </li>
           ))}
+          {showLocked &&
+            locked.map((item, i) => (
+              <li key={`locked-${item.id}-${i}`} data-locked-first={i === 0 ? '' : undefined} className="shrink-0">
+                <button
+                  type="button"
+                  disabled
+                  aria-label={nameOf(item)}
+                  className="flex h-11 items-center gap-1.5 rounded-ui border border-line px-3 text-caption font-medium text-fg-dim"
+                >
+                  <Lock aria-hidden className="size-3.5 shrink-0" />
+                  <span className="flex flex-col items-start leading-tight break-keep">
+                    <span className="text-body font-semibold">{item.label}</span>
+                    {item.note && <span>{item.note}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
         </ul>
         {locked.length > 0 && (
           <GameButton
@@ -84,34 +108,13 @@ export function InteractionMenu({
             aria-expanded={showLocked}
             onClick={() => setShowLocked(!showLocked)}
           >
-            더 보기
+            {showLocked ? '접기' : '더 보기'}
           </GameButton>
         )}
         <IconButton label="메뉴 닫기" variant="ghost" onClick={closeCatMenu}>
           <X />
         </IconButton>
       </div>
-      {showLocked && locked.length > 0 && (
-        <ul
-          aria-label="아직 잠긴 상호작용"
-          className="grid max-h-14 touch-pan-y grid-cols-2 gap-x-2 overflow-y-auto overscroll-contain"
-        >
-          {locked.map((item, i) => (
-            <li key={`${item.id}-${i}`}>
-              <button
-                type="button"
-                disabled
-                aria-label={nameOf(item)}
-                className="flex h-7 w-full items-center gap-1.5 text-left text-caption text-fg-mute"
-              >
-                <Lock aria-hidden className="size-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
-                {item.note && <span className="ml-auto shrink-0 font-medium">{item.note}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

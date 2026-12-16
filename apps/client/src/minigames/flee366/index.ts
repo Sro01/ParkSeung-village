@@ -85,7 +85,6 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
   let shakeMs = 0;
   let throwMs = 0;
   let clockSec = 0;
-  let lastLabel = '';
   const throwFrom = { x: 0, y: 0, z: 0 };
 
   const showCaption = (text: string, ms: number) => {
@@ -94,10 +93,7 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
   };
 
   const refreshLabel = () => {
-    const label = `걸림 ${state.hits}/${MAX_HITS} · 북어 ${state.held}/${MAX_BUGEO}`;
-    if (label === lastLabel) return;
-    lastLabel = label;
-    setHud({ stats: label });
+    setHud({ stats: [`걸림 ${state.hits}/${MAX_HITS}`, `북어 ${state.held}/${MAX_BUGEO}`] });
   };
 
   const moveLane = (dir: -1 | 1) => {
@@ -293,7 +289,6 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
       offAct = input.on('act', onThrow);
       countdownMs = COUNTDOWN_MS;
       wailInMs = 400;
-      lastLabel = '';
       setHud({
         countdown: 3,
         caption: '좌우로 피하고 북어를 던져요',

@@ -14,8 +14,8 @@ export interface MinigameHudValues {
   caption: string | null;
   /** 게이지 이름. null이면 게이지를 숨긴다 */
   meterLabel: string | null;
-  /** 게이지 옆 보조 수치 칩. " · "로 나눠 칩 여러 개로 그린다. null이면 숨김 */
-  stats: string | null;
+  /** 보조 수치 칩 하나에 구분선으로 나눠 그릴 조각들. null이면 숨김 */
+  stats: readonly string[] | null;
   /** 위 가운데 남은 시간 칸을 보일지 */
   showTimer: boolean;
   /** 오른쪽 위 점수 칸 뒤에 붙는 단위. null이면 점수 칸을 숨긴다 */
@@ -36,11 +36,15 @@ const EMPTY: MinigameHudValues = {
 
 export const useMinigameHud = create<MinigameHudValues>()(() => ({ ...EMPTY }));
 
+const sameValue = (a: unknown, b: unknown) =>
+  a === b ||
+  (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]));
+
 /** 바뀐 칸만 반영한다. 같은 값을 다시 써도 리렌더가 일어나지 않는다 */
 export function setHud(patch: Partial<MinigameHudValues>): void {
   const current = useMinigameHud.getState();
   const changed = (Object.keys(patch) as (keyof MinigameHudValues)[]).some(
-    (k) => patch[k] !== undefined && patch[k] !== current[k],
+    (k) => patch[k] !== undefined && !sameValue(patch[k], current[k]),
   );
   if (changed) useMinigameHud.setState(patch);
 }

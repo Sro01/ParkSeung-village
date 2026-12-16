@@ -79,7 +79,7 @@ export function SandboxHud() {
           className="absolute top-(--edge) right-(--edge)"
         />
       )}
-      <ChatSlot />
+      <ChatPanel />
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />
@@ -146,7 +146,7 @@ function MenuDrawer() {
         <div className="flex flex-wrap items-center gap-2 px-2 pt-1 pb-2 text-caption text-fg-dim">
           <span
             className={cn(
-              'rounded-[6px] px-1.5 py-0.5 font-semibold',
+              'rounded-chip px-1.5 py-0.5 font-semibold',
               level.level === 7 ? 'bg-accent text-on-accent' : 'bg-fg/10 text-fg',
             )}
           >
@@ -179,15 +179,6 @@ function MenuDrawer() {
         </nav>
       </SheetContent>
     </Sheet>
-  );
-}
-
-/** 채팅은 펼쳤을 때만 아래 왼쪽에 나온다(닫힌 동안은 오른쪽 아래 💬 버튼 하나) */
-function ChatSlot() {
-  const open = useSandboxHud((s) => s.chatOpen);
-  if (!open) return null;
-  return (
-    <ChatPanel className="absolute bottom-(--edge) left-(--edge) w-[min(26rem,calc(100%-11rem))]" />
   );
 }
 

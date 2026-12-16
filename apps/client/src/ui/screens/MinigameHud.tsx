@@ -64,7 +64,7 @@ export function MinigameHud() {
   );
 }
 
-/** 위 가운데: 핵심 숫자(점수) 하나를 크게, 시간·보조 수치는 작은 칩, 게이지는 얇은 막대 */
+/** 위 가운데 한 줄: 핵심 숫자(점수) 하나를 크게, 보조 수치와 게이지는 작은 칩으로 옆에 붙인다(화면 가운데를 비운다) */
 function TopCenter({
   timerRef,
   meterRef,
@@ -79,7 +79,7 @@ function TopCenter({
   const meterLabel = useMinigameHud((s) => s.meterLabel);
   const stats = useMinigameHud((s) => s.stats);
   return (
-    <div className="absolute top-(--edge) left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
+    <div className="absolute top-(--edge) left-1/2 flex -translate-x-1/2 items-center gap-2">
       <div
         className={cn(
           'flex h-11 items-center gap-2 rounded-ui border border-line bg-glass px-3 text-fg text-shadow-scene',
@@ -106,7 +106,7 @@ function TopCenter({
       </div>
       {stats && (
         <HudChip>
-          {stats.split(' · ').map((part, i) => (
+          {stats.map((part, i) => (
             <Fragment key={part}>
               {i > 0 && <HudChipSep />}
               <span>{part}</span>
@@ -116,7 +116,7 @@ function TopCenter({
       )}
       <HudChip className={cn('gap-2', meterLabel === null && 'hidden')}>
         <span>{meterLabel}</span>
-        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-fg/20">
+        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-fg/20">
           <span
             ref={meterRef}
             data-testid="hud-meter"

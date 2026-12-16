@@ -17,7 +17,7 @@ const PAT_TITLES = {
 
 /**
  * 샌드박스 HUD 위의 씅질이 부분(배너·메뉴·연타·단계 상승·안내). 값은 모두 `@/store/cat`에서 읽는다.
- * 위 가운데 두 번째 줄은 하나만 쓴다(단계 상승 카드가 뜨는 동안은 배너를 내린다). 메뉴는 오른쪽 아래 행동 묶음 왼쪽의 아래 스트립.
+ * 위 가운데 두 번째 줄은 하나만 쓴다(단계 상승 카드가 뜨는 동안은 배너를 내린다). 메뉴는 왼쪽 가장자리부터 오른쪽 아래 행동 묶음 왼쪽까지 한 줄로 펼친 아래 스트립.
  */
 export function CatHud() {
   const levelUp = useCatStore((s) => s.levelUp !== null);
@@ -34,7 +34,7 @@ export function CatHud() {
         <ChaseBanner className={SECOND_ROW} />
       )}
       <GainPop className="absolute top-[38%] left-1/2 -translate-x-1/2" />
-      <InteractionMenu className="absolute right-[calc(var(--edge)+190px)] bottom-(--edge) w-[min(340px,calc(100%-214px))]" />
+      <InteractionMenu className="absolute right-[calc(var(--safe-right)+var(--edge)+var(--cluster-w))] bottom-[calc(var(--safe-bottom)+var(--edge))] left-[calc(var(--safe-left)+var(--edge))]" />
       <PatMashSlot />
       <CatToasts />
     </>

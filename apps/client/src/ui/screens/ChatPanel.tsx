@@ -18,7 +18,7 @@ import {
   type ChatEntry,
 } from '@/store/room';
 import { cn } from '@/ui/cn';
-import { GameButton } from '@/ui/components/GameButton';
+import { BUTTON_BASE, GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { IconButton } from '@/ui/components/IconButton';
 import { Sheet, SheetContent } from '@/ui/components/Sheet';
@@ -27,15 +27,14 @@ import { PlayerMenu } from './PlayerMenu';
 /** 서버는 이 간격에 1번만 받는다. 그동안 보내기 버튼을 막아 버려지는 글을 줄인다 */
 const CHAT_COOLDOWN_MS = CHAT_INTERVAL_MS;
 
-const CHIP = 'shrink-0';
 const CHAT_BUTTON = '[aria-label="이모티콘·채팅"]';
 
 /**
- * 샌드박스 채팅: 💬 버튼으로 여는 작은 아래 스트립(오른쪽 아래 행동 묶음 왼쪽, 조이스틱과 가운데를 피한다).
+ * 샌드박스 채팅: 💬 버튼으로 여는 좁은 세로 패널(오른쪽 아래 행동 묶음 바로 위. 가운데 캐릭터와 왼쪽 조이스틱을 피한다).
  * 공개 채널은 정해진 문구·이모티콘 칩만, 친구 마을은 자유 입력창도. 닫혀 있으면 아무것도 그리지 않는다.
- * 자리는 이 패널이 정한다(부르는 쪽 className은 받지 않는다).
+ * 자리는 이 패널이 정한다.
  */
-export function ChatPanel(_props: { className?: string }) {
+export function ChatPanel() {
   const open = useSandboxHud((s) => s.chatOpen);
   const setOpen = useSandboxHud((s) => s.setChatOpen);
   const kind = useRoomStore((s) => s.kind);
@@ -56,7 +55,7 @@ export function ChatPanel(_props: { className?: string }) {
         side="bottom"
         title="채팅"
         showCloseButton={false}
-        className="right-[calc(var(--safe-right)+var(--edge)+190px)] left-auto max-h-48 w-[min(340px,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-214px))] gap-1.5 overflow-y-auto"
+        className="right-[calc(var(--safe-right)+var(--edge))] bottom-[calc(var(--safe-bottom)+var(--edge)+var(--cluster-h))] left-auto max-h-[min(calc(var(--app-h,100dvh)*0.6),calc(var(--app-h,100dvh)-var(--cluster-h)-var(--edge)-88px))] w-[min(260px,calc(var(--app-w,100vw)*0.4))] gap-1.5"
         // 💬 버튼을 다시 눌러 접을 때 바깥 탭으로 먼저 닫혔다가 다시 열리지 않게
         onInteractOutside={(e) => {
           if (e.target instanceof Element && e.target.closest(CHAT_BUTTON)) e.preventDefault();
@@ -106,7 +105,7 @@ function ChatLog({
       ref={ref}
       role="log"
       aria-label="최근 대화"
-      className="h-10 shrink-0 touch-pan-y overflow-y-auto overscroll-contain pr-12 text-body"
+      className="min-h-10 flex-1 basis-16 touch-pan-y overflow-y-auto overscroll-contain pr-12 text-body"
     >
       {entries.length === 0 && <li className="text-fg-mute">아직 대화가 없어요</li>}
       {entries.map((e) => (
@@ -136,7 +135,7 @@ function BlockedList() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="focus-ring min-h-11 self-start text-caption font-semibold text-fg-dim underline"
+        className={cn(...BUTTON_BASE, 'self-start px-2 text-caption text-fg-dim underline')}
       >
         숨긴 주민 {blocked.length}명
       </button>
@@ -167,15 +166,14 @@ function Picker() {
   const [tab, setTab] = useState<'phrase' | 'emote'>('phrase');
   return (
     <div className="flex items-center gap-1.5">
-      <GameButton
-        variant="secondary"
-        aria-label={tab === 'phrase' ? '이모티콘' : '문구'}
-        size="icon"
+      <IconButton
+        variant="solid"
+        label={tab === 'phrase' ? '이모티콘' : '문구'}
         className="shrink-0"
         onClick={() => setTab(tab === 'phrase' ? 'emote' : 'phrase')}
       >
         {tab === 'phrase' ? <Smile aria-hidden /> : <Type aria-hidden />}
-      </GameButton>
+      </IconButton>
       <div className="flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto overscroll-contain">
         {tab === 'phrase'
           ? PRESET_PHRASES.map((p) => (
@@ -183,7 +181,7 @@ function Picker() {
                 key={p.id}
                 variant="secondary"
                 size="sm"
-                className={CHIP}
+                className="shrink-0"
                 onClick={() => sendPhrase(p.id)}
               >
                 {p.text}
@@ -194,7 +192,7 @@ function Picker() {
                 key={e.id}
                 variant="secondary"
                 aria-label={`이모티콘 ${e.glyph}`}
-                className={cn(CHIP, 'text-title')}
+                className="shrink-0 text-title"
                 onClick={() => sendEmote(e.id)}
               >
                 {e.glyph}
@@ -240,16 +238,15 @@ function ChatInput() {
         autoComplete="off"
         enterKeyHint="send"
       />
-      <GameButton
+      <IconButton
         type="submit"
-        aria-label="보내기"
-        variant="secondary"
-        size="icon"
+        variant="solid"
+        label="보내기"
         disabled={!valid || cooling}
         className="shrink-0"
       >
         <Send aria-hidden />
-      </GameButton>
+      </IconButton>
     </form>
   );
 }

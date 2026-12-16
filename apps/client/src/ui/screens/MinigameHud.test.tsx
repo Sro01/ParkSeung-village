@@ -21,7 +21,7 @@ describe('MinigameHud', () => {
       setHud({
         scoreUnit: '일째',
         showTimer: true,
-        stats: '걸림 0/3 · 북어 1/3',
+        stats: ['걸림 0/3', '북어 1/3'],
         meterLabel: '씅질이와의 거리',
       }),
     );
