@@ -146,7 +146,10 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
   // 씅질이가 걸어가 버리면 버튼이 사라진다: 짧게 눌러 보고 안 되면 다시 따라간다
   const quick = { timeout: 2500 };
   for (let attempt = 0; attempt < 8 && !gave; attempt++) {
-    await followCat(page, async () => (await catButton.isVisible()) || (await demandButton.isVisible()));
+    await followCat(
+      page,
+      async () => (await catButton.isVisible()) || (await demandButton.isVisible()),
+    );
     // 오늘 첫 인사(+5) 단계 상승 카드가 뜨면 닫는다
     const ok = page.getByRole('button', { name: '좋아요' });
     if (await ok.isVisible()) await ok.tap(quick).catch(() => undefined);
@@ -159,15 +162,23 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
         .getByRole('listitem')
         .getByRole('button')
         .evaluateAll((els) =>
-          els.filter((b) => !(b as HTMLButtonElement).disabled).map((b) => b.getAttribute('aria-label')),
+          els
+            .filter((b) => !(b as HTMLButtonElement).disabled)
+            .map((b) => b.getAttribute('aria-label')),
         );
       expect(enabled).toEqual(['북어 드리기', '궁디팡팡']);
-      // 잠긴 것은 줄에 없고 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다
-      await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
-      await menu.getByRole('button', { name: '더 보기' }).tap(quick);
+      // 잠긴 것은 줄에 없고 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다(다시 시도하는 바퀴에서는 이미 펼쳐져 있다)
+      const more = menu.getByRole('button', { name: '더 보기' });
+      if (await more.isVisible()) {
+        await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
+        await more.tap(quick);
+      }
       await expect(menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' })).toBeDisabled();
       await shot(page, 'menu-more');
-      await menu.getByRole('button', { name: '북어 드리기' }).tap(quick).catch(() => undefined);
+      await menu
+        .getByRole('button', { name: '북어 드리기' })
+        .tap(quick)
+        .catch(() => undefined);
     } else {
       // 마침 북어를 달라시면 버튼이 곧바로 "북어 드리기"
       await demandButton.tap(quick).catch(() => undefined);
@@ -194,7 +205,11 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
   await mash.evaluate(async (el) => {
     for (let i = 0; i < 10; i++) {
       el.dispatchEvent(
-        new PointerEvent('pointerdown', { bubbles: true, pointerId: 100 + i, pointerType: 'touch' }),
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 100 + i,
+          pointerType: 'touch',
+        }),
       );
       await new Promise((r) => setTimeout(r, 60));
     }
