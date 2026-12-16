@@ -1,6 +1,6 @@
 import {
   CHAT_INTERVAL_MS,
-  CHAT_MAX_LENGTH,
+  clampChatText,
   cleanChatText,
   EMOTES,
   PRESET_PHRASES,
@@ -242,8 +242,8 @@ function ChatInput() {
       <GameInput
         id={id}
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        maxLength={CHAT_MAX_LENGTH}
+        // maxLength(UTF-16)는 이모지 중간에서 자르므로 서버와 같은 기준(글자 묶음 60자)으로 자른다
+        onChange={(e) => setText(clampChatText(e.target.value))}
         placeholder="친구에게 한마디"
         autoComplete="off"
         enterKeyHint="send"

@@ -1,5 +1,5 @@
 import { CHAT_MAX_LENGTH, EMOTES, PRESET_PHRASES } from '@psv/shared';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useSandboxHud } from '@/store/hud';
@@ -64,7 +64,6 @@ describe('채팅 패널', () => {
     const user = userEvent.setup();
     render(<ChatPanel />);
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: '채팅 입력' });
-    expect(input.maxLength).toBe(CHAT_MAX_LENGTH);
     const send = screen.getByRole<HTMLButtonElement>('button', { name: '보내기' });
     expect(send.disabled).toBe(true);
     await user.type(input, '같이 놀자');
@@ -72,6 +71,20 @@ describe('채팅 패널', () => {
     expect(sends.sendChat).toHaveBeenCalledWith('같이 놀자');
     expect(input.value).toBe('');
     expect(send.disabled).toBe(true);
+  });
+
+  test('입력창은 서버와 같은 기준(글자 묶음)으로 60자에서 자르고 이모지를 반쪽으로 남기지 않는다', async () => {
+    room('friend');
+    render(<ChatPanel />);
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: '채팅 입력' });
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+    const typed = `${'가'.repeat(CHAT_MAX_LENGTH - 1)}${family}${family}`;
+    // 붙여넣기처럼 한 번에 들어온 값(UTF-16 maxLength였다면 가족 이모지 중간에서 잘렸다)
+    fireEvent.change(input, { target: { value: typed } });
+    expect(input.value).toBe(`${'가'.repeat(CHAT_MAX_LENGTH - 1)}${family}`);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(sends.sendChat).toHaveBeenCalledWith(`${'가'.repeat(CHAT_MAX_LENGTH - 1)}${family}`);
   });
 
   test('숨긴 주민의 문구·채팅은 로그에 보이지 않는다', () => {
