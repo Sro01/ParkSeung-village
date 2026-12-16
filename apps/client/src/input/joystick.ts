@@ -38,22 +38,23 @@ export function createJoystickView(container: HTMLElement): JoystickView {
     width: `${size}px`,
     height: `${size}px`,
     borderRadius: '50%',
-    border: '3px solid var(--color-ink, #1d1a2f)',
-    background: 'rgb(255 255 255 / 0.25)',
+    border: '1px solid rgb(255 255 255 / 0.35)',
+    background: 'rgb(18 22 36 / 0.35)',
     boxSizing: 'border-box',
     pointerEvents: 'none',
     display: 'none',
+    // 이름표(0) 위, HUD(10) 아래
     zIndex: '5',
   } satisfies Partial<CSSStyleDeclaration>);
   Object.assign(knob.style, {
     position: 'absolute',
-    left: `${(size - KNOB) / 2 - 3}px`,
-    top: `${(size - KNOB) / 2 - 3}px`,
+    left: `${(size - KNOB) / 2 - 1}px`,
+    top: `${(size - KNOB) / 2 - 1}px`,
     width: `${KNOB}px`,
     height: `${KNOB}px`,
     borderRadius: '50%',
-    border: '3px solid var(--color-ink, #1d1a2f)',
-    background: 'rgb(255 255 255 / 0.85)',
+    background: 'rgb(255 255 255 / 0.55)',
+    boxShadow: '0 1px 3px rgb(0 0 0 / 0.35)',
     boxSizing: 'border-box',
   } satisfies Partial<CSSStyleDeclaration>);
   base.appendChild(knob);

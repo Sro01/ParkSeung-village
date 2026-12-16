@@ -93,24 +93,25 @@ interface Label {
   z: number;
 }
 
+// 3D 위 글자: theme.css의 유리판(--color-glass)·글자 단계(12/14px)·그림자 한 겹(text-shadow-scene)과 같은 값
 const TAG_STYLE =
-  'display:flex;flex-direction:column;align-items:center;gap:1px;padding:2px 8px 3px;border-radius:10px;' +
-  'background:rgba(29,26,47,0.62);color:#fff;pointer-events:auto;cursor:pointer;white-space:nowrap;' +
-  'font-weight:800;line-height:1.1;text-shadow:0 1px 0 rgba(0,0,0,0.35);';
+  'display:flex;flex-direction:column;align-items:center;gap:0;padding:2px 8px;border-radius:10px;' +
+  'background:rgb(18 22 36 / 0.55);border:1px solid rgb(255 255 255 / 0.16);color:#fff;' +
+  'pointer-events:auto;cursor:pointer;white-space:nowrap;font-weight:600;line-height:16px;' +
+  'text-shadow:0 1px 2px rgb(0 0 0 / 0.6);';
 const TOP_TAG_STYLE =
-  'background:linear-gradient(180deg,#ffe27a,#e8a917);color:#3a2200;text-shadow:none;' +
-  'box-shadow:0 0 0 2px #fff6c9,0 2px 6px rgba(0,0,0,0.3);';
+  'background:#ffc93c;border-color:#c98f00;color:#2a1e00;text-shadow:none;';
 const BADGE_STYLE =
-  'margin-top:2px;padding:0 6px;border-radius:8px;background:#ff5252;color:#fff;font-size:10px;line-height:1.5;';
+  'margin-top:2px;padding:0 6px;border-radius:6px;background:#ff6b6b;color:#2b0606;font-size:12px;line-height:16px;text-shadow:none;';
 const BUBBLE_STYLE =
-  'margin-bottom:4px;max-width:180px;padding:4px 9px;border-radius:12px;background:#fff;color:#1d1a2f;' +
-  'font-weight:800;font-size:13px;line-height:1.25;text-align:center;word-break:keep-all;overflow-wrap:anywhere;' +
-  'box-shadow:0 2px 0 rgba(0,0,0,0.18);';
+  'margin-bottom:4px;max-width:180px;padding:4px 10px;border-radius:10px;background:#fff;color:#1b2033;' +
+  'font-weight:600;font-size:14px;line-height:20px;text-align:center;word-break:keep-all;overflow-wrap:anywhere;' +
+  'box-shadow:0 1px 3px rgb(0 0 0 / 0.3);';
 
 export function createLabelLayer(container: HTMLElement, camera: Camera): LabelLayer {
   const layer = document.createElement('div');
   layer.style.cssText =
-    'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;' +
+    'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:var(--z-labels, 0);' +
     "font-family:'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;";
   container.append(layer);
 
@@ -142,9 +143,9 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
     tag.setAttribute('data-label-id', id);
     tag.style.cssText = TAG_STYLE;
     const name = document.createElement('span');
-    name.style.fontSize = '13px';
+    name.style.fontSize = '12px';
     const title = document.createElement('span');
-    title.style.cssText = 'font-size:10px;opacity:0.9;';
+    title.style.cssText = 'font-size:12px;font-weight:500;opacity:0.75;';
     const badge = document.createElement('span');
     badge.setAttribute('data-badge', '');
     badge.style.cssText = BADGE_STYLE + 'display:none;';
@@ -193,9 +194,9 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
       const l = labels.get(id);
       if (!l) return;
       l.bubble.textContent = text;
-      l.bubble.style.fontSize = kind === 'emote' ? '24px' : '13px';
+      l.bubble.style.fontSize = kind === 'emote' ? '28px' : '14px';
       l.bubble.style.background = kind === 'emote' ? 'transparent' : '#fff';
-      l.bubble.style.boxShadow = kind === 'emote' ? 'none' : '0 2px 0 rgba(0,0,0,0.18)';
+      l.bubble.style.boxShadow = kind === 'emote' ? 'none' : '0 1px 3px rgb(0 0 0 / 0.3)';
       l.bubbleUntil = nowMs + BUBBLE_MS[kind];
     },
     update(positionOf, nowMs = performance.now(), size) {

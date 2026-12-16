@@ -5,22 +5,20 @@ export type PanelProps = Omit<ComponentProps<'section'>, 'title'> & {
   title?: ReactNode;
 };
 
+/**
+ * 불투명한 어두운 판(목록·긴 글이 있는 큰 패널, 결과 카드). 제목은 판 안 첫 줄(title 18px).
+ * 3D 위에 잠깐 뜨는 것은 Panel이 아니라 Sheet(서랍·스트립)를 쓴다.
+ */
 export function Panel({ title, className, children, ...props }: PanelProps) {
   return (
     <section
       className={cn(
-        'relative flex flex-col gap-3 rounded-game-lg border-4 border-ink bg-paper p-4 text-ink',
-        'shadow-[0_6px_0_0_var(--color-ink)]',
-        title !== undefined && 'pt-7',
+        'legacy-on-dark relative flex flex-col gap-3 rounded-panel border border-line bg-panel p-4 text-fg',
         className,
       )}
       {...props}
     >
-      {title !== undefined && (
-        <h2 className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-game border-3 border-ink bg-accent px-4 py-1 text-lg font-extrabold whitespace-nowrap shadow-[0_3px_0_0_var(--color-ink)]">
-          {title}
-        </h2>
-      )}
+      {title !== undefined && <h2 className="text-title font-extrabold">{title}</h2>}
       {children}
     </section>
   );

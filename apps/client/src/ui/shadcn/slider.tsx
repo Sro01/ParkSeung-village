@@ -2,6 +2,7 @@ import { Slider as SliderPrimitive } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/ui/cn';
 
+/** 누르는 자리는 높이 44px 전체, 보이는 막대는 6px */
 export function Slider({
   className,
   defaultValue,
@@ -14,7 +15,7 @@ export function Slider({
   return (
     <SliderPrimitive.Root
       className={cn(
-        'relative flex h-11 w-full cursor-pointer touch-none items-center select-none data-[disabled]:opacity-50',
+        'relative flex h-11 w-full cursor-pointer touch-none items-center select-none data-[disabled]:cursor-not-allowed data-[disabled]:saturate-0',
         className,
       )}
       defaultValue={defaultValue}
@@ -23,13 +24,13 @@ export function Slider({
       max={max}
       {...props}
     >
-      <SliderPrimitive.Track className="relative h-4 grow overflow-hidden rounded-full border-3 border-ink bg-paper-deep">
-        <SliderPrimitive.Range className="absolute h-full bg-grass" />
+      <SliderPrimitive.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-fg/18">
+        <SliderPrimitive.Range className="absolute h-full bg-fg" />
       </SliderPrimitive.Track>
       {Array.from({ length: thumbs }, (_, i) => (
         <SliderPrimitive.Thumb
           key={i}
-          className="block size-8 rounded-full border-3 border-ink bg-secondary shadow-[0_3px_0_0_var(--color-ink)] outline-none focus-visible:ring-4 focus-visible:ring-accent"
+          className="focus-ring block size-6 rounded-full bg-fg shadow-[0_1px_4px_rgb(0_0_0/0.45)] transition-[scale] active:scale-110"
         />
       ))}
     </SliderPrimitive.Root>
