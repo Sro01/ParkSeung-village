@@ -91,6 +91,12 @@ function pointer(
   (init.target ?? window).dispatchEvent(e);
 }
 
+function joystickShown(container: HTMLElement): boolean {
+  return [...container.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].some(
+    (el) => el.style.display === 'block',
+  );
+}
+
 function key(type: 'keydown' | 'keyup', code: string, target: EventTarget = window) {
   target.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
 }
@@ -152,6 +158,27 @@ describe('createActionStream', () => {
     pointer('pointerdown', { id: 3, x: 100, y: 300, target: icon });
     pointer('pointermove', { id: 3, x: 300, y: 300 });
     expect(stream.move).toEqual({ x: 0, z: 0 });
+  });
+
+  it('표시 없는 버튼·링크·입력 위에서 시작한 포인터도 가로채지 않는다(포인터 캡처도 잡지 않는다)', () => {
+    const capture = vi.spyOn(target, 'setPointerCapture');
+    const plain = document.createElement('button');
+    const link = Object.assign(document.createElement('a'), { href: '#x' });
+    const role = document.createElement('div');
+    role.setAttribute('role', 'button');
+    const label = document.createElement('span');
+    role.appendChild(label);
+    target.append(plain, link, role);
+    for (const [i, el] of [plain, link, label].entries()) {
+      pointer('pointerdown', { id: 20 + i, x: 600, y: 200, kind: 'mouse', target: el });
+      pointer('pointermove', { id: 20 + i, x: 500, y: 260, kind: 'mouse' });
+      pointer('pointerdown', { id: 30 + i, x: 100, y: 300, target: el });
+      pointer('pointermove', { id: 30 + i, x: 300, y: 300 });
+    }
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+    expect(capture).not.toHaveBeenCalled();
+    expect(joystickShown(target)).toBe(false);
   });
 
   it('키보드 이동과 act·minimap 이벤트', () => {
@@ -216,5 +243,91 @@ describe('createActionStream', () => {
     expect(target.childElementCount).toBe(0);
     key('keydown', 'KeyW');
     expect(stream.move).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe('3D 뷰 표면(캔버스)이 있을 때', () => {
+  let root: HTMLDivElement;
+  let canvas: HTMLCanvasElement;
+  let screenEl: HTMLElement;
+  let button: HTMLButtonElement;
+  let stream: ActionStream;
+
+  beforeEach(() => {
+    // App 구조: 루트 > [캔버스 칸 > canvas] + [화면(main) > 버튼]
+    root = document.createElement('div');
+    const canvasBox = document.createElement('div');
+    canvas = document.createElement('canvas');
+    canvas.style.visibility = 'hidden';
+    canvasBox.appendChild(canvas);
+    screenEl = document.createElement('main');
+    button = document.createElement('button');
+    button.textContent = '공개 채널 입장';
+    screenEl.appendChild(button);
+    root.append(canvasBox, screenEl);
+    document.body.appendChild(root);
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 400 }),
+    );
+    stream = createActionStream(root, canvas);
+  });
+
+  afterEach(() => {
+    stream.dispose();
+    root.remove();
+  });
+
+  it('뷰가 없어 캔버스가 숨어 있으면(온보딩·로비) 어디를 눌러도 조이스틱·카메라가 시작되지 않고 버튼 클릭이 버튼에 닿는다', () => {
+    const capture = vi.spyOn(root, 'setPointerCapture');
+    const onClick = vi.fn();
+    button.addEventListener('click', onClick);
+    for (const el of [canvas, screenEl, button]) {
+      pointer('pointerdown', { id: 1, x: 100, y: 300, target: el });
+      pointer('pointermove', { id: 1, x: 300, y: 300 });
+      pointer('pointerup', { id: 1, x: 300, y: 300 });
+      pointer('pointerdown', { id: 2, x: 600, y: 200, kind: 'mouse', target: el });
+      pointer('pointermove', { id: 2, x: 500, y: 250, kind: 'mouse' });
+      pointer('pointerup', { id: 2, x: 500, y: 250, kind: 'mouse' });
+    }
+    button.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+    expect(capture).not.toHaveBeenCalled();
+    expect(joystickShown(root)).toBe(false);
+  });
+
+  it('뷰가 없으면 키보드를 가로채지 않는다(버튼의 Space·화면 스크롤이 그대로 동작)', () => {
+    const onAct = vi.fn();
+    stream.on('act', onAct);
+    const space = new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true });
+    button.dispatchEvent(space);
+    key('keydown', 'KeyW');
+    expect(space.defaultPrevented).toBe(false);
+    expect(onAct).not.toHaveBeenCalled();
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+  });
+
+  it('뷰가 떠 있으면 캔버스 위 드래그만 카메라·조이스틱이 되고, 화면 요소 위는 그 요소의 것이다', () => {
+    canvas.style.visibility = 'visible';
+    pointer('pointerdown', { id: 3, x: 600, y: 200, kind: 'mouse', target: screenEl });
+    pointer('pointermove', { id: 3, x: 500, y: 200, kind: 'mouse' });
+    pointer('pointerup', { id: 3, x: 500, y: 200, kind: 'mouse' });
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+
+    pointer('pointerdown', { id: 4, x: 600, y: 200, kind: 'mouse', target: canvas });
+    pointer('pointermove', { id: 4, x: 500, y: 200, kind: 'mouse' });
+    expect(stream.cameraDelta.yaw).toBeGreaterThan(0);
+    pointer('pointerup', { id: 4, x: 500, y: 200, kind: 'mouse' });
+
+    pointer('pointerdown', { id: 5, x: 100, y: 300, target: canvas });
+    expect(joystickShown(root)).toBe(true);
+    pointer('pointermove', { id: 5, x: 100 + JOYSTICK_MAX_RADIUS * 2, y: 300 });
+    expect(stream.move.x).toBeCloseTo(1, 10);
+    pointer('pointerup', { id: 5, x: 0, y: 0 });
+
+    key('keydown', 'KeyW');
+    expect(stream.move).toEqual({ x: 0, z: -1 });
+    key('keyup', 'KeyW');
   });
 });

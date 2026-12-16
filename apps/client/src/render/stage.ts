@@ -39,7 +39,10 @@ export function getStage(): Promise<Stage> {
   return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
 }
 
-/** GameCanvas 전용. canvas에 엔진을, inputTarget(화면 전체 요소)에 입력을 건다. 반환값은 정리 함수 */
+/**
+ * GameCanvas 전용. canvas에 엔진을, inputTarget(화면 전체 요소)에 입력을 건다. 반환값은 정리 함수.
+ * 조이스틱·카메라 드래그는 캔버스 위에서 시작한 포인터만 잡으므로 뷰가 없어 캔버스가 숨은 화면에서는 입력이 끼어들지 않는다
+ */
 export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement): () => void {
   let engine: Engine;
   try {
@@ -53,7 +56,7 @@ export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement):
       failure = null;
     };
   }
-  const input = createActionStream(inputTarget);
+  const input = createActionStream(inputTarget, canvas);
   const offQuality = autoQuality(engine);
   const offDebug = installDebugOverlay(engine);
   const blank = { scene: new Scene(), camera: new PerspectiveCamera() };

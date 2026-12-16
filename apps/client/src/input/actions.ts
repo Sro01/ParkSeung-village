@@ -22,6 +22,9 @@ export interface ActionStream {
 /** 이 속성이 있는 요소(와 그 안)에서 시작한 터치·클릭은 조이스틱·카메라가 가로채지 않는다. */
 export const UI_ATTR = 'data-ui';
 
+// 이 요소들 위에서 시작한 포인터는 표시가 없어도 그 요소의 것이다(클릭이 버튼에 닿아야 한다)
+const INTERACTIVE = `[${UI_ATTR}], button, a[href], input, textarea, select, label, summary, [role="button"], [role="tab"], [role="link"], [role="slider"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])`;
+
 interface Drag {
   id: number;
   startX: number;
@@ -30,8 +33,13 @@ interface Drag {
   lastY: number;
 }
 
-/** target 위의 터치·마우스와 창의 키보드를 하나의 입력으로 모은다. target은 화면 전체를 덮는 요소. */
-export function createActionStream(target: HTMLElement): ActionStream {
+/**
+ * target 위의 터치·마우스와 창의 키보드를 하나의 입력으로 모은다. target은 화면 전체를 덮는 요소.
+ * 조이스틱·카메라 드래그는 3D 뷰 표면(surface, 앱에서는 캔버스) 위에서 시작한 포인터만 잡는다:
+ * 표면이 숨어 있거나(3D 화면이 아님) 다른 화면·대화형 요소가 덮은 곳에서 시작한 포인터는 그 요소의 것이다.
+ * 키보드도 표면이 숨어 있으면 가로채지 않는다.
+ */
+export function createActionStream(target: HTMLElement, surface: Element = target): ActionStream {
   const keys = new Set<string>();
   const actKeys = new Set<string>();
   const listeners: Record<ActionEvent, Set<() => void>> = { act: new Set(), minimap: new Set() };
@@ -52,8 +60,13 @@ export function createActionStream(target: HTMLElement): ActionStream {
     view.hide();
   };
 
+  const surfaceShown = () => getComputedStyle(surface).visibility !== 'hidden';
+
+  const startsGesture = (el: EventTarget | null) =>
+    el instanceof Element && surface.contains(el) && !el.closest(INTERACTIVE) && surfaceShown();
+
   const onPointerDown = (e: PointerEvent) => {
-    if (e.target instanceof Element && e.target.closest(`[${UI_ATTR}]`)) return;
+    if (!startsGesture(e.target)) return;
     const drag: Drag = {
       id: e.pointerId,
       startX: e.clientX,
@@ -103,7 +116,7 @@ export function createActionStream(target: HTMLElement): ActionStream {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (isTypingTarget(e.target)) return;
+    if (isTypingTarget(e.target) || !surfaceShown()) return;
     const code = e.code;
     if (MOVE_KEYS.has(code) || ACT_KEYS.has(code)) e.preventDefault();
     if (MOVE_KEYS.has(code)) keys.add(code);
