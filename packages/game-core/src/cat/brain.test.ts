@@ -100,7 +100,7 @@ function toChase(sim: Sim): number {
   return at;
 }
 
-const FREE_STATES = ['idle', 'wander', 'goHome', 'nap', 'groom', 'loaf'];
+const FREE_STATES = ['idle', 'wander', 'goHome', 'nap', 'groom', 'loaf', 'lickNose', 'bellyUp'];
 
 describe('CatBrain 기본', () => {
   test('처음엔 오늘의 자리에서 시작하고 사람이 없어도 돈다', () => {
@@ -590,6 +590,103 @@ describe('만지기·반응·마중', () => {
   });
 });
 
+describe('대기 변주(코 핥기·배 보이기)', () => {
+  /** 사람 없이 돌리며 상태가 이어진 구간(ms)을 모은다 */
+  function runs(day: string, seed: string, ms: number): Map<string, number[]> {
+    const sim = new Sim(new CatBrain(map, day, createRng(seed)), () => []);
+    const out = new Map<string, number[]>();
+    let cur = sim.brain.state as string;
+    let since = sim.now;
+    const end = sim.now + ms;
+    while (sim.now < end) {
+      sim.step();
+      if (sim.brain.state === cur) continue;
+      out.set(cur, [...(out.get(cur) ?? []), sim.now - since]);
+      cur = sim.brain.state;
+      since = sim.now;
+    }
+    return out;
+  }
+
+  function toState(sim: Sim, state: string, maxMs = 3_600_000): void {
+    const end = sim.now + maxMs;
+    while (sim.now < end && sim.brain.state !== state) sim.step();
+    expect(sim.brain.state).toBe(state);
+  }
+
+  test('기분 좋은 날 자리 근처에서 코 핥기(짧게)·배 보이기(몇 초~십수 초)를 한다', () => {
+    const r = runs(goodStreetDay, 'idle-variants', 3_600_000);
+    const lick = r.get('lickNose') ?? [];
+    const belly = r.get('bellyUp') ?? [];
+    expect(lick.length).toBeGreaterThan(0);
+    expect(belly.length).toBeGreaterThan(0);
+    for (const ms of lick) expect(ms).toBeLessThanOrEqual(2_700);
+    for (const ms of belly) {
+      expect(ms).toBeGreaterThanOrEqual(5_000);
+      expect(ms).toBeLessThanOrEqual(14_100);
+    }
+  });
+
+  test('기분 나쁜 날에는 배를 보이지 않는다', () => {
+    const r = runs(grumpyStreetDay, 'grumpy-belly', 3_600_000);
+    expect(r.has('bellyUp')).toBe(false);
+    expect(r.has('lickNose')).toBe(true);
+  });
+
+  test('배를 보이고 있어도 독점 요청이 오면 바로 안긴다', () => {
+    const brain = new CatBrain(map, goodStreetDay, createRng('belly-hold'));
+    let players: CatPlayerView[] = [];
+    const sim = new Sim(brain, () => players);
+    toState(sim, 'bellyUp');
+    players = [pv('a', beside(brain, 1))];
+    expect(brain.requestExclusive('a', 'hold', sim.now)).toBe(true);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'a',
+      interaction: 'hold',
+    });
+    expect(brain.state).toBe('held');
+  });
+
+  test('배를 보이고 있을 때 만지면 기존 물기 판정 그대로(반팔 + grumpy 아님 → 반응)', () => {
+    const brain = new CatBrain(map, goodStreetDay, createRng('belly-touch'));
+    let players: CatPlayerView[] = [];
+    const sim = new Sim(brain, () => players);
+    toState(sim, 'bellyUp');
+    players = [pv('a', beside(brain, 1), { exposed: [] })];
+    sim.step();
+    const r = brain.react('petHead', 'a', sim.now);
+    expect(r.accepted).toBe(true);
+    expect(brain.state).toBe('reactPet');
+  });
+
+  test('마중·요구가 오면 누운 채로 쫓지 않고 일어나 다가간다', () => {
+    const brain = new CatBrain(map, goodStreetDay, createRng('belly-greet'));
+    let players: CatPlayerView[] = [];
+    const sim = new Sim(brain, () => players);
+    toState(sim, 'bellyUp');
+    players = [pv('a', beside(brain, 3))];
+    brain.greet('a', sim.now);
+    sim.step();
+    expect(brain.state).toBe('approach');
+  });
+
+  test('코 핥기·배 보이기에서 바로 추격으로 넘어가지 않는다(요구를 거친다)', () => {
+    for (const seed of ['v1', 'v2', 'v3']) {
+      const brain = new CatBrain(map, goodStreetDay, createRng(seed));
+      const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
+      const sim = new Sim(brain, () => [pv('a', home)]);
+      let prev = brain.state as string;
+      for (let i = 0; i < 18_000; i++) {
+        for (const e of sim.step()) if (e.type === 'demand') brain.ignoreDemand('a', sim.now);
+        const next = brain.state;
+        if (prev === 'lickNose' || prev === 'bellyUp') expect(next).not.toBe('chase');
+        prev = next;
+      }
+    }
+  });
+});
+
 describe('하루 바뀜', () => {
   test('setDay 뒤 mood·homeSpot이 바뀌고 새 자리로 간다', () => {
     const d1 = streetDay;
@@ -752,7 +849,8 @@ describe('결정성·장시간', () => {
     ['parkseung', MAPS.parkseung],
     ['dong101', MAPS.dong101],
   ])('10분(6,000틱) 주민 3명 시나리오: 예외 없음·통행 가능·알려진 상태 (%s)', (_, m) => {
-    const { events, states } = scenario(`long3:${m.id}`, m, 6_000);
+    // 요구는 드물게 굴려지므로 10분 안에 요구가 나오는 시드를 쓴다(난수 순서가 바뀌면 다시 고른다)
+    const { events, states } = scenario(`long5:${m.id}`, m, 6_000);
     for (const s of states) expect(CAT_STATE_NAMES).toContain(s);
     expect(states.size).toBeGreaterThan(4);
     const types = new Set(events.map((e) => e.type));

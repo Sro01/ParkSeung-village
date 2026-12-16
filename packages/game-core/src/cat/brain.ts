@@ -85,10 +85,10 @@ export const CAT_TUNING = {
   maxDtMs: 1_000,
 } as const;
 
-type FreeState = 'idle' | 'wander' | 'goHome' | 'nap' | 'groom' | 'loaf';
-type RestState = 'idle' | 'nap' | 'groom' | 'loaf';
+type RestState = 'idle' | 'nap' | 'groom' | 'loaf' | 'lickNose' | 'bellyUp';
+type FreeState = RestState | 'wander' | 'goHome';
 
-// grumpy인 날은 혼자 있으려고 덜 돌아다니고 오래 눕는다.
+// grumpy인 날은 혼자 있으려고 덜 돌아다니고 오래 눕고, 배를 보이지 않는다.
 const FREE_WEIGHTS: Readonly<
   Record<CatMood, readonly (readonly [RestState | 'wander', number])[]>
 > = {
@@ -98,6 +98,8 @@ const FREE_WEIGHTS: Readonly<
     ['groom', 2],
     ['loaf', 2],
     ['nap', 1],
+    ['lickNose', 1],
+    ['bellyUp', 1],
   ],
   normal: [
     ['wander', 3],
@@ -105,6 +107,8 @@ const FREE_WEIGHTS: Readonly<
     ['groom', 2],
     ['loaf', 2],
     ['nap', 2],
+    ['lickNose', 1],
+    ['bellyUp', 0.5],
   ],
   grumpy: [
     ['loaf', 3],
@@ -112,6 +116,7 @@ const FREE_WEIGHTS: Readonly<
     ['groom', 2],
     ['idle', 2],
     ['wander', 1],
+    ['lickNose', 1],
   ],
 };
 
@@ -120,7 +125,12 @@ const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
   groom: [4_000, 8_000],
   loaf: [8_000, 20_000],
   nap: [20_000, 45_000],
+  // 클립(2초) 한 번에 교차 시간만 더한다
+  lickNose: [2_300, 2_600],
+  bellyUp: [5_000, 14_000],
 };
+
+const VARIANTS: ReadonlySet<FreeState> = new Set(['lickNose', 'bellyUp']);
 
 const WANDER_MAX_MS = 30_000;
 const GO_HOME_MAX_MS = 120_000;
@@ -632,7 +642,9 @@ export class CatBrain {
         return;
       }
     }
-    const next = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
+    const picked = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
+    // 대기 변주가 연달아 뽑히면 클라이언트에선 상태가 그대로라 한 번만 재생되고 길게 늘어진다
+    const next = VARIANTS.has(picked) && picked === this.free.state ? 'idle' : picked;
     if (next === 'wander') {
       const target = this.pickWanderTarget(home);
       const path = target ? findPath(this.map, this._pos, target) : null;
