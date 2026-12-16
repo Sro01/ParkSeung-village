@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { pressMenuItem } from './helpers';
 
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t24';
 mkdirSync(SHOTS, { recursive: true });
@@ -176,7 +177,7 @@ test('샌드박스 위에서 옷장을 열면 미리보기가 덮이고, 닫으�
   await shot(page, '7-sandbox-hud');
 
   const openClose = async (look: boolean) => {
-    await page.getByRole('button', { name: '옷장' }).tap();
+    await pressMenuItem(page, '옷장');
     await expect(page.getByRole('tablist', { name: '옷 종류' })).toBeVisible();
     await page.waitForTimeout(look ? 900 : 300);
     if (look) await shot(page, '8-wardrobe-over-sandbox');
@@ -191,7 +192,7 @@ test('샌드박스 위에서 옷장을 열면 미리보기가 덮이고, 닫으�
   expect(await probe()).toEqual(spot);
   await shot(page, '9-sandbox-after');
 
-  await page.getByRole('button', { name: '도감' }).tap();
+  await pressMenuItem(page, '도감');
   await expect(page.getByRole('switch', { name: '내 캐릭터에 자국 보이기' })).toBeVisible();
   await page.getByRole('button', { name: '닫기' }).tap();
   await expect(page.getByTestId('channel-label')).toBeVisible();

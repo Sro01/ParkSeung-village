@@ -1,35 +1,56 @@
 import { levelForPoints } from '@psv/game-core';
 import { MAPS } from '@psv/shared';
-import { BookOpen, LogOut, Settings as SettingsIcon, Shirt, Smile, Trophy, Users } from 'lucide-react';
+import {
+  BookOpen,
+  Cat,
+  DoorOpen,
+  Fish,
+  Gamepad2,
+  Hand,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Settings as SettingsIcon,
+  Shirt,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { bindSandboxMinimap, useSandboxHud } from '@/store/hud';
+import { useCatStore } from '@/store/cat';
+import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
-import { GameButton } from '@/ui/components/GameButton';
+import { ActionButton } from '@/ui/components/ActionButton';
+import { HudChip, HudChipSep } from '@/ui/components/HudChip';
+import { IconButton } from '@/ui/components/IconButton';
+import { ListRow } from '@/ui/components/ListRow';
+import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
 import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
 
-const CHIP = 'flex h-11 items-center gap-2 rounded-game border-3 border-ink bg-paper px-3 text-base font-extrabold';
-
 /**
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
+ * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩, 오른쪽 위 미니맵, 오른쪽 아래 채팅 버튼.
+ * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
- * 왼쪽 아래(조이스틱 자리)는 비워 둔다.
  */
 export function SandboxHud() {
   const mapId = useRoomStore((s) => s.mapId);
   const revealed = useRoomStore((s) => s.revealed);
   const selfId = useRoomStore((s) => s.selfId);
   const revealing = useSandboxHud((s) => s.reveal !== null);
+  const menuOpen = useSandboxHud((s) => s.menuOpen);
   const minimapRef = useRef<MinimapHandle>(null);
 
   // 미니맵 핸들은 펼침 상태에 따라 새로 만들어지므로 ref를 거쳐 그때그때의 것을 부른다
   useEffect(() => bindSandboxMinimap({ draw: (frame) => minimapRef.current?.draw(frame) }), []);
+  // 미니게임·옷장 등으로 화면이 바뀌었다 돌아올 때 서랍이 저절로 다시 열리지 않게
+  useEffect(() => () => useSandboxHud.getState().setMenuOpen(false), []);
 
   if (!mapId) return null;
   // 반전 연출 동안은 HUD를 모두 내리고 자막만 둔다(조작은 씬이 잠근다)
@@ -45,15 +66,20 @@ export function SandboxHud() {
       data-session-id={selfId ?? undefined}
       className="pointer-events-none relative h-full w-full select-none"
     >
-      <TopLeft />
-      <ChatPanel className="absolute top-16 left-2" />
-      <Minimap
-        ref={minimapRef}
-        map={MAPS[mapId]}
-        portalsOpen={revealed || mapId === 'dong101'}
-        className="absolute top-2 right-2"
-      />
-      <StatusChip />
+      <div className="absolute top-(--edge) left-(--edge) flex items-center gap-2">
+        <MenuDrawer />
+        <InfoChip />
+      </div>
+      {/* 서랍이 오른쪽을 덮는 동안은 같은 자리의 미니맵을 내린다(펼침 상태는 그대로) */}
+      {!menuOpen && (
+        <Minimap
+          ref={minimapRef}
+          map={MAPS[mapId]}
+          portalsOpen={revealed || mapId === 'dong101'}
+          className="absolute top-(--edge) right-(--edge)"
+        />
+      )}
+      <ChatSlot />
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />
@@ -63,88 +89,150 @@ export function SandboxHud() {
   );
 }
 
-function TopLeft() {
+/** 채널·인원·북어를 한 칩에(표시 전용이라 터치는 뒤의 캔버스로 간다) */
+function InfoChip() {
   const channelLabel = useRoomStore((s) => s.channelLabel);
   const playerCount = useRoomStore((s) => s.playerCount);
-  return (
-    <div data-ui className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
-      <GameButton variant="secondary" className="h-11 px-3 text-base" onClick={() => void leaveRoom()}>
-        <LogOut aria-hidden />
-        나가기
-      </GameButton>
-      <p className={CHIP}>
-        <span data-testid="channel-label">{channelLabel}</span>
-        <Users aria-hidden className="size-4" />
-        <span data-testid="player-count" aria-label={`접속 인원 ${playerCount}명`}>
-          {playerCount}명
-        </span>
-      </p>
-    </div>
-  );
-}
-
-/** 북어 개수·친밀도 단계(미니맵 왼쪽) */
-function StatusChip() {
   const bugeo = useProgressStore((s) => s.progress?.bugeo ?? 0);
-  const points = useProgressStore((s) => s.progress?.affinityPoints ?? 0);
-  const level = levelForPoints(points);
-  // 미니맵을 크게 펼치면 그 자리를 덮으므로 잠시 숨긴다
-  const hidden = useSandboxHud((s) => s.minimapExpanded);
-  if (hidden) return null;
   return (
-    <p className={cn(CHIP, 'absolute top-2 right-[184px] h-9 text-sm')}>
-      <span aria-label={`북어 ${bugeo}개`}>🐟 {bugeo}</span>
-      <span className={cn('rounded-full px-2', level.level === 7 ? 'bg-accent' : 'bg-ink/10')}>
-        {level.name}
+    <HudChip>
+      <span data-testid="channel-label" className="max-w-40 truncate">
+        {channelLabel}
       </span>
-    </p>
+      <HudChipSep />
+      <Users aria-hidden />
+      <span data-testid="player-count" aria-label={`접속 인원 ${playerCount}명`}>
+        {playerCount}명
+      </span>
+      <HudChipSep />
+      <span aria-label={`북어 ${bugeo}개`}>🐟 {bugeo}</span>
+    </HudChip>
   );
 }
 
-/** 오른쪽 아래: 보조 버튼 줄 + 상황에 따라 바뀌는 큰 행동 버튼 */
-function ActionArea() {
-  const action = useSandboxHud((s) => s.action);
-  const setChatOpen = useSandboxHud((s) => s.setChatOpen);
+/** 보조 기능을 접어 둔 오른쪽 서랍. 항목 이름(옷장·도감·랭킹·설정·나가기)이 그대로 버튼 이름이다 */
+function MenuDrawer() {
+  const open = useSandboxHud((s) => s.menuOpen);
+  const setOpen = useSandboxHud((s) => s.setMenuOpen);
   const openRankings = useSessionStore((s) => s.openRankings);
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
   const openWardrobe = useSessionStore((s) => s.openWardrobe);
   const openCollection = useSessionStore((s) => s.openCollection);
+  const points = useProgressStore((s) => s.progress?.affinityPoints ?? 0);
+  const bugeo = useProgressStore((s) => s.progress?.bugeo ?? 0);
+  const level = levelForPoints(points);
+  // 항목을 골라 닫을 때는 여는 버튼으로 포커스를 돌리지 않는다(곧 열릴 화면·대화상자가 가져간다)
+  const chose = useRef(false);
+  const choose = (run: () => void) => () => {
+    chose.current = true;
+    setOpen(false);
+    run();
+  };
+
   return (
-    <div
-      data-ui
-      className="pointer-events-auto absolute right-2 bottom-2 flex flex-col items-end gap-2"
-    >
-      <div className="flex gap-2">
-        <GameButton variant="secondary" aria-label="이모티콘·채팅" onClick={() => setChatOpen(true)}>
-          <Smile aria-hidden />
-        </GameButton>
-        <GameButton variant="secondary" aria-label="옷장" onClick={openWardrobe}>
-          <Shirt aria-hidden />
-        </GameButton>
-        <GameButton variant="secondary" aria-label="도감" onClick={openCollection}>
-          <BookOpen aria-hidden />
-        </GameButton>
-        <GameButton variant="secondary" aria-label="랭킹" onClick={openRankings}>
-          <Trophy aria-hidden />
-        </GameButton>
-        <GameButton variant="secondary" aria-label="설정" onClick={() => openSettings(true)}>
-          <SettingsIcon aria-hidden />
-        </GameButton>
-      </div>
-      {action?.hint && (
-        <p className="max-w-56 rounded-game bg-paper/90 px-2 py-1 text-right text-sm font-bold">
-          {action.hint}
-        </p>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <IconButton label="메뉴" data-ui className="pointer-events-auto">
+          <Menu />
+        </IconButton>
+      </SheetTrigger>
+      <SheetContent
+        title="메뉴"
+        onCloseAutoFocus={(e) => {
+          if (chose.current) e.preventDefault();
+          chose.current = false;
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2 px-2 pt-1 pb-2 text-caption text-fg-dim">
+          <span
+            className={cn(
+              'rounded-[6px] px-1.5 py-0.5 font-semibold',
+              level.level === 7 ? 'bg-accent text-on-accent' : 'bg-fg/10 text-fg',
+            )}
+          >
+            {level.name}
+          </span>
+          <span>🐟 북어 {bugeo}개</span>
+        </div>
+        <nav aria-label="메뉴 항목" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <ListRow icon={<Shirt aria-hidden />} onClick={choose(openWardrobe)}>
+            옷장
+          </ListRow>
+          <ListRow icon={<BookOpen aria-hidden />} onClick={choose(openCollection)}>
+            도감
+          </ListRow>
+          <ListRow icon={<Trophy aria-hidden />} onClick={choose(openRankings)}>
+            랭킹
+          </ListRow>
+          <ListRow icon={<SettingsIcon aria-hidden />} onClick={choose(() => openSettings(true))}>
+            설정
+          </ListRow>
+          <div className="mt-auto border-t border-line pt-1">
+            <ListRow
+              tone="danger"
+              icon={<LogOut aria-hidden />}
+              onClick={choose(() => void leaveRoom())}
+            >
+              나가기
+            </ListRow>
+          </div>
+        </nav>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** 채팅은 펼쳤을 때만 아래 왼쪽에 나온다(닫힌 동안은 오른쪽 아래 💬 버튼 하나) */
+function ChatSlot() {
+  const open = useSandboxHud((s) => s.chatOpen);
+  if (!open) return null;
+  return (
+    <ChatPanel className="absolute bottom-(--edge) left-(--edge) w-[min(26rem,calc(100%-11rem))]" />
+  );
+}
+
+const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
+  minigame: Gamepad2,
+  portal: DoorOpen,
+  catMenu: Cat,
+  giveBugeo: Fish,
+  patMash: Hand,
+};
+
+/** 오른쪽 아래: 채팅 버튼 + 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */
+function ActionArea() {
+  const action = useSandboxHud((s) => s.action);
+  const chatOpen = useSandboxHud((s) => s.chatOpen);
+  const setChatOpen = useSandboxHud((s) => s.setChatOpen);
+  const chased = useCatStore((s) => s.chasedSince !== null);
+  const mashing = useCatStore((s) => s.patMash !== null);
+  if (mashing) return null;
+  const Icon = action ? ACTION_ICONS[action.kind] : null;
+  return (
+    <div className="absolute right-(--edge) bottom-(--edge) flex items-end gap-2">
+      {/* 쫓기는 동안은 상시 요소를 줄여 고양이와 행동 버튼만 남긴다 */}
+      {!chased && (
+        <IconButton
+          label="이모티콘·채팅"
+          data-ui
+          aria-expanded={chatOpen}
+          className="pointer-events-auto"
+          onClick={() => setChatOpen(!chatOpen)}
+        >
+          <MessageCircle />
+        </IconButton>
       )}
-      {action && (
-        <GameButton
-          size="lg"
-          className="h-20 max-w-72 rounded-game-lg px-6 text-2xl"
+      {action && Icon && (
+        <ActionButton
+          data-ui
+          className="pointer-events-auto"
+          label={action.label}
+          icon={<Icon aria-hidden />}
+          hint={action.hint}
+          keyHint="E"
           disabled={action.disabled}
           onClick={pressSandboxAction}
-        >
-          {action.label}
-        </GameButton>
+        />
       )}
     </div>
   );
@@ -171,7 +259,7 @@ function SceneNotice() {
   const travel = useSandboxHud((s) => s.travel);
   if (!travel && scene !== 'loading' && scene !== 'error') return null;
   return (
-    <p className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-game border-3 border-ink bg-paper px-5 py-3 text-xl font-extrabold">
+    <p className="absolute top-1/2 left-1/2 max-w-[80%] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line bg-glass-strong px-5 py-3 text-center text-title font-semibold text-fg">
       {travel
         ? TRAVEL_TEXT[travel]
         : scene === 'loading'
@@ -187,7 +275,7 @@ function ReconnectNotice() {
   return (
     <p
       role="status"
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-game border-3 border-ink bg-accent px-4 py-2 text-lg font-extrabold"
+      className="absolute bottom-(--edge) left-1/2 -translate-x-1/2 rounded-ui border border-accent/60 bg-glass-strong px-3 py-2 text-body font-semibold text-fg"
     >
       다시 연결하는 중…
     </p>

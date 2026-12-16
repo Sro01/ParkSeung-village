@@ -103,12 +103,14 @@ export function pressHudAction(): void {
   actionHandler?.();
 }
 
-// ---- 샌드박스 HUD: 채팅 패널·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
+// ---- 샌드박스 HUD: 채팅 패널·메뉴 서랍·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
 
 export type { SandboxAction } from './catFlow';
 
 export interface SandboxHudState {
   chatOpen: boolean;
+  /** 보조 기능(옷장·도감·랭킹·설정·나가기)을 접어 둔 오른쪽 서랍 */
+  menuOpen: boolean;
   minimapExpanded: boolean;
   /** 3D 씬 준비 상태(방 입장과 함께 만들고 방을 나가면 해제) */
   scene: 'idle' | 'loading' | 'ready' | 'error';
@@ -121,12 +123,14 @@ export interface SandboxHudState {
   /** 포털로 다른 맵 방에 들어가는 중 */
   travel: MapId | null;
   setChatOpen(open: boolean): void;
+  setMenuOpen(open: boolean): void;
   setMinimapExpanded(expanded: boolean): void;
   setPlayerMenu(menu: { id: string; nickname: string } | null): void;
 }
 
 export const useSandboxHud = create<SandboxHudState>()((set) => ({
   chatOpen: false,
+  menuOpen: false,
   minimapExpanded: false,
   scene: 'idle',
   action: null,
@@ -134,6 +138,7 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   reveal: null,
   travel: null,
   setChatOpen: (chatOpen) => set({ chatOpen }),
+  setMenuOpen: (menuOpen) => set({ menuOpen }),
   setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
   setPlayerMenu: (playerMenu) => set({ playerMenu }),
 }));

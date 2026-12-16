@@ -2,10 +2,12 @@ import { createProgress } from '@psv/shared';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { useCatStore } from '@/store/cat';
 import { useSandboxHud } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import type * as roomStore from '@/store/room';
 import { useRoomStore } from '@/store/room';
+import { useSessionStore } from '@/store/session';
 import { SandboxHud } from './SandboxHud';
 
 const press = vi.hoisted(() => vi.fn());
@@ -20,6 +22,7 @@ describe('SandboxHud', () => {
   });
   beforeEach(() => {
     press.mockClear();
+    useCatStore.setState({ chasedSince: null, patMash: null });
     useProgressStore.setState({
       progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 7, affinityPoints: 130 },
     });
@@ -32,17 +35,75 @@ describe('SandboxHud', () => {
       selfId: 'me',
       residents: { me: '고양이집사' },
     });
-    useSandboxHud.setState({ scene: 'ready', action: null, playerMenu: null, chatOpen: false });
+    useSandboxHud.setState({
+      scene: 'ready',
+      action: null,
+      playerMenu: null,
+      chatOpen: false,
+      menuOpen: false,
+    });
   });
   afterEach(cleanup);
 
-  test('채널 이름·인원·북어·친밀도 단계를 보인다', () => {
+  test('늘 보이는 것: 메뉴 버튼, 채널·인원·북어 칩, 미니맵, 채팅 버튼. 보조 기능 버튼은 접혀 있다', () => {
     render(<SandboxHud />);
     expect(screen.getByTestId('channel-label').textContent).toBe('박승마을 1채널');
     expect(screen.getByTestId('player-count').textContent).toBe('3명');
     expect(screen.getByLabelText('북어 7개')).toBeTruthy();
-    expect(screen.getByText('북어 셔틀')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '메뉴' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '미니맵 크게 보기' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '이모티콘·채팅' })).toBeTruthy();
+    for (const name of ['옷장', '도감', '랭킹', '설정', '나가기']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
     expect(document.querySelector('[data-session-id="me"]')).toBeTruthy();
+  });
+
+  test('메뉴 서랍: 단계·북어를 보이고, 항목을 고르면 서랍을 닫고 그 화면을 연다. 여는 동안 미니맵을 내린다', async () => {
+    const user = userEvent.setup();
+    const openWardrobe = vi.fn();
+    const setSettingsOpen = vi.fn();
+    useSessionStore.setState({ openWardrobe, setSettingsOpen });
+    render(<SandboxHud />);
+    await user.click(screen.getByRole('button', { name: '메뉴' }));
+    const drawer = screen.getByRole('dialog', { name: '메뉴' });
+    expect(drawer.textContent).toContain('북어 셔틀');
+    expect(screen.queryByRole('button', { name: '미니맵 크게 보기' })).toBeNull();
+    for (const name of ['옷장', '도감', '랭킹', '설정', '나가기']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    await user.click(screen.getByRole('button', { name: '옷장' }));
+    expect(openWardrobe).toHaveBeenCalledTimes(1);
+    expect(useSandboxHud.getState().menuOpen).toBe(false);
+    expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: '메뉴' }));
+    await user.click(screen.getByRole('button', { name: '설정' }));
+    expect(setSettingsOpen).toHaveBeenCalledWith(true);
+  });
+
+  test('메뉴 서랍은 Esc와 닫기 버튼으로 닫힌다', async () => {
+    const user = userEvent.setup();
+    render(<SandboxHud />);
+    await user.click(screen.getByRole('button', { name: '메뉴' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '메뉴' }));
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull();
+  });
+
+  test('채팅 버튼은 채팅을 펴고 접는다. 쫓기는 동안은 숨는다', async () => {
+    const user = userEvent.setup();
+    render(<SandboxHud />);
+    const chat = screen.getByRole('button', { name: '이모티콘·채팅' });
+    await user.click(chat);
+    expect(useSandboxHud.getState().chatOpen).toBe(true);
+    expect(screen.getByRole('log')).toBeTruthy();
+    await user.click(chat);
+    expect(useSandboxHud.getState().chatOpen).toBe(false);
+    act(() => useCatStore.setState({ chasedSince: 1 }));
+    expect(screen.queryByRole('button', { name: '이모티콘·채팅' })).toBeNull();
   });
 
   test('행동 버튼: 없으면 숨기고, 입구 근처면 게임 이름으로, 누르면 행동을 낸다', async () => {

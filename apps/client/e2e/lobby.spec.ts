@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { pressMenuItem } from './helpers';
 
 // 실제 서버(playwright.config의 두 번째 webServer)에 붙는다. 주민마다 다른 playerId를 쓴다.
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t18b';
@@ -57,8 +58,9 @@ async function resident(browser: Browser, nickname: string): Promise<Page> {
 }
 
 async function openChat(page: Page) {
-  const open = page.getByRole('button', { name: '채팅 펴기' });
-  if (await open.isVisible()) await open.tap();
+  if (!(await page.getByRole('log').isVisible())) {
+    await page.getByRole('button', { name: '이모티콘·채팅' }).tap();
+  }
   await expect(page.getByRole('log')).toBeVisible();
 }
 
@@ -116,7 +118,7 @@ test('공개 채널: 두 주민이 서로 2명을 보고, 문구가 상대 로�
   await expect(seat).toHaveAttribute('data-session-id', before ?? '');
   await expect(b.getByTestId('player-count')).toHaveText('2명');
 
-  await a.getByRole('button', { name: '나가기' }).tap();
+  await pressMenuItem(a, '나가기');
   await expect(a.getByText('고양이집사님, 어서 와요!')).toBeVisible();
   await expect(b.getByTestId('player-count')).toHaveText('1명');
   await a.context().close();
@@ -162,7 +164,7 @@ test('친구 마을: 만들기 → 코드 표시 → 다른 주민이 소문자 
   await expectInsideViewport(b, '[data-ui]:visible, [data-ui] input:visible');
 
   // 나갔다가 로비의 "내 마을" 목록에서 바로 다시 들어간다
-  await b.getByRole('button', { name: '나가기' }).tap();
+  await pressMenuItem(b, '나가기');
   await expect(b.getByRole('button', { name: `마을 ${code}로 입장` })).toBeVisible();
   await shot(b, 'lobby-recent');
   await b.getByRole('button', { name: `마을 ${code}로 입장` }).tap();

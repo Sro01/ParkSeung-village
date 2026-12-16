@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { pressMenuItem } from './helpers';
 
 // PC(마우스·키보드, 터치 없음): 온보딩부터 샌드박스 HUD까지 마우스 클릭만으로 갈 수 있어야 한다.
 // 3D 무대가 뜬 뒤에도 버튼 위 클릭이 카메라 드래그에 삼켜지지 않는지, 빈 화면 드래그는 여전히 카메라를 돌리는지 본다.
@@ -140,12 +141,12 @@ test('PC: 마우스 클릭만으로 온보딩·로비를 지나 샌드박스에�
   await shot(page, 'camera-turned');
 
   // HUD 버튼 클릭: 설정 열고 닫기 → 나가기
-  await page.getByRole('button', { name: '설정' }).click();
+  await pressMenuItem(page, '설정', 'click');
   const settings = page.getByRole('dialog', { name: '설정' });
   await expect(settings).toBeVisible();
   await settings.getByRole('button', { name: '닫기' }).click();
   await expect(settings).toBeHidden();
-  await page.getByRole('button', { name: '나가기' }).click();
+  await pressMenuItem(page, '나가기', 'click');
   await expect(page.getByText('마우스주민님, 어서 와요!')).toBeVisible();
 
   // 로비로 돌아온 뒤에도(3D 무대 아래에 씬이 없다) 버튼이 마우스로 눌린다
