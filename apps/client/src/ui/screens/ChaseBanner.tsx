@@ -39,15 +39,15 @@ export function ChaseBanner({ now = Date.now, className }: { now?: () => number;
       <div
         role="status"
         className={cn(
-          'pointer-events-none flex flex-col items-center rounded-game-lg border-4 border-ink bg-danger px-5 py-1.5 text-white shadow-[0_4px_0_0_var(--color-ink)]',
+          'pointer-events-none flex flex-col items-center rounded-ui border border-line bg-glass-strong px-3 py-1 text-center text-shadow-scene',
           className,
         )}
       >
-        <p className="text-xl font-extrabold text-shadow-game whitespace-nowrap">
+        <p className="text-body font-extrabold whitespace-nowrap text-danger">
           이장님에게 쫓기는 중… <span ref={dayRef} className="tabular-nums" />
           일째
         </p>
-        <p className="text-sm font-bold whitespace-nowrap">
+        <p className="text-caption font-semibold whitespace-nowrap text-fg-dim">
           {patReady
             ? '궁디팡팡으로 달래 드리자!'
             : hasBugeo
@@ -62,7 +62,7 @@ export function ChaseBanner({ now = Date.now, className }: { now?: () => number;
     <p
       role="status"
       className={cn(
-        'pointer-events-none rounded-game-lg border-4 border-ink bg-accent px-5 py-2 text-xl font-extrabold whitespace-nowrap shadow-[0_4px_0_0_var(--color-ink)]',
+        'pointer-events-none rounded-ui border border-line bg-glass-strong px-3 py-2 text-body font-extrabold whitespace-nowrap text-accent text-shadow-scene',
         className,
       )}
     >

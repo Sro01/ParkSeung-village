@@ -111,13 +111,14 @@ describe('채팅 패널', () => {
     expect(useRoomStore.getState().blocked).toEqual([]);
   });
 
-  test('접으면 버튼만 남는다', async () => {
+  test('접으면 아무것도 그리지 않는다', async () => {
     room('friend');
     const user = userEvent.setup();
     render(<ChatPanel />);
     await user.click(screen.getByRole('button', { name: '채팅 접기' }));
     expect(screen.queryByRole('log')).toBe(null);
     expect(screen.queryByRole('textbox')).toBe(null);
-    expect(screen.getByRole('button', { name: '채팅 펴기' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBe(null);
+    expect(useSandboxHud.getState().chatOpen).toBe(false);
   });
 });

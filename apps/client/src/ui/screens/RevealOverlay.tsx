@@ -4,7 +4,7 @@ import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 
 const CAPTION_SHADOW =
-  '[text-shadow:0_3px_0_var(--color-ink),0_0_18px_rgb(0_0_0/0.55),2px_0_0_var(--color-ink),-2px_0_0_var(--color-ink)]';
+  '[text-shadow:0_3px_0_rgb(0_0_0/0.85),0_0_18px_rgb(0_0_0/0.55),2px_0_0_rgb(0_0_0/0.85),-2px_0_0_rgb(0_0_0/0.85)]';
 
 /**
  * 반전 연출 위의 글자·건너뛰기. 연출이 단계를 바꿀 때만 다시 그린다(카메라는 3D가 움직인다).
@@ -22,7 +22,7 @@ export function RevealOverlay() {
     <div
       data-ui
       data-testid="reveal-overlay"
-      className="pointer-events-auto fixed inset-0 z-40 select-none"
+      className="pointer-events-auto fixed inset-0 z-(--z-dialog) select-none"
       onPointerDown={(e) => e.preventDefault()}
     >
       <div
@@ -46,7 +46,7 @@ export function RevealOverlay() {
       >
         <p
           className={cn(
-            'text-3xl font-extrabold transition-opacity duration-500',
+            'text-display font-extrabold transition-opacity duration-500',
             CAPTION_SHADOW,
             showHint ? 'opacity-100' : 'h-0 opacity-0',
           )}
@@ -55,7 +55,8 @@ export function RevealOverlay() {
         </p>
         <p
           className={cn(
-            'text-5xl font-extrabold tracking-tight transition-all duration-500',
+            // 연출 자막은 글자 단계 밖의 큰 글자(화면 높이에 맞춰 32~48px)
+            'text-[length:clamp(2rem,12vh,3rem)] font-extrabold tracking-tight transition-all duration-500',
             CAPTION_SHADOW,
             showTitle ? 'scale-100 opacity-100' : 'h-0 scale-110 opacity-0',
           )}
@@ -64,7 +65,7 @@ export function RevealOverlay() {
         </p>
         <p
           className={cn(
-            'text-xl font-bold transition-opacity duration-700',
+            'text-title font-semibold transition-opacity duration-700',
             CAPTION_SHADOW,
             showSub ? 'opacity-100' : 'h-0 opacity-0',
           )}
@@ -74,8 +75,9 @@ export function RevealOverlay() {
       </div>
       {canSkip && (
         <GameButton
-          variant="secondary"
-          className="absolute top-[calc(11%+8px)] right-[calc(var(--safe-right)+12px)] h-10 min-h-10 px-3 text-base opacity-85"
+          variant="hud"
+          size="sm"
+          className="absolute top-[calc(11%+8px)] right-[calc(var(--safe-right)+12px)]"
           onClick={skipReveal}
         >
           건너뛰기

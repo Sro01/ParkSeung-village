@@ -162,7 +162,11 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
           els.filter((b) => !(b as HTMLButtonElement).disabled).map((b) => b.getAttribute('aria-label')),
         );
       expect(enabled).toEqual(['북어 드리기', '궁디팡팡']);
+      // 잠긴 것은 줄에 없고 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다
+      await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
+      await menu.getByRole('button', { name: '더 보기' }).tap(quick);
       await expect(menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' })).toBeDisabled();
+      await shot(page, 'menu-more');
       await menu.getByRole('button', { name: '북어 드리기' }).tap(quick).catch(() => undefined);
     } else {
       // 마침 북어를 달라시면 버튼이 곧바로 "북어 드리기"

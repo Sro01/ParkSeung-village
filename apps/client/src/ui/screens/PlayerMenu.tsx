@@ -2,6 +2,7 @@ import { EyeOff, Eye, X } from 'lucide-react';
 import { toggleBlocked, useRoomStore } from '@/store/room';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
+import { IconButton } from '@/ui/components/IconButton';
 
 export interface PlayerMenuProps {
   /** 공개 id(= 방 상태 players의 키) */
@@ -25,17 +26,17 @@ export function PlayerMenu({ playerId, nickname, onClose, className }: PlayerMen
       role="group"
       aria-label={`${nickname} 메뉴`}
       className={cn(
-        'pointer-events-auto flex items-center gap-2 rounded-game border-3 border-ink bg-paper p-1.5 pl-3 shadow-[0_3px_0_0_var(--color-ink)]',
+        'pointer-events-auto flex items-center gap-2 rounded-panel border border-line bg-panel py-1 pr-1 pl-3 text-fg shadow-sheet',
         className,
       )}
     >
-      <span className="max-w-32 truncate text-base font-extrabold">{nickname}</span>
+      <span className="max-w-32 truncate text-body font-extrabold">{nickname}</span>
       {isMe ? (
-        <span className="text-sm font-bold text-ink/60">나예요</span>
+        <span className="px-2 text-caption font-medium text-fg-dim">나예요</span>
       ) : (
         <GameButton
           variant={blocked ? 'secondary' : 'danger'}
-          className="h-11 px-3 text-base"
+          size="sm"
           onClick={() => {
             toggleBlocked(playerId);
             onClose();
@@ -45,9 +46,9 @@ export function PlayerMenu({ playerId, nickname, onClose, className }: PlayerMen
           {blocked ? '다시 보기' : '숨기기'}
         </GameButton>
       )}
-      <GameButton variant="secondary" aria-label="닫기" className="h-11 px-2" onClick={onClose}>
-        <X aria-hidden />
-      </GameButton>
+      <IconButton label="닫기" variant="ghost" onClick={onClose}>
+        <X />
+      </IconButton>
     </div>
   );
 }

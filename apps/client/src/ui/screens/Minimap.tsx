@@ -6,23 +6,28 @@ import { cn } from '@/ui/cn';
 /** 씅질이는 이 거리(m) 안에 있을 때만 미니맵에 나온다(씅질이 찾기와 겹치지 않게) */
 export const CAT_MINIMAP_RADIUS = 15;
 
-const SMALL = { w: 168, h: 96 };
-const LARGE = { w: 440, h: 270 };
+const SMALL = { w: 144, h: 96 };
+// 펼쳐도 화면 가운데(씅질이·내 캐릭터)를 덮지 않게 오른쪽 위 구석에 머무는 크기
+const LARGE = { w: 300, h: 190 };
 
 const SURFACE_COLORS: Record<SurfaceKind, string> = {
-  grass: '#8fce6a',
-  road: '#a3a3b2',
-  sidewalk: '#ddd6c6',
-  plaza: '#eadcbc',
-  paving: '#cfc4ae',
-  sand: '#ecd79c',
-  dirt: '#bb9c70',
-  slope: '#9fbe78',
-  parking: '#8f8f9c',
+  grass: '#5f9a63',
+  road: '#6b7186',
+  sidewalk: '#a9a597',
+  plaza: '#c4b995',
+  paving: '#9b9585',
+  sand: '#cbb883',
+  dirt: '#957f5d',
+  slope: '#7a9c6c',
+  parking: '#575e76',
 };
-const BASE_COLOR = '#9ed27a';
-const BLOCKED_COLOR = 'rgba(29, 26, 47, 0.5)';
-const INK = '#1d1a2f';
+const BASE_COLOR = '#5f9a63';
+const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';
+const OUTLINE = 'rgba(18, 22, 36, 0.9)';
+const ENTRANCE_COLOR = '#ffc93c';
+const PORTAL_COLOR = '#b9a4ff';
+const ME_COLOR = '#5aa9ff';
+const CAT_RING = '#6bd96b';
 
 export interface MinimapTransform {
   /** 미터 → CSS px */
@@ -153,14 +158,14 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(bg, 0, 0, t.width, t.height);
     }
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.5;
     const unit = expanded ? 1.6 : 1;
 
     for (const m of minimapMarkers(map, portalsOpen)) {
       const p = toMinimap(t, m.at);
       const s = 4 * unit;
-      ctx.fillStyle = m.kind === 'entrance' ? '#f5c84a' : '#7b5cc4';
+      ctx.fillStyle = m.kind === 'entrance' ? ENTRANCE_COLOR : PORTAL_COLOR;
       ctx.fillRect(p.x - s, p.y - s, s * 2, s * 2);
       ctx.strokeRect(p.x - s, p.y - s, s * 2, s * 2);
     }
@@ -173,9 +178,9 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
     if (cat && isCatOnMinimap(me, cat)) {
       const p = toMinimap(t, cat);
       ctx.save();
-      ctx.strokeStyle = '#4fd16b';
+      ctx.strokeStyle = CAT_RING;
       ctx.lineWidth = 2;
-      dot(ctx, p.x, p.y, 3.5 * unit, INK);
+      dot(ctx, p.x, p.y, 3.5 * unit, OUTLINE);
       ctx.restore();
     }
     if (me) {
@@ -190,7 +195,7 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
       ctx.lineTo(p.x - fx * half + fy * half, p.y - fy * half - fx * half);
       ctx.lineTo(p.x - fx * half - fy * half, p.y - fy * half + fx * half);
       ctx.closePath();
-      ctx.fillStyle = '#3b82f6';
+      ctx.fillStyle = ME_COLOR;
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
@@ -218,7 +223,7 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
       aria-pressed={expanded}
       onClick={() => setExpanded(!expanded)}
       className={cn(
-        'pointer-events-auto block cursor-pointer overflow-hidden rounded-game border-3 border-ink bg-grass shadow-[0_3px_0_0_var(--color-ink)]',
+        'pointer-events-auto focus-ring block cursor-pointer overflow-hidden rounded-ui border border-line bg-glass p-0 outline-none',
         className,
       )}
     >

@@ -21,25 +21,22 @@ export function AffinityToast({ className }: { className?: string }) {
       role="alertdialog"
       aria-label="친밀도 단계 상승"
       className={cn(
-        'pointer-events-auto flex flex-col items-center gap-1.5 rounded-game-lg border-4 border-ink bg-paper px-5 py-3 text-center shadow-[0_6px_0_0_var(--color-ink)]',
+        'pointer-events-auto flex w-[min(340px,calc(100%-2*var(--edge)))] animate-fade-in items-center gap-2 rounded-panel border border-line bg-glass-strong py-2 pr-2 pl-3 text-fg shadow-sheet',
         className,
       )}
     >
-      <p className="text-base font-extrabold text-royal">친밀도 단계 상승!</p>
-      <p
-        className={cn(
-          'rounded-game border-3 border-ink px-4 py-0.5 text-2xl font-extrabold',
-          levelUp.level === 7 ? 'bg-accent' : 'bg-white',
-        )}
-      >
-        {levelUp.level}단계 · {levelUp.name}
-      </p>
-      {levelUp.unlocked.length > 0 && (
-        <p className="max-w-80 text-base font-bold break-keep">
-          새로 할 수 있어요: {levelUp.unlocked.join(', ')}
+      <div className="min-w-0 flex-1">
+        <p className="text-caption font-semibold text-accent">친밀도 단계 상승!</p>
+        <p className="text-title font-extrabold">
+          {levelUp.level}단계 · {levelUp.name}
         </p>
-      )}
-      <GameButton className="h-11 min-h-11 text-base" onClick={dismissLevelUp}>
+        {levelUp.unlocked.length > 0 && (
+          <p className="text-caption font-medium break-keep text-fg-dim">
+            새로 할 수 있어요: {levelUp.unlocked.join(', ')}
+          </p>
+        )}
+      </div>
+      <GameButton variant="secondary" size="sm" onClick={dismissLevelUp}>
         좋아요
       </GameButton>
     </section>
@@ -71,7 +68,7 @@ export function GainPop({ className }: { className?: string }) {
       key={gain.key}
       aria-live="polite"
       className={cn(
-        'pointer-events-none rounded-full border-3 border-ink bg-white px-4 py-1 text-2xl font-extrabold text-danger opacity-0',
+        'pointer-events-none rounded-ui border border-line bg-glass-strong px-3 py-1.5 text-title font-extrabold text-fg text-shadow-scene opacity-0',
         className,
       )}
     >

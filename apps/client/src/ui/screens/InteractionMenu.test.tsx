@@ -34,13 +34,16 @@ describe('InteractionMenu', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  test('1단계: 북어·팡팡만 누를 수 있고 나머지는 필요 단계 이름과 함께 잠김', async () => {
+  test('1단계: 열린 북어·팡팡만 줄에 있고 잠긴 것은 "더 보기"에서 필요 단계 이름과 함께 보인다', async () => {
     render(<InteractionMenu />);
+    const user = userEvent.setup();
     expect(button(/^북어 드리기/).disabled).toBe(false);
     expect(button(/^궁디팡팡/).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: /^같이 산책하기/ })).toBeNull();
+    await user.click(button(/^더 보기/));
     expect(button(/^같이 산책하기 \(캔따개부터\)/).disabled).toBe(true);
     expect(button(/^츄르 주기 \(츄르 셔틀부터\)/).disabled).toBe(true);
-    await userEvent.setup().click(button(/^궁디팡팡/));
+    await user.click(button(/^궁디팡팡/));
     expect(choose).toHaveBeenCalledWith(expect.objectContaining({ id: 'pat', kind: 'interact' }));
   });
 
@@ -60,8 +63,8 @@ describe('InteractionMenu', () => {
     useCatStore.setState({ status: { ...EMPTY_STATUS, chased: true } });
     render(<InteractionMenu />);
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
-      '메뉴 닫기',
       '북어 드리기',
+      '메뉴 닫기',
     ]);
   });
 

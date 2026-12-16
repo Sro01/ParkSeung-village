@@ -1,10 +1,13 @@
 import { useEffect } from 'react';
+import { useSandboxHud } from '@/store/hud';
 import { finishPatMash, takeCatToasts, useCatStore } from '@/store/cat';
 import { toast } from '@/ui/components/Toast';
 import { AffinityToast, GainPop } from './AffinityToast';
 import { ChaseBanner } from './ChaseBanner';
 import { InteractionMenu } from './InteractionMenu';
 import { PatMash } from './PatMash';
+
+const SECOND_ROW = 'absolute top-[calc(var(--edge)+52px)] left-1/2 -translate-x-1/2';
 
 const PAT_TITLES = {
   pat: '궁디팡팡!',
@@ -14,15 +17,24 @@ const PAT_TITLES = {
 
 /**
  * 샌드박스 HUD 위의 씅질이 부분(배너·메뉴·연타·단계 상승·안내). 값은 모두 `@/store/cat`에서 읽는다.
- * 메뉴는 오른쪽 아래 보조 버튼 줄(버튼 5개, 약 360px)을 피해 그 왼쪽에 둔다.
+ * 위 가운데 두 번째 줄은 하나만 쓴다(단계 상승 카드가 뜨는 동안은 배너를 내린다). 메뉴는 오른쪽 아래 행동 묶음 왼쪽의 아래 스트립.
  */
 export function CatHud() {
+  const levelUp = useCatStore((s) => s.levelUp !== null);
+  const menuOpen = useCatStore((s) => s.menuOpen);
+  // 패널 둘이 겹치지 않게: 씅질이 메뉴가 열리면 채팅을 접는다
+  useEffect(() => {
+    if (menuOpen) useSandboxHud.getState().setChatOpen(false);
+  }, [menuOpen]);
   return (
     <>
-      <ChaseBanner className="absolute top-14 left-1/2 -translate-x-1/2" />
+      {levelUp ? (
+        <AffinityToast className={SECOND_ROW} />
+      ) : (
+        <ChaseBanner className={SECOND_ROW} />
+      )}
       <GainPop className="absolute top-[38%] left-1/2 -translate-x-1/2" />
-      <InteractionMenu className="absolute top-14 right-[372px] bottom-2 w-[360px] max-w-[calc(100%-384px)]" />
-      <AffinityToast className="absolute top-14 left-1/2 z-10 -translate-x-1/2" />
+      <InteractionMenu className="absolute right-[calc(var(--edge)+190px)] bottom-(--edge) w-[min(340px,calc(100%-214px))]" />
       <PatMashSlot />
       <CatToasts />
     </>
@@ -45,9 +57,11 @@ function PatMashSlot() {
 /** 저장소에 쌓인 짧은 안내를 토스트로 띄운다 */
 function CatToasts() {
   const count = useCatStore((s) => s.toasts.length);
+  const mashing = useCatStore((s) => s.patMash !== null);
+  // 연타 중에는 띄우지 않고 끝난 뒤에 보여 준다
   useEffect(() => {
-    if (count === 0) return;
+    if (count === 0 || mashing) return;
     for (const t of takeCatToasts()) toast(t.text);
-  }, [count]);
+  }, [count, mashing]);
   return null;
 }

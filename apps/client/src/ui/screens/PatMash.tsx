@@ -2,6 +2,7 @@ import { APPEASE_PAT_TAPS, APPEASE_PAT_WINDOW_MS, PAT_MAX_TAPS_PER_SEC } from '@
 import { useEffect, useRef } from 'react';
 import { UI_ATTR } from '@/input/actions';
 import { ACT_KEYS } from '@/input/keyboard';
+import { ActionButton } from '@/ui/components/ActionButton';
 
 /** 처음 두드릴 때까지 기다리는 시간. 서버 팡팡 창(8초) 안에 결과를 보내도록 3초 창과 합쳐 7초 */
 export const PAT_START_WAIT_MS = 4000;
@@ -107,35 +108,38 @@ export function PatMash({
       data-testid="pat-mash"
       role="dialog"
       aria-label="궁디팡팡 연타"
-      className="pointer-events-auto absolute inset-0 z-20 touch-none bg-ink/35 select-none"
+      className="pointer-events-auto absolute inset-0 z-(--z-effect) touch-none select-none"
       onPointerDown={(e) => {
         e.preventDefault();
         run.current?.tap();
       }}
     >
-      {/* 토스트가 위쪽 가운데에 뜨므로 그 아래에 둔다 */}
-      <div className="absolute top-[calc(var(--safe-top)+4.5rem)] left-1/2 flex w-[min(420px,70%)] -translate-x-1/2 flex-col items-center gap-2 rounded-game-lg border-4 border-ink bg-paper px-5 py-3 shadow-[0_5px_0_0_var(--color-ink)]">
-        <p className="text-2xl font-extrabold">{title}</p>
-        <p className="text-base font-bold">3초 안에 {APPEASE_PAT_TAPS}번! 화면 어디든 두드려요</p>
-        <div className="relative h-5 w-full overflow-hidden rounded-full border-3 border-ink bg-white">
+      {/* 위 가운데 두 번째 줄: 씅질이와 가운데를 가리지 않는 얇은 게이지 */}
+      <div className="pointer-events-none absolute top-[calc(var(--edge)+52px)] left-1/2 flex w-[min(340px,calc(100%-2*var(--edge)))] -translate-x-1/2 flex-col gap-1 rounded-ui border border-line bg-glass-strong px-3 py-2 text-fg shadow-sheet">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-body font-extrabold">{title}</p>
+          <p className="flex gap-2 text-body font-extrabold tabular-nums">
+            <span ref={countRef} aria-label="두드린 횟수" />
+            <span ref={timeRef} aria-label="남은 시간" />
+          </p>
+        </div>
+        <div className="relative h-1.5 w-full overflow-hidden rounded-ui bg-fg/20">
           <div
             ref={gaugeRef}
-            className="absolute inset-0 origin-left bg-danger"
+            className="absolute inset-0 origin-left bg-hot"
             style={{ transform: 'scaleX(0)' }}
           />
         </div>
-        <p className="flex w-full justify-between text-lg font-extrabold tabular-nums">
-          <span ref={countRef} aria-label="두드린 횟수" />
-          <span ref={timeRef} aria-label="남은 시간" />
+        <p className="text-caption font-medium text-fg-dim">
+          3초 안에 {APPEASE_PAT_TAPS}번! 화면 어디든 두드려요
         </p>
       </div>
-      <button
-        type="button"
+      <ActionButton
         tabIndex={-1}
-        className="game-press absolute right-4 bottom-4 flex size-36 items-center justify-center rounded-full border-4 border-ink bg-danger text-3xl font-extrabold text-white text-shadow-game [--press-color:var(--color-danger-deep)]"
-      >
-        팡팡!
-      </button>
+        label="팡팡!"
+        size="lg"
+        className="absolute right-(--edge) bottom-(--edge)"
+      />
     </div>
   );
 }
