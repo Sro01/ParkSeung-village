@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { probe, walkTo } from './helpers';
 
 // 실제 서버(playwright.config의 두 번째 webServer)에 붙어 3D 샌드박스를 두 주민이 함께 쓴다.
 // 위치는 화면에 보이는 것(상대 이름표의 화면 좌표)으로만 확인한다.
@@ -72,73 +73,11 @@ async function enterNewVillage(a: Page, b: Page) {
   }
 }
 
-interface Probe {
-  x: number;
-  z: number;
-  ry: number;
-}
-
-/** 개발 서버의 샌드박스 씬이 열어 둔 내 위치 */
-const probe = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as Window & { __psvSandbox?: () => Probe };
-    return w.__psvSandbox?.() ?? null;
-  });
-
 const rendererMemory = (page: Page) =>
   page.evaluate(() => {
     const w = window as Window & { __psvRendererMemory?: () => unknown };
     return w.__psvRendererMemory?.() ?? null;
   });
-
-/**
- * 키보드로 목표 지점까지 걷는다. 카메라를 돌리지 않으면 박승마을에서 W = 동쪽, D = 남쪽.
- * 막히면 잠깐 옆으로 비켜 선다
- */
-async function walkTo(page: Page, target: { x: number; z: number }, radius = 0.4) {
-  const held = new Set<string>();
-  const setKeys = async (want: Set<string>) => {
-    for (const k of [...held]) {
-      if (want.has(k)) continue;
-      held.delete(k);
-      await page.keyboard.up(k);
-    }
-    for (const k of want) {
-      if (held.has(k)) continue;
-      held.add(k);
-      await page.keyboard.down(k);
-    }
-  };
-  let last: Probe | null = null;
-  let lastMovedAt = Date.now();
-  const deadline = Date.now() + 45_000;
-  try {
-    while (Date.now() < deadline) {
-      const p = await probe(page);
-      if (!p) throw new Error('샌드박스 씬이 없다');
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      if (Math.hypot(dx, dz) <= radius) return p;
-      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) {
-        last = p;
-        lastMovedAt = Date.now();
-      } else if (Date.now() - lastMovedAt > 1200) {
-        await setKeys(new Set([Math.abs(dx) > Math.abs(dz) ? 'KeyA' : 'KeyW']));
-        await page.waitForTimeout(600);
-        last = null;
-        continue;
-      }
-      const want = new Set<string>();
-      if (Math.abs(dx) > 0.2) want.add(dx > 0 ? 'KeyW' : 'KeyS');
-      if (Math.abs(dz) > 0.2) want.add(dz > 0 ? 'KeyD' : 'KeyA');
-      await setKeys(want);
-      await page.waitForTimeout(50);
-    }
-    throw new Error(`(${target.x}, ${target.z})까지 걷지 못했다`);
-  } finally {
-    await setKeys(new Set());
-  }
-}
 
 async function walk(page: Page, key: string, ms: number) {
   await page.keyboard.down(key);

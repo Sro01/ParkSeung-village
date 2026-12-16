@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import type * as netRoom from '../src/net/room';
+import { probe, walkTo as walk } from './helpers';
 
 // 실제 서버: 친구 마을을 9판까지 채운 뒤 A가 궁디팡팡 챌린지 한 판을 끝내면(10판째) A·B 모두 반전 연출을 보고,
 // A는 포털로 101동에 갔다 돌아오며, 반전 뒤 처음 온 C는 혼자 연출을 본다.
@@ -11,18 +12,6 @@ const SERVER = `http://localhost:${process.env.E2E_SERVER_PORT ?? '2571'}`;
 test.describe.configure({ timeout: 300_000 });
 
 const TITLE = '사실 마을도 아님.';
-
-interface Probe {
-  x: number;
-  z: number;
-  ry: number;
-}
-
-const probe = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as Window & { __psvSandbox?: () => Probe };
-    return w.__psvSandbox?.() ?? null;
-  });
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/e2e-${name}-${test.info().project.name}.png` });
@@ -115,76 +104,6 @@ async function fillPlays(page: Page, request: APIRequestContext, code: string) {
   expect(plays).toBe(9);
 }
 
-// 카메라를 돌리지 않으면: 박승마을 W=동·D=남, 101동 W=북·D=동
-const KEYS = {
-  parkseung: { px: 'KeyW', nx: 'KeyS', pz: 'KeyD', nz: 'KeyA' },
-  dong101: { px: 'KeyD', nx: 'KeyA', pz: 'KeyS', nz: 'KeyW' },
-} as const;
-
-async function walkTo(page: Page, map: keyof typeof KEYS, target: { x: number; z: number }) {
-  const km = KEYS[map];
-  const held = new Set<string>();
-  const setKeys = async (want: Set<string>) => {
-    for (const k of [...held]) {
-      if (want.has(k)) continue;
-      held.delete(k);
-      await page.keyboard.up(k);
-    }
-    for (const k of want) {
-      if (held.has(k)) continue;
-      held.add(k);
-      await page.keyboard.down(k);
-    }
-  };
-  let last: Probe | null = null;
-  let lastMovedAt = Date.now();
-  let deadline = Date.now() + 60_000;
-  let checkedCatAt = 0;
-  try {
-    while (Date.now() < deadline) {
-      // 걷는 도중 씅질이가 추격·요구를 걸면(이동 ×0.6) 달랜 뒤 이어 걷는다. 달래는 시간은 상한에서 뺀다
-      if (Date.now() - checkedCatAt > 1000) {
-        checkedCatAt = Date.now();
-        if (await catBanner(page).isVisible()) {
-          await setKeys(new Set());
-          const t0 = Date.now();
-          const left = await settleCat(page);
-          deadline += Date.now() - t0;
-          if (left) throw new Error(`(${target.x}, ${target.z})로 걷다 씅질이를 못 달랬다: ${left}`);
-          last = null;
-          lastMovedAt = Date.now();
-        }
-      }
-      const p = await probe(page);
-      if (!p) throw new Error('샌드박스 씬이 없다');
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      if (Math.hypot(dx, dz) <= 0.45) return;
-      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) {
-        last = p;
-        lastMovedAt = Date.now();
-      } else if (Date.now() - lastMovedAt > 1200) {
-        await setKeys(new Set([Math.abs(dx) > Math.abs(dz) ? km.nz : km.px]));
-        await page.waitForTimeout(600);
-        last = null;
-        continue;
-      }
-      const want = new Set<string>();
-      if (Math.abs(dx) > 0.2) want.add(dx > 0 ? km.px : km.nx);
-      if (Math.abs(dz) > 0.2) want.add(dz > 0 ? km.pz : km.nz);
-      await setKeys(want);
-      await page.waitForTimeout(50);
-    }
-    const at = await probe(page);
-    const buttons = await page.getByRole('button').allTextContents();
-    throw new Error(
-      `(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)}), 씅질이 배너 ${await catBanner(page).isVisible()}, 버튼 ${JSON.stringify(buttons)}`,
-    );
-  } finally {
-    await setKeys(new Set());
-  }
-}
-
 /**
  * 씅질이가 북어를 달라시거나 쫓아오면(확률) 플레이어처럼 북어를 드리고 궁디팡팡으로 달랜다.
  * 쫓기는 동안은 포털이 막히므로 포털 앞에서 먼저 부른다
@@ -220,10 +139,24 @@ async function patTen(target: ReturnType<Page['getByTestId']>) {
   });
 }
 
+/** 걷는 도중 씅질이가 추격·요구를 걸면(이동 ×0.6) 달랜 뒤 이어 걷는다 */
+function walkTo(page: Page, map: 'parkseung' | 'dong101', target: { x: number; z: number }) {
+  return walk(page, target, {
+    map,
+    onTick: async () => {
+      if (!(await catBanner(page).isVisible())) return;
+      const left = await settleCat(page);
+      if (left) throw new Error(`(${target.x}, ${target.z})로 걷다 씅질이를 못 달랬다: ${left}`);
+    },
+    describe: async () =>
+      `씅질이 배너 ${await catBanner(page).isVisible()}, 버튼 ${JSON.stringify(await page.getByRole('button').allTextContents())}`,
+  });
+}
+
 /** 포털 앞까지 걸어가 행동 버튼으로 옮겨 간다(씅질이 때문에 막히면 달랜 뒤 다시) */
 async function takePortal(
   page: Page,
-  map: keyof typeof KEYS,
+  map: 'parkseung' | 'dong101',
   path: { x: number; z: number }[],
   button: string,
   label: string,
@@ -250,7 +183,7 @@ async function takePortal(
 /** 미니게임 입구 앞에서 시작 버튼을 누른다(씅질이 요구·추격으로 버튼이 안 나오면 달랜 뒤 입구로 돌아와 다시) */
 async function startMinigame(
   page: Page,
-  map: keyof typeof KEYS,
+  map: 'parkseung' | 'dong101',
   entrance: { x: number; z: number },
   button: string,
 ) {
@@ -341,8 +274,9 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
     a.page,
     'parkseung',
     [
-      { x: 87, z: 24 },
-      { x: 93, z: 24 },
+      // 벤치(x 90, z 22~24)와 전광판 다리(x 93, z 16~24)를 몸 반지름만큼 비켜 지나도록 z 26으로 돌아간다
+      { x: 87, z: 26 },
+      { x: 93, z: 26 },
       { x: 95.5, z: 33.2 },
     ],
     '101동 앞마당으로',

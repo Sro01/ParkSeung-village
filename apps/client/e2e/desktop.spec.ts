@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { pressMenuItem } from './helpers';
+import { pressMenuItem, probe, walkTo } from './helpers';
 
 // PC(마우스·키보드, 터치 없음): 온보딩부터 샌드박스 HUD까지 마우스 클릭만으로 갈 수 있어야 한다.
 // 3D 무대가 뜬 뒤에도 버튼 위 클릭이 카메라 드래그에 삼켜지지 않는지, 빈 화면 드래그는 여전히 카메라를 돌리는지 본다.
@@ -13,17 +13,6 @@ test.use({
   isMobile: false,
   deviceScaleFactor: 1,
 });
-
-interface Probe {
-  x: number;
-  z: number;
-}
-
-const probe = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as Window & { __psvSandbox?: () => Probe };
-    return w.__psvSandbox?.() ?? null;
-  });
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/desktop-${name}.png` });
@@ -45,41 +34,6 @@ async function forwardDirection(page: Page) {
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   expect(len).toBeGreaterThan(0.5);
   return { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
-}
-
-/** 카메라를 돌리지 않았을 때 박승마을에서 W = 동(+x), D = 남(+z). 키는 누른 채로 바꿔 가며 걷는다 */
-async function walkTo(page: Page, target: Probe) {
-  const held = new Set<string>();
-  const setKeys = async (want: string[]) => {
-    for (const k of [...held]) {
-      if (want.includes(k)) continue;
-      held.delete(k);
-      await page.keyboard.up(k);
-    }
-    for (const k of want) {
-      if (held.has(k)) continue;
-      held.add(k);
-      await page.keyboard.down(k);
-    }
-  };
-  const deadline = Date.now() + 45_000;
-  try {
-    while (Date.now() < deadline) {
-      const p = await probe(page);
-      if (!p) throw new Error('샌드박스 씬 탐침이 없다');
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      if (Math.hypot(dx, dz) < 0.5) return;
-      await setKeys([
-        ...(Math.abs(dx) > 0.25 ? [dx > 0 ? 'KeyW' : 'KeyS'] : []),
-        ...(Math.abs(dz) > 0.25 ? [dz > 0 ? 'KeyD' : 'KeyA'] : []),
-      ]);
-      await page.waitForTimeout(40);
-    }
-    throw new Error(`(${target.x}, ${target.z})까지 걷지 못했다`);
-  } finally {
-    await setKeys([]);
-  }
 }
 
 test('PC: 마우스 클릭만으로 온보딩·로비를 지나 샌드박스에서 WASD·드래그 카메라·E·HUD 버튼이 동작한다', async ({
