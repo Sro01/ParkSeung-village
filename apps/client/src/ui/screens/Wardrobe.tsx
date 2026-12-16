@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
-import { GameButton } from '@/ui/components/GameButton';
+import { BUTTON_BASE, GameButton } from '@/ui/components/GameButton';
 import { HudChip } from '@/ui/components/HudChip';
 import { IconButton } from '@/ui/components/IconButton';
 import { Panel } from '@/ui/components/Panel';
@@ -199,8 +199,7 @@ function Wallet({ progress }: { progress: PlayerProgress }) {
 const ROW = 'flex items-center gap-2 rounded-ui py-1 pr-1 pl-2';
 const rowTone = (selected: boolean) =>
   selected ? 'bg-accent/15 ring-1 ring-accent/60' : 'bg-panel-item';
-const PICK =
-  'press focus-ring flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-ui text-left';
+const PICK = cn(...BUTTON_BASE, 'min-w-0 flex-1 justify-start gap-2.5 text-left');
 /** 행 오른쪽 작은 버튼(폭을 맞춰 줄이 가지런하다) */
 const ACTION = 'min-w-[5.5rem] shrink-0 px-2';
 
@@ -227,13 +226,13 @@ function ItemRow({
       <button type="button" aria-pressed={selected} onClick={onSelect} className={PICK}>
         <span
           aria-hidden
-          className="size-7 shrink-0 rounded-[8px] border border-line-strong"
+          className="size-7 shrink-0 rounded-ui border border-line-strong"
           style={{ backgroundColor: item.color }}
         />
         <span className="flex min-w-0 flex-col">
           <span className="flex flex-wrap items-center gap-x-1.5">
             <span className="text-body font-semibold">{item.name}</span>
-            <span className="rounded-[6px] bg-fg/12 px-1.5 text-caption font-medium text-fg-dim">
+            <span className="rounded-chip bg-fg/12 px-1.5 text-caption font-medium text-fg-dim">
               {SHAPE_LABEL[item.slot][item.shape]}
             </span>
             {owned && <span className="text-caption font-semibold text-good">보유</span>}
@@ -281,7 +280,7 @@ function BareHeadRow({
       <button type="button" aria-pressed={selected} onClick={onSelect} className={PICK}>
         <span
           aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-[8px] border border-dashed border-line-strong text-fg-dim [&_svg]:size-4"
+          className="grid size-7 shrink-0 place-items-center rounded-ui border border-dashed border-line-strong text-fg-dim [&_svg]:size-4"
         >
           <X />
         </span>
@@ -308,7 +307,7 @@ function SnackTab({ progress }: { progress: PlayerProgress }) {
       <li aria-label="츄르" className={cn(ROW, 'flex-wrap bg-panel-item')}>
         <span
           aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-accent text-on-accent [&_svg]:size-4"
+          className="grid size-7 shrink-0 place-items-center rounded-ui bg-accent text-on-accent [&_svg]:size-4"
         >
           <Candy />
         </span>

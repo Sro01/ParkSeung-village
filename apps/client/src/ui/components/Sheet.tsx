@@ -16,20 +16,17 @@ export function Sheet(props: Omit<ComponentProps<typeof SheetPrimitive.Root>, 'm
 }
 
 export const SheetTrigger = SheetPrimitive.Trigger;
-export const SheetClose = SheetPrimitive.Close;
 
 export type SheetContentProps = ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'right' | 'bottom';
-  /** 보이는 제목(서랍 맨 위). 없으면 title을 화면 읽기 전용 이름으로만 쓴다 */
+  /** 오른쪽 서랍은 맨 위에 보이고, 아래 스트립은 화면 읽기 전용 이름으로만 쓴다 */
   title: string;
-  showTitle?: boolean;
   showCloseButton?: boolean;
 };
 
 export function SheetContent({
   side = 'right',
   title,
-  showTitle = side === 'right',
   showCloseButton = true,
   className,
   children,
@@ -41,7 +38,7 @@ export function SheetContent({
         data-ui
         aria-describedby={undefined}
         className={cn(
-          'legacy-on-dark fixed z-(--z-sheet) flex flex-col border border-line bg-panel/94 text-body text-fg shadow-sheet outline-none',
+          'fixed z-(--z-sheet) flex flex-col border border-line bg-panel/94 text-body text-fg shadow-sheet outline-none',
           'touch-pan-y overscroll-contain',
           side === 'right'
             ? [
@@ -57,7 +54,7 @@ export function SheetContent({
         )}
         {...props}
       >
-        <SheetPrimitive.Title className={showTitle ? 'px-2 pt-1 pr-12 text-title font-extrabold' : 'sr-only'}>
+        <SheetPrimitive.Title className={side === 'right' ? 'px-2 pt-1 pr-12 text-title font-extrabold' : 'sr-only'}>
           {title}
         </SheetPrimitive.Title>
         {children}

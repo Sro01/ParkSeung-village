@@ -38,7 +38,7 @@ export function createJoystickView(container: HTMLElement): JoystickView {
     width: `${size}px`,
     height: `${size}px`,
     borderRadius: '50%',
-    border: '1px solid rgb(255 255 255 / 0.35)',
+    border: '1px solid var(--color-line-strong)',
     background: 'rgb(18 22 36 / 0.35)',
     boxSizing: 'border-box',
     pointerEvents: 'none',

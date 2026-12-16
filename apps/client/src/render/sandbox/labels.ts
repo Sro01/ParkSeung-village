@@ -93,18 +93,18 @@ interface Label {
   z: number;
 }
 
-// 3D 위 글자: theme.css의 유리판(--color-glass)·글자 단계(12/14px)·그림자 한 겹(text-shadow-scene)과 같은 값
+// 3D 위 글자: 색·글꼴은 theme.css 변수, 글자 크기(12/14px)·그림자 한 겹은 글자 단계·text-shadow-scene과 같은 값
 const TAG_STYLE =
   'display:flex;flex-direction:column;align-items:center;gap:0;padding:2px 8px;border-radius:10px;' +
-  'background:rgb(18 22 36 / 0.55);border:1px solid rgb(255 255 255 / 0.16);color:#fff;' +
+  'background:var(--color-glass);border:1px solid var(--color-line);color:var(--color-fg);' +
   'pointer-events:auto;cursor:pointer;white-space:nowrap;font-weight:600;line-height:16px;' +
   'text-shadow:0 1px 2px rgb(0 0 0 / 0.6);';
 const TOP_TAG_STYLE =
-  'background:#ffc93c;border-color:#c98f00;color:#2a1e00;text-shadow:none;';
+  'background:var(--color-accent);border-color:var(--color-accent-deep);color:var(--color-on-accent);text-shadow:none;';
 const BADGE_STYLE =
-  'margin-top:2px;padding:0 6px;border-radius:6px;background:#ff6b6b;color:#2b0606;font-size:12px;line-height:16px;text-shadow:none;';
+  'margin-top:2px;padding:0 6px;border-radius:6px;background:var(--color-danger);color:#2b0606;font-size:12px;line-height:16px;text-shadow:none;';
 const BUBBLE_STYLE =
-  'margin-bottom:4px;max-width:180px;padding:4px 10px;border-radius:10px;background:#fff;color:#1b2033;' +
+  'margin-bottom:4px;max-width:180px;padding:4px 10px;border-radius:10px;background:var(--color-fg);color:var(--color-panel);' +
   'font-weight:600;font-size:14px;line-height:20px;text-align:center;word-break:keep-all;overflow-wrap:anywhere;' +
   'box-shadow:0 1px 3px rgb(0 0 0 / 0.3);';
 
@@ -112,7 +112,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
   const layer = document.createElement('div');
   layer.style.cssText =
     'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:var(--z-labels, 0);' +
-    "font-family:'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;";
+    'font-family:var(--font-sans);';
   container.append(layer);
 
   const labels = new Map<string, Label>();

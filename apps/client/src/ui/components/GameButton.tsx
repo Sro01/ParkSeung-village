@@ -25,7 +25,6 @@ const gameButton = cva(BUTTON_BASE, {
       sm: 'h-11 px-3 text-body [&_svg]:size-5',
       md: 'h-12 px-4 text-body [&_svg]:size-5',
       lg: 'h-14 px-6 text-title [&_svg]:size-6',
-      icon: 'size-11 p-0 [&_svg]:size-5',
     },
   },
   defaultVariants: { variant: 'primary', size: 'md' },

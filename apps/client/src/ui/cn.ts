@@ -6,9 +6,9 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       text: ['caption', 'body', 'title', 'display', 'input'],
-      radius: ['ui', 'panel', 'game', 'game-lg'],
+      radius: ['ui', 'panel', 'chip'],
       shadow: ['sheet', 'block'],
-      'text-shadow': ['scene', 'game'],
+      'text-shadow': ['scene'],
     },
   },
 });

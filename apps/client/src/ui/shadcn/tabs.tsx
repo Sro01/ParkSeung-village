@@ -20,7 +20,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'press focus-ring min-h-11 min-w-11 cursor-pointer rounded-[8px] px-4 text-body font-semibold text-fg-dim',
+        'press focus-ring min-h-11 min-w-11 cursor-pointer rounded-ui px-4 text-body font-semibold text-fg-dim',
         'disabled:cursor-not-allowed disabled:text-fg-mute',
         'data-[state=active]:bg-fg/14 data-[state=active]:text-fg',
         'data-[state=active]:shadow-[inset_0_-2px_0_0_var(--color-accent)]',

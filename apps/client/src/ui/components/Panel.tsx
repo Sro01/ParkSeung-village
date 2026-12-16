@@ -13,7 +13,7 @@ export function Panel({ title, className, children, ...props }: PanelProps) {
   return (
     <section
       className={cn(
-        'legacy-on-dark relative flex flex-col gap-3 rounded-panel border border-line bg-panel p-4 text-fg',
+        'relative flex flex-col gap-3 rounded-panel border border-line bg-panel p-4 text-fg',
         className,
       )}
       {...props}

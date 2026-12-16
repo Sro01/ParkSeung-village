@@ -124,7 +124,7 @@ export function Onboarding() {
             alt=""
             className="size-20 rounded-panel shadow-sheet max-[740px]:size-16 [@media(max-height:340px)]:hidden"
           />
-          <h1 className="text-outline text-display font-extrabold text-white">박승마을</h1>
+          <h1 className="text-outline text-display font-extrabold text-fg">박승마을</h1>
           <p className="text-body font-medium text-fg-dim break-keep">
             박씅질 이장님이 기다리고 있어요
           </p>

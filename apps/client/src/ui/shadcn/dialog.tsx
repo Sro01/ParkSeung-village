@@ -5,16 +5,14 @@ import { cn } from '@/ui/cn';
 import { IconButton } from '@/ui/components/IconButton';
 
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
 /** 가운데 확인 대화상자(폭 ≤ 30rem). 3D 위에 잠깐 뜨는 패널은 Sheet를 쓴다 */
 export function DialogContent({
   className,
   children,
-  showCloseButton = true,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
+}: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-(--z-dialog) animate-fade-in bg-scrim" />
@@ -25,19 +23,17 @@ export function DialogContent({
           'w-[min(30rem,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-2rem))]',
           'max-h-[calc(var(--app-h,100dvh)-var(--safe-top)-var(--safe-bottom)-1.5rem)]',
           'touch-pan-y overflow-y-auto overscroll-contain',
-          'legacy-on-dark animate-fade-in rounded-panel border border-line bg-panel p-5 text-body text-fg shadow-sheet outline-none',
+          'animate-fade-in rounded-panel border border-line bg-panel p-5 text-body text-fg shadow-sheet outline-none',
           className,
         )}
         {...props}
       >
         {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close asChild>
-            <IconButton label="닫기" variant="ghost" className="absolute top-2 right-2">
-              <XIcon />
-            </IconButton>
-          </DialogPrimitive.Close>
-        )}
+        <DialogPrimitive.Close asChild>
+          <IconButton label="닫기" variant="ghost" className="absolute top-2 right-2">
+            <XIcon />
+          </IconButton>
+        </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

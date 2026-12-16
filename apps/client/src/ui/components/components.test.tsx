@@ -10,9 +10,9 @@ import { Sheet, SheetContent, SheetTrigger } from './Sheet';
 afterEach(cleanup);
 
 describe('공용 부품', () => {
-  test('IconButton: label이 버튼 이름이고, 알림 점은 이름에 섞이지 않는다', () => {
+  test('IconButton: label이 버튼 이름이다', () => {
     render(
-      <IconButton label="메뉴" badge>
+      <IconButton label="메뉴">
         <Shirt />
       </IconButton>,
     );

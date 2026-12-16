@@ -42,7 +42,7 @@ export function RevealOverlay() {
       <div
         role="status"
         aria-live="assertive"
-        className="absolute inset-x-0 bottom-[30%] px-[calc(var(--safe-left)+12px)] flex flex-col items-center gap-1 text-center text-white"
+        className="absolute inset-x-0 bottom-[30%] pr-[calc(var(--safe-right)+var(--edge))] pl-[calc(var(--safe-left)+var(--edge))] flex flex-col items-center gap-1 text-center text-fg"
       >
         <p
           className={cn(
@@ -77,7 +77,7 @@ export function RevealOverlay() {
         <GameButton
           variant="hud"
           size="sm"
-          className="absolute top-[calc(11%+8px)] right-[calc(var(--safe-right)+12px)]"
+          className="absolute top-[calc(11%+8px)] right-[calc(var(--safe-right)+var(--edge))]"
           onClick={skipReveal}
         >
           건너뛰기
