@@ -88,7 +88,11 @@ export function Collection() {
 
   return (
     <div className="flex h-full items-center justify-center p-3 pt-6">
-      <Panel title="자국 도감" data-ui className="min-h-0 w-full max-w-3xl gap-2 bg-paper/95">
+      <Panel
+        title="자국 도감"
+        data-ui
+        className="max-h-full min-h-0 w-full max-w-3xl gap-2 bg-paper/95"
+      >
         <div className="absolute top-2 right-2">
           <GameButton variant="secondary" className="px-3" onClick={close} aria-label="닫기">
             <X aria-hidden />

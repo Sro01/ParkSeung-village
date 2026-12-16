@@ -80,6 +80,47 @@ test('닉네임과 성별을 넣고 시작하면 로비로 가고 새로고침�
   await expect(page.getByLabel('닉네임')).toHaveCount(0);
 });
 
+for (const size of [
+  { width: 667, height: 375 },
+  { width: 568, height: 320 },
+]) {
+  test.describe(`좁은 폰 가로 ${size.width}×${size.height}`, () => {
+    test.use({ viewport: size });
+
+    test('온보딩의 모든 입력·버튼이 가로 스크롤 없이 화면 안에 들어오고 눌린다', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await expect(page.getByRole('heading', { name: '박승마을' })).toBeVisible();
+      await shot(page, `onboarding-${size.width}`);
+
+      const targets = [
+        page.getByLabel('닉네임'),
+        page.getByRole('button', { name: '남자' }),
+        page.getByRole('button', { name: '여자' }),
+        page.getByRole('button', { name: '시작하기' }),
+        page.getByRole('button', { name: '이미 하던 진행이 있어요' }),
+      ];
+      for (const target of targets) {
+        const box = await target.boundingBox();
+        if (!box) throw new Error('대상의 위치 없음');
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+      }
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth).toBeLessThanOrEqual(size.width);
+
+      await page.getByLabel('닉네임').fill('고양이집사');
+      await page.getByRole('button', { name: '여자' }).tap();
+      await expect(page.getByRole('button', { name: '시작하기' })).toBeEnabled();
+      await page.getByRole('button', { name: '이미 하던 진행이 있어요' }).tap();
+      await expect(page.getByRole('dialog').getByLabel('이전 코드')).toBeVisible();
+    });
+  });
+}
+
 test('설정: 소리·내 정보·이전 코드 탭이 화면 안에 들어오고 서버가 없으면 안내한다', async ({
   page,
 }) => {

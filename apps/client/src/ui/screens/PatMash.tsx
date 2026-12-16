@@ -1,6 +1,7 @@
 import { APPEASE_PAT_TAPS, APPEASE_PAT_WINDOW_MS, PAT_MAX_TAPS_PER_SEC } from '@psv/shared';
 import { useEffect, useRef } from 'react';
 import { UI_ATTR } from '@/input/actions';
+import { ACT_KEYS } from '@/input/keyboard';
 
 /** 처음 두드릴 때까지 기다리는 시간. 서버 팡팡 창(8초) 안에 결과를 보내도록 3초 창과 합쳐 7초 */
 export const PAT_START_WAIT_MS = 4000;
@@ -88,7 +89,7 @@ export function PatMash({
     };
 
     const onKey = (e: KeyboardEvent) => {
-      if (!e.repeat && (e.code === 'Space' || e.code === 'KeyE')) run.current?.tap();
+      if (!e.repeat && ACT_KEYS.has(e.code)) run.current?.tap();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -112,7 +113,8 @@ export function PatMash({
         run.current?.tap();
       }}
     >
-      <div className="absolute top-3 left-1/2 flex w-[min(420px,70%)] -translate-x-1/2 flex-col items-center gap-2 rounded-game-lg border-4 border-ink bg-paper px-5 py-3 shadow-[0_5px_0_0_var(--color-ink)]">
+      {/* 토스트가 위쪽 가운데에 뜨므로 그 아래에 둔다 */}
+      <div className="absolute top-[calc(var(--safe-top)+4.5rem)] left-1/2 flex w-[min(420px,70%)] -translate-x-1/2 flex-col items-center gap-2 rounded-game-lg border-4 border-ink bg-paper px-5 py-3 shadow-[0_5px_0_0_var(--color-ink)]">
         <p className="text-2xl font-extrabold">{title}</p>
         <p className="text-base font-bold">3초 안에 {APPEASE_PAT_TAPS}번! 화면 어디든 두드려요</p>
         <div className="relative h-5 w-full overflow-hidden rounded-full border-3 border-ink bg-white">

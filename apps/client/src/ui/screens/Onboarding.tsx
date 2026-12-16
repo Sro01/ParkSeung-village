@@ -116,30 +116,45 @@ export function Onboarding() {
   return (
     // 가상 키보드가 올라와 보이는 높이가 줄면 입력칸까지 굴려 볼 수 있게 이 상자만 세로 스크롤을 연다
     <div className="flex h-full touch-pan-y overflow-y-auto overscroll-contain">
-      <div className="m-auto flex items-center gap-8 p-3">
-        <div className="flex w-[19rem] flex-col items-center gap-3">
-          <h1 className="text-outline text-6xl font-black tracking-tight text-white">박승마을</h1>
-          <p className="rounded-game border-3 border-ink bg-royal px-3 py-1 text-base font-extrabold text-white text-shadow-game">
+      {/* 폭 740px 이하(작은 폰 가로)에서는 두 열을 좁혀 가로 스크롤 없이 들어오게 한다 */}
+      <div className="m-auto flex items-center gap-8 p-3 max-[740px]:gap-3">
+        <div className="flex w-[19rem] min-w-0 shrink flex-col items-center gap-3 max-[740px]:w-[15.5rem] max-[740px]:gap-2">
+          <h1 className="text-outline text-6xl font-black tracking-tight text-white max-[740px]:text-5xl">
+            박승마을
+          </h1>
+          <p className="rounded-game border-3 border-ink bg-royal px-3 py-1 text-center text-base font-extrabold text-white text-shadow-game break-keep max-[740px]:text-sm">
             박씅질 이장님이 기다리고 있어요
           </p>
-          <p className="rounded-game border-3 border-ink bg-paper px-3 py-2 text-sm leading-snug font-bold">
+          <p className="rounded-game border-3 border-ink bg-paper px-3 py-2 text-sm leading-snug font-bold break-keep max-[740px]:py-1.5 max-[740px]:text-xs">
             브라우저 데이터를 지우면 진행이 사라져요. 설정에서{' '}
             <b className="text-primary-deep">이전 코드</b>를 발급해 두세요.
           </p>
-          <GameButton variant="secondary" onClick={() => setTransferOpen(true)}>
+          <GameButton
+            variant="secondary"
+            onClick={() => setTransferOpen(true)}
+            className="max-[740px]:px-3 max-[740px]:text-base"
+          >
             <KeyRound aria-hidden />
             이미 하던 진행이 있어요
           </GameButton>
         </div>
 
-        <Panel title="주민 등록" className="w-[22rem] gap-2">
-          <form onSubmit={submit} className="flex flex-col gap-2">
+        <Panel
+          title="주민 등록"
+          className="w-[22rem] min-w-0 shrink gap-2 max-[740px]:w-[16.5rem] max-[740px]:p-3 max-[740px]:pt-6 max-[740px]:gap-1.5"
+        >
+          <form onSubmit={submit} className="flex flex-col gap-2 max-[740px]:gap-1.5">
             <NicknameField value={nickname} onChange={setNickname} />
             <GenderPicker value={gender} onChange={setGender} />
-            <p className="text-sm leading-snug font-bold text-ink/70">
+            <p className="text-sm leading-snug font-bold text-ink/70 break-keep [@media(max-height:340px)]:hidden">
               처음엔 기본 긴팔·긴바지를 입어요. 옷은 북어로 바꿀 수 있어요.
             </p>
-            <GameButton type="submit" size="lg" disabled={!ready} className="mt-1">
+            <GameButton
+              type="submit"
+              size="lg"
+              disabled={!ready}
+              className="mt-1 max-[740px]:h-14 max-[740px]:text-xl"
+            >
               시작하기
             </GameButton>
           </form>
