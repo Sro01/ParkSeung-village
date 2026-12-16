@@ -1,8 +1,8 @@
 import type { Gender, Outfit } from '@psv/shared';
 import { CircleGeometry, Color, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene } from 'three';
-import { createBlobShadow, createDefaultLights } from '@/render/engine';
-import { createResidentView } from '@/render/sandbox/avatars';
-import { getStage } from '@/render/stage';
+import { createBlobShadow, createDefaultLights } from './engine';
+import { createResidentView } from './sandbox/avatars';
+import { getStage } from './stage';
 
 export interface WardrobePreview {
   setOutfit(outfit: Outfit): void;

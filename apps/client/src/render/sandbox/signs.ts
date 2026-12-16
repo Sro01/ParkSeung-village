@@ -1,6 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
 
-/** 소품 glb에서 글자를 입히는 면 노드(shared-list Task 14 표). 사진 면 billboard_photo는 따로 */
+/** 소품 glb에서 글자를 입히는 면 노드. 사진 면 billboard_photo는 따로 */
 export const SIGN_FACE_NODES = [
   'billboard_caption',
   'gate_arch_sign',

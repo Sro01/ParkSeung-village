@@ -17,7 +17,7 @@ import { createBlobShadow } from '../engine';
 
 export const CAT_URL = '/models/seungjil.glb';
 
-/** 씅질이 glb의 클립 20개(shared-list Task 12) */
+/** 씅질이 glb의 클립 20개 */
 export const CAT_CLIPS = [
   'idle',
   'walk',
@@ -42,7 +42,7 @@ export const CAT_CLIPS = [
 ] as const;
 export type CatClip = (typeof CAT_CLIPS)[number];
 
-/** 서버 CatState.state → 기본 클립(shared-list Task 6 대응표). 움직임에 따른 바꿈은 catClipFor */
+/** 서버 CatState.state → 기본 클립. 움직임에 따른 바꿈은 catClipFor */
 export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loop: boolean }>> = {
   idle: { clip: 'idle', loop: true },
   wander: { clip: 'walk', loop: true },

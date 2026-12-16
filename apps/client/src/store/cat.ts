@@ -165,10 +165,6 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () =
   };
 }
 
-export function openCatMenu(): void {
-  useCatStore.setState({ menuOpen: true });
-}
-
 export function closeCatMenu(): void {
   useCatStore.setState({ menuOpen: false });
 }

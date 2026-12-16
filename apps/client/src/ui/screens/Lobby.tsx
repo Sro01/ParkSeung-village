@@ -1,4 +1,4 @@
-import { CODE_ALPHABET, normalizeCode, VILLAGE_CODE_LENGTH, type MapId } from '@psv/shared';
+import { normalizeCode, VILLAGE_CODE_LENGTH, type MapId } from '@psv/shared';
 import {
   BookOpen,
   Building2,
@@ -19,6 +19,7 @@ import { GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { Panel } from '@/ui/components/Panel';
 import { toast } from '@/ui/components/Toast';
+import { codeInputProblem, NETWORK_ERROR_MESSAGE } from './codeInput';
 import {
   Dialog,
   DialogContent,
@@ -28,32 +29,24 @@ import {
   DialogTitle,
 } from '@/ui/shadcn/dialog';
 
-const CONFUSING = /[01OIL]/;
-
-/** 코드 입력 중 안내(형식만). 정규화는 normalizeCode, 존재 여부는 서버가 판단한다 */
-export function codeInputProblem(input: string): string | null {
-  const typed = input.toUpperCase().replace(/[\s-]/g, '');
-  if (CONFUSING.test(typed)) return '0, 1, O, I, L은 코드에 쓰이지 않는 글자예요';
-  if ([...typed].some((ch) => !CODE_ALPHABET.includes(ch))) return '코드에 쓰이지 않는 글자예요';
-  if (typed.length > VILLAGE_CODE_LENGTH) return `마을 코드는 ${VILLAGE_CODE_LENGTH}자리예요`;
-  return null;
-}
-
 const JOIN_ERRORS: Record<JoinFailure, string> = {
   NO_VILLAGE: '없는 마을이에요. 코드를 다시 확인해 주세요',
   BAD_OPTIONS: '입장 정보가 올바르지 않아요. 설정의 내 정보를 확인해 주세요',
   NOT_REVEALED: '아직 101동이 열리지 않은 마을이에요',
   VILLAGE_FULL: '마을이 꽉 찼어요',
   RATE_LIMITED: '코드를 너무 자주 넣었어요. 잠시 뒤 다시 해 주세요',
-  NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
+  NETWORK: NETWORK_ERROR_MESSAGE,
   OUTDATED: '새 버전이 나왔어요. 새로고침해 주세요',
   SERVER: '들어가지 못했어요. 잠시 뒤 다시 해 주세요',
 };
 
 const CREATE_ERRORS: Partial<Record<ApiError, string>> = {
-  NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
+  NETWORK: NETWORK_ERROR_MESSAGE,
   RATE_LIMITED: '마을을 너무 자주 만들었어요. 잠시 뒤 다시 해 주세요',
 };
+
+// 폭 740px 이하(작은 폰 가로)에서 상단 버튼 네 개와 제목이 한 줄에 들어오게 좁힌다
+const HEADER_BUTTON = 'max-[740px]:gap-1 max-[740px]:px-2.5';
 
 const CLOSE_NOTICES = {
   replaced: '다른 곳에서 같은 주민으로 접속해 연결이 끊겼어요',
@@ -102,34 +95,48 @@ export function Lobby() {
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">
-      <header className="flex items-center gap-3">
-        <h1 className="text-outline text-3xl font-black text-white">박승마을</h1>
+      <header className="flex items-center gap-3 max-[740px]:gap-1.5">
+        <h1 className="text-outline shrink-0 text-3xl font-black text-white max-[740px]:text-2xl">
+          박승마을
+        </h1>
         <p className="min-w-0 flex-1 truncate text-lg font-extrabold">{nickname}님, 어서 와요!</p>
         {busy && <p className="text-base font-extrabold text-ink/70">들어가는 중…</p>}
-        <GameButton variant="secondary" onClick={openWardrobe}>
+        <GameButton variant="secondary" onClick={openWardrobe} className={HEADER_BUTTON}>
           <Shirt aria-hidden />
           옷장
         </GameButton>
-        <GameButton variant="secondary" onClick={openCollection}>
+        <GameButton variant="secondary" onClick={openCollection} className={HEADER_BUTTON}>
           <BookOpen aria-hidden />
           도감
         </GameButton>
-        <GameButton variant="secondary" onClick={openRankings}>
+        <GameButton variant="secondary" onClick={openRankings} className={HEADER_BUTTON}>
           <Trophy aria-hidden />
           랭킹
         </GameButton>
-        <GameButton variant="secondary" onClick={() => openSettings(true)}>
+        <GameButton
+          variant="secondary"
+          onClick={() => openSettings(true)}
+          className={HEADER_BUTTON}
+        >
           <SettingsIcon aria-hidden />
           설정
         </GameButton>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.15fr_0.85fr] items-start gap-3 pt-5 pb-2">
-        <Panel title="공개 채널" className="max-h-full min-h-0">
-          <p className="text-sm leading-snug font-bold text-ink/70">
+      <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.15fr_0.85fr] items-start gap-3 pt-5 pb-2 max-[740px]:grid-cols-[1fr_1fr_0.9fr] max-[740px]:gap-2">
+        <Panel
+          title="공개 채널"
+          className="max-h-full min-h-0 min-w-0 max-[740px]:p-2.5 max-[740px]:pt-6"
+        >
+          <p className="text-sm leading-snug font-bold text-ink/70 break-keep">
             누구나 함께 노는 곳. 정해진 말과 이모티콘으로 이야기해요.
           </p>
-          <GameButton size="lg" disabled={busy} onClick={() => void join('public', 'parkseung')}>
+          <GameButton
+            size="lg"
+            disabled={busy}
+            onClick={() => void join('public', 'parkseung')}
+            className="max-[740px]:h-auto max-[740px]:min-h-12 max-[740px]:px-2 max-[740px]:py-1 max-[740px]:text-xl max-[740px]:leading-tight max-[740px]:whitespace-normal max-[740px]:break-keep"
+          >
             <Users aria-hidden />
             공개 채널 입장
           </GameButton>
@@ -155,8 +162,16 @@ export function Lobby() {
           )}
         </Panel>
 
-        <Panel title="친구 마을" className="max-h-full min-h-0">
-          <GameButton variant="secondary" disabled={busy} onClick={() => void create()}>
+        <Panel
+          title="친구 마을"
+          className="max-h-full min-h-0 min-w-0 max-[740px]:p-2.5 max-[740px]:pt-6"
+        >
+          <GameButton
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void create()}
+            className="max-[740px]:px-2 max-[740px]:text-base"
+          >
             <Plus aria-hidden />
             마을 만들기
           </GameButton>
@@ -168,9 +183,12 @@ export function Lobby() {
           />
         </Panel>
 
-        <Panel title="내 마을" className="max-h-full min-h-0">
+        <Panel
+          title="내 마을"
+          className="max-h-full min-h-0 min-w-0 max-[740px]:p-2.5 max-[740px]:pt-6"
+        >
           {recent.length === 0 ? (
-            <p className="text-sm leading-snug font-bold text-ink/60">
+            <p className="text-sm leading-snug font-bold text-ink/60 break-keep">
               아직 들어간 마을이 없어요. 친구에게 코드를 받아 보세요.
             </p>
           ) : (
@@ -181,7 +199,7 @@ export function Lobby() {
                     variant="secondary"
                     disabled={busy}
                     aria-label={`마을 ${code}로 입장`}
-                    className="w-full justify-start font-mono tracking-[0.15em]"
+                    className="w-full justify-start font-mono tracking-[0.15em] max-[740px]:px-2 max-[740px]:text-base max-[740px]:tracking-[0.05em]"
                     onClick={() => void join('friend', 'parkseung', code)}
                   >
                     <Home aria-hidden />
@@ -219,7 +237,7 @@ function CodeForm({
 }) {
   const id = useId();
   const [input, setInput] = useState('');
-  const problem = codeInputProblem(input);
+  const problem = codeInputProblem(input, VILLAGE_CODE_LENGTH, '마을 코드');
   const code = normalizeCode(input, VILLAGE_CODE_LENGTH);
   const message = problem ?? requestError;
 
@@ -250,13 +268,13 @@ function CodeForm({
           enterKeyHint="go"
           aria-invalid={message !== null}
           aria-describedby={`${id}-msg`}
-          className="font-mono tracking-[0.2em] uppercase"
+          className="font-mono tracking-[0.2em] uppercase max-[740px]:px-2 max-[740px]:tracking-[0.1em]"
         />
         <GameButton
           type="submit"
           disabled={!code || busy}
           aria-label="코드로 입장"
-          className="shrink-0"
+          className="shrink-0 max-[740px]:px-3"
         >
           입장
         </GameButton>

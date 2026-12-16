@@ -3,6 +3,7 @@ import {
   groundHeight,
   isWalkable,
   type CatMood,
+  type ExclusiveInteractionId,
   type InteractionId,
   type MapDef,
   type MapId,
@@ -115,8 +116,25 @@ export interface SceneStatus {
   /** 씅질이가 나에게 북어를 요구 중 */
   demandedMe: boolean;
   chased: boolean;
-  exclusive: '' | 'walk' | 'hold';
+  exclusive: '' | ExclusiveInteractionId;
   mood: CatMood;
+}
+
+export const EMPTY_STATUS: SceneStatus = {
+  entrance: null,
+  portal: null,
+  nearCat: false,
+  demandedMe: false,
+  chased: false,
+  exclusive: '',
+  mood: 'normal',
+};
+
+/** 칸이 하나라도 다르면 false. 칸을 더해도 여기는 고칠 필요가 없다 */
+export function sameStatus(a: SceneStatus, b: SceneStatus): boolean {
+  let key: keyof SceneStatus;
+  for (key in a) if (a[key] !== b[key]) return false;
+  return true;
 }
 
 /**

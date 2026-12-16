@@ -12,7 +12,7 @@ describe('CAT_STATE_CLIPS', () => {
     }
   });
 
-  it('shared-list Task 6 대응표대로', () => {
+  it('서버 상태별 기본 클립 대응표대로', () => {
     expect(CAT_STATE_CLIPS.idle.clip).toBe('idle');
     for (const s of ['wander', 'goHome', 'approach'] as const)
       expect(CAT_STATE_CLIPS[s].clip).toBe('walk');

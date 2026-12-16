@@ -16,6 +16,7 @@ import { toast } from '@/ui/components/Toast';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/ui/shadcn/dialog';
 import { Slider } from '@/ui/shadcn/slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
+import { NETWORK_ERROR_MESSAGE } from './codeInput';
 import { GenderPicker, NicknameField } from './Onboarding';
 import { TransferCodeDialog } from './TransferCode';
 
@@ -166,8 +167,7 @@ function TransferSettings({
     const res = await issueTransferCode();
     setBusy(false);
     if (res.ok) onIssued(res.data);
-    else if (res.error === 'NETWORK')
-      toast.error('서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요');
+    else if (res.error === 'NETWORK') toast.error(NETWORK_ERROR_MESSAGE);
     else toast.error('코드를 발급하지 못했어요. 잠시 뒤 다시 해 주세요');
   };
   const copy = async () => {
@@ -182,7 +182,7 @@ function TransferSettings({
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm leading-snug font-bold text-ink/80">
+      <p className="text-sm leading-snug font-bold text-ink/80 break-keep">
         다른 기기나 홈 화면 앱에서 이 코드를 넣으면 지금 진행을 그대로 이어 갈 수 있어요.
       </p>
       {code && (
@@ -216,7 +216,7 @@ function TransferSettings({
 
 function HomeScreenGuide() {
   return (
-    <div className="flex flex-col gap-2 text-sm leading-snug font-bold">
+    <div className="flex flex-col gap-2 text-sm leading-snug font-bold break-keep">
       <p>
         <b className="text-primary-deep">아이폰</b>: 사파리 아래쪽 공유 버튼 →{' '}
         <b className="text-primary-deep">홈 화면에 추가</b>

@@ -8,6 +8,7 @@ import {
   type Vec2,
 } from '@psv/shared';
 import {
+  EMPTY_STATUS,
   ENTRANCE_RADIUS,
   INTERACTION_CLIPS,
   canStand,
@@ -15,6 +16,7 @@ import {
   entranceNear,
   portalNear,
   portalOpen,
+  sameStatus,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -171,5 +173,14 @@ describe('포털', () => {
     expect(portalNear(MAPS.parkseung, { x: 95.5, z: 33 })).toBe('dong101');
     expect(portalNear(MAPS.parkseung, { x: 90, z: 30 })).toBeNull();
     expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
+  });
+});
+
+describe('sameStatus', () => {
+  it('모든 칸이 같으면 true, 한 칸이라도 다르면 false', () => {
+    expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS })).toBe(true);
+    expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, chased: true })).toBe(false);
+    expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, exclusive: 'hold' })).toBe(false);
+    expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, entrance: 'flee366' })).toBe(false);
   });
 });

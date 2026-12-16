@@ -1,5 +1,5 @@
 import { applyAffinity, applyChaseGiveUpPenalty, dayKey, levelForPoints } from '@psv/game-core';
-import type { SceneStatus } from '@/render/sandbox/sandboxRules';
+import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import {
   AFFINITY_LEVELS,
   INTERACTIONS,
@@ -32,7 +32,6 @@ export const BITE_PART_NAMES: Readonly<Record<BodyPart, string>> = {
 };
 
 const ITEM_NAMES = { bugeo: '북어', churu: '츄르' } as const;
-type Exclusive = '' | 'walk' | 'hold';
 
 const levelName = (level: number) => AFFINITY_LEVELS.find((l) => l.level === level)?.name ?? '';
 
@@ -48,7 +47,7 @@ export interface MenuContext {
   nowMs: number;
   chased: boolean;
   /** 내가 데려간 독점 */
-  myExclusive: Exclusive;
+  myExclusive: SceneStatus['exclusive'];
   /** 답을 기다리는 상호작용 */
   pending: InteractionId | null;
 }
@@ -100,17 +99,8 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
 
 // ---- 큰 행동 버튼 ----
 
-export type { SceneStatus } from '@/render/sandbox/sandboxRules';
-
-export const EMPTY_STATUS: SceneStatus = {
-  entrance: null,
-  portal: null,
-  nearCat: false,
-  demandedMe: false,
-  chased: false,
-  exclusive: '',
-  mood: 'normal',
-};
+export { EMPTY_STATUS };
+export type { SceneStatus };
 
 export type SandboxAction =
   | { kind: 'minigame'; minigame: MinigameId; label: string; disabled: boolean; hint: string | null }
@@ -242,7 +232,7 @@ export interface FlowContext {
   nowMs: number;
   selfId: string | null;
   chased: boolean;
-  myExclusive: Exclusive;
+  myExclusive: SceneStatus['exclusive'];
   /** 공개 id → 닉네임 */
   nameOf(id: string): string;
 }

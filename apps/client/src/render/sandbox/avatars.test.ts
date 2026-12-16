@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_WALK_SPEED } from '@psv/shared';
-import { animationTier, emoteClipToPlay, residentClipFor } from './avatars';
+import { animationTier, emoteClipToPlay, exclusiveOf, residentClipFor } from './avatars';
 import { outfitLook, visibleParts } from './residentModel';
 
 describe('outfitLook / visibleParts', () => {
@@ -122,5 +122,15 @@ describe('animationTier', () => {
     expect(animationTier(24.9, true)).toBe('full');
     expect(animationTier(25.1, true)).toBe('reduced');
     expect(animationTier(5, false)).toBe('none');
+  });
+});
+
+describe('exclusiveOf', () => {
+  it('독점 상호작용만 통과시키고 나머지는 빈 문자열', () => {
+    expect(exclusiveOf('walk')).toBe('walk');
+    expect(exclusiveOf('hold')).toBe('hold');
+    expect(exclusiveOf('pat')).toBe('');
+    expect(exclusiveOf('아무말')).toBe('');
+    expect(exclusiveOf(undefined)).toBe('');
   });
 });

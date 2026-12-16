@@ -28,7 +28,7 @@ import {
   type RuleResult,
   type WardrobeError,
 } from './wardrobeRules';
-import type { WardrobePreview } from './wardrobePreview';
+import type { WardrobePreview } from '@/render/wardrobePreview';
 
 type Tab = OutfitSlot | 'snack';
 
@@ -93,7 +93,7 @@ export function Wardrobe() {
     const start = useProgressStore.getState().progress;
     if (!start) return;
     let cancelled = false;
-    void import('./wardrobePreview')
+    void import('@/render/wardrobePreview')
       .then((m) => m.openWardrobePreview(start.gender, tryOnRef.current ?? start.outfit))
       .then((view) => {
         if (cancelled) return view.close();
@@ -131,7 +131,7 @@ export function Wardrobe() {
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1 gap-2">
           <TabsList aria-label="옷 종류" className="max-w-[calc(100%-3.5rem)]">
             {TABS.map((t) => (
-              <TabsTrigger key={t.id} value={t.id} className="flex-1 px-3">
+              <TabsTrigger key={t.id} value={t.id} className="flex-1 px-1 whitespace-nowrap">
                 {t.label}
               </TabsTrigger>
             ))}

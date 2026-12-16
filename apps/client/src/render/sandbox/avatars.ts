@@ -20,8 +20,11 @@ import {
 import {
   EMOTES,
   groundHeight,
+  INTERACTION_IDS,
+  isExclusiveInteraction,
   type BodyPart,
   type EmoteClip,
+  type ExclusiveInteractionId,
   type Gender,
   type MapDef,
   type Outfit,
@@ -50,11 +53,11 @@ export type ResidentClip =
   | 'pet'
   | 'wave'
   | 'bitten';
-export type ExclusiveKind = '' | 'walk' | 'hold';
+export type ExclusiveKind = '' | ExclusiveInteractionId;
 
 export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
 
-// 제자리 걸음 클립의 자연 속도(m/s, shared-list Task 13)
+// 제자리 걸음 클립의 자연 속도(m/s)
 const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
 const MOVE_MIN_SPEED = 0.3;
 const RUN_MIN_SPEED = 5;
@@ -68,7 +71,7 @@ const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 
 const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'pat', 'pet']);
 // 이름표를 붙이는 높이(모자 포함 머리 위)
 export const RESIDENT_LABEL_HEIGHT = 2.2;
-// hold 받침·sit 무릎 자리(shared-list Task 13 "씅질이와 맞추는 좌표")
+// 씅질이를 붙이는 자리: hold 받침·sit 무릎
 const ANCHORS: Record<
   Gender,
   { held: [number, number, number]; lapSit: [number, number, number] }
@@ -135,7 +138,7 @@ export interface ResidentView {
   /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다 */
   play(clip: ResidentClip, opts?: PlayOptions): void;
   update(dtMs: number): void;
-  /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥, Task 19) */
+  /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥) */
   markNode(part: BodyPart): Object3D | undefined;
   /** 씅질이를 붙이는 자리: held = 안은 팔 위, lapSit = 앉은 무릎 위 */
   anchor(kind: 'held' | 'lapSit'): Object3D;
@@ -318,7 +321,11 @@ const outfitOf = (s: ResidentSnapshot): Outfit => ({
 });
 const keyOf = (s: ResidentSnapshot) =>
   `${s.gender}|${s.outfitTop}|${s.outfitBottom}|${s.outfitHat}`;
-const exclusiveOf = (s: string): ExclusiveKind => (s === 'walk' || s === 'hold' ? s : '');
+/** 서버 스냅샷의 문자열 → 독점 종류(모르는 값·독점이 아닌 상호작용은 '') */
+export function exclusiveOf(id: string | undefined): ExclusiveKind {
+  const known = INTERACTION_IDS.find((i) => i === id);
+  return known !== undefined && isExclusiveInteraction(known) ? known : '';
+}
 
 export function createAvatarManager(map: MapDef): AvatarManager {
   const root = new Group();

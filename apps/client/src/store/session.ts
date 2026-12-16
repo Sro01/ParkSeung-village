@@ -6,7 +6,7 @@ import { api } from '@/net/api';
 import { useProgressStore } from './progress';
 import { refreshRankings } from './rankings';
 
-/** 화면 값. 새 화면을 만드는 담당이 여기에 값을 더하고 App.tsx의 분기에 화면을 꽂는다 */
+/** 화면 값. 새 화면은 여기에 값을 더하고 App.tsx의 분기에 꽂는다 */
 export type Screen =
   | 'onboarding'
   | 'lobby'
@@ -57,7 +57,6 @@ interface SessionState {
   /** 옷장·도감을 닫으면 돌아갈 화면 */
   closetFrom: Screen;
   goTo(screen: Screen): void;
-  setRoom(room: RoomInfo | null): void;
   setSettingsOpen(open: boolean): void;
   /** 방에 들어갔다(`@/store/room`의 enterRoom이 부른다): 방 정보를 두고 샌드박스 화면으로 */
   enterSandbox(room: RoomInfo): void;
@@ -93,7 +92,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   rankingsFrom: 'lobby',
   closetFrom: 'lobby',
   goTo: (screen) => set({ screen }),
-  setRoom: (room) => set({ room }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   enterSandbox: (room) => set({ room, screen: 'sandbox' }),
   leaveSandbox() {

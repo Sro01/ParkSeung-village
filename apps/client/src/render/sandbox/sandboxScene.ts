@@ -23,6 +23,7 @@ import {
   RESIDENT_LABEL_HEIGHT,
   createAvatarManager,
   createResidentView,
+  exclusiveOf,
   residentUrl,
   type ResidentSnapshot,
 } from './avatars';
@@ -34,11 +35,13 @@ import { createLabelLayer } from './labels';
 import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
+  EMPTY_STATUS,
   INTERACTION_CLIPS,
   createCameraOccluder,
   entranceNear,
   portalNear,
   portalOpen,
+  sameStatus,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -193,16 +196,9 @@ export async function createSandbox(
   let selfId: string | null = null;
   let snapPending = true;
   let outfitKey = '';
-  const idle: SceneStatus = {
-    entrance: null,
-    portal: null,
-    nearCat: false,
-    demandedMe: false,
-    chased: false,
-    exclusive: '',
-    mood: 'normal',
-  };
-  let status = idle;
+  let status = EMPTY_STATUS;
+  // 프레임마다 객체를 새로 만들지 않게 이 객체를 채워서 비교하고, 달라졌을 때만 복사해 알린다
+  const sample: SceneStatus = { ...EMPTY_STATUS };
   let myOutfit = look.outfit;
   let myMarkList: { marks: readonly BodyPart[]; show: boolean } = { marks: [], show: true };
   let myMarks: ReadonlySet<BodyPart> = new Set();
@@ -452,27 +448,9 @@ export async function createSandbox(
   };
 
   /** 바뀐 칸이 있을 때만 새 상태 객체를 만들어 알린다 */
-  const reportStatus = (
-    entrance: SceneStatus['entrance'],
-    portal: SceneStatus['portal'],
-    nearCat: boolean,
-    demandedMe: boolean,
-    chased: boolean,
-    exclusive: SceneStatus['exclusive'],
-    mood: SceneStatus['mood'],
-  ) => {
-    const s = status;
-    if (
-      s.entrance === entrance &&
-      s.portal === portal &&
-      s.nearCat === nearCat &&
-      s.demandedMe === demandedMe &&
-      s.chased === chased &&
-      s.exclusive === exclusive &&
-      s.mood === mood
-    )
-      return;
-    status = { entrance, portal, nearCat, demandedMe, chased, exclusive, mood };
+  const reportStatus = (next: SceneStatus) => {
+    if (sameStatus(status, next)) return;
+    status = { ...next };
     hooks.setStatus(status);
   };
 
@@ -599,16 +577,14 @@ export async function createSandbox(
     marks.sync(me, myMarks);
     remoteMarks.forEach(syncRemoteMarks);
 
-    const exclusive = self?.exclusive;
-    reportStatus(
-      entranceNear(map, pos),
-      portalVisible ? portalNear(map, pos) : null,
-      info !== undefined && cp !== null && near(INTERACT_RANGE),
-      info?.state === 'demand' && selfId !== null && info.targetId === selfId,
-      chased,
-      exclusive === 'walk' || exclusive === 'hold' ? exclusive : '',
-      info?.mood ?? 'normal',
-    );
+    sample.entrance = entranceNear(map, pos);
+    sample.portal = portalVisible ? portalNear(map, pos) : null;
+    sample.nearCat = info !== undefined && cp !== null && near(INTERACT_RANGE);
+    sample.demandedMe = info?.state === 'demand' && selfId !== null && info.targetId === selfId;
+    sample.chased = chased;
+    sample.exclusive = exclusiveOf(self?.exclusive);
+    sample.mood = info?.mood ?? 'normal';
+    reportStatus(sample);
 
     minimapClock += dt;
     if (minimapClock >= MINIMAP_INTERVAL_MS) {
@@ -653,7 +629,7 @@ export async function createSandbox(
       for (const off of offs) off();
       offDebug?.();
       endCutscene();
-      hooks.setStatus(idle);
+      hooks.setStatus(EMPTY_STATUS);
       labels.dispose();
       avatars.dispose();
       me.dispose();

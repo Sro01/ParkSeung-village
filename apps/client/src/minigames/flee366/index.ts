@@ -3,6 +3,7 @@ import { Color, Fog, Group, MathUtils, type PerspectiveCamera } from 'three';
 import { meow, purr, setListener } from '@/audio/audio';
 import type { ActionStream } from '@/input/actions';
 import { UI_ATTR } from '@/input/actions';
+import { isTypingTarget, LEFT_KEYS, RIGHT_KEYS } from '@/input/keyboard';
 import { disposeObject } from '@/render/dispose';
 import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
 import { createCatView, type CatView } from '@/render/sandbox/catView';
@@ -53,9 +54,6 @@ export interface Flee366Game extends Minigame {
   /** 지금까지 버틴 날수 */
   readonly days: number;
 }
-
-const isTypingTarget = (t: EventTarget | null): boolean =>
-  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** 코스 시드는 판마다 다르게(테스트는 고정 시드를 넘긴다) */
 export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): Flee366Game {
@@ -119,8 +117,8 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
   // 키 반복은 무시: 누를 때마다 한 칸. 프레임보다 짧게 눌러도 놓치지 않게 keydown을 직접 듣는다
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.repeat || isTypingTarget(e.target)) return;
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') moveLane(-1);
-    else if (e.code === 'KeyD' || e.code === 'ArrowRight') moveLane(1);
+    if (LEFT_KEYS.includes(e.code)) moveLane(-1);
+    else if (RIGHT_KEYS.includes(e.code)) moveLane(1);
   };
 
   const onThrow = () => {

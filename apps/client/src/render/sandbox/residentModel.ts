@@ -76,7 +76,7 @@ export function outfitLook(outfit: Outfit): OutfitLook {
   };
 }
 
-/** 이 옷차림에서 보이는 파츠 노드 이름(shared-list Task 13 규칙) */
+/** 이 옷차림에서 보이는 파츠 노드 이름 */
 export function visibleParts(look: OutfitLook): string[] {
   const parts: string[] = [...ALWAYS_VISIBLE];
   for (const s of ['L', 'R']) {

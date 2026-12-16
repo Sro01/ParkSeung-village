@@ -214,7 +214,7 @@ interface BodyData {
 
 /**
  * 압축 glb는 속성이 정규화 정수이고 자식 노드에 양자화 해제 변환이 붙어 있다.
- * Float32로 풀고 child.matrix를 곱해 kind 노드 기준 좌표로 만든다(shared-list Task 14).
+ * Float32로 풀고 child.matrix를 곱해 kind 노드 기준 좌표로 만든다.
  */
 function bodyData(child: Mesh): BodyData {
   const g = child.geometry;

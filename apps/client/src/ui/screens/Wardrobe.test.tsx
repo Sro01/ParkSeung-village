@@ -18,7 +18,7 @@ const preview = vi.hoisted(() => ({
   close: vi.fn<() => void>(),
   open: vi.fn(),
 }));
-vi.mock('./wardrobePreview', () => ({
+vi.mock('@/render/wardrobePreview', () => ({
   openWardrobePreview: preview.open,
 }));
 

@@ -1,10 +1,11 @@
-import { CODE_ALPHABET, normalizeCode, TRANSFER_CODE_LENGTH } from '@psv/shared';
+import { normalizeCode, TRANSFER_CODE_LENGTH } from '@psv/shared';
 import { useId, useState, type FormEvent } from 'react';
 import type { ApiError } from '@/net/api';
 import { applyTransferCode, useProgressStore } from '@/store/progress';
 import { GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { toast } from '@/ui/components/Toast';
+import { codeInputProblem, NETWORK_ERROR_MESSAGE } from './codeInput';
 import {
   Dialog,
   DialogContent,
@@ -13,19 +14,9 @@ import {
   DialogTitle,
 } from '@/ui/shadcn/dialog';
 
-const CONFUSING = /[01OIL]/;
-
-function inputProblem(input: string): string | null {
-  const typed = input.toUpperCase().replace(/[\s-]/g, '');
-  if (CONFUSING.test(typed)) return '0, 1, O, I, L은 코드에 쓰이지 않는 글자예요';
-  if ([...typed].some((ch) => !CODE_ALPHABET.includes(ch))) return '코드에 쓰이지 않는 글자예요';
-  if (typed.length > TRANSFER_CODE_LENGTH) return `코드는 ${TRANSFER_CODE_LENGTH}자리예요`;
-  return null;
-}
-
 const REQUEST_ERRORS: Partial<Record<ApiError, string>> = {
   INVALID_CODE: '없는 코드예요. 다시 확인해 주세요',
-  NETWORK: '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요',
+  NETWORK: NETWORK_ERROR_MESSAGE,
   RATE_LIMITED: '코드를 너무 자주 넣었어요. 잠시 뒤 다시 해 주세요',
 };
 
@@ -59,7 +50,7 @@ function TransferCodeForm({ onApplied }: { onApplied: () => void }) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const problem = inputProblem(input);
+  const problem = codeInputProblem(input, TRANSFER_CODE_LENGTH, '코드');
   const code = normalizeCode(input, TRANSFER_CODE_LENGTH);
   const message = problem ?? requestError;
 
