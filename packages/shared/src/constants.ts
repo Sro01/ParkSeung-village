@@ -5,7 +5,7 @@ export const EXCLUSIVE_MAX_MS = 150_000;
 export const EXCLUSIVE_COOLDOWN_MS = 20_000;
 export const CHASE_SPEED_FACTOR = 0.6;
 /** 주민 기본 걷기 속도(m/s). 추격 중엔 × CHASE_SPEED_FACTOR */
-export const PLAYER_WALK_SPEED = 4;
+export const PLAYER_WALK_SPEED = 6;
 export const CHASE_GIVEUP_MS = 60_000;
 export const CHASE_GIVEUP_PENALTY = 5;
 export const APPEASE_PAT_TAPS = 10;
