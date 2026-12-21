@@ -6,6 +6,7 @@ import { playBgm } from '@/audio/audio';
 import { requestLandscapeFullscreen } from '@/platform/fullscreen';
 import { installMobileGuards } from '@/platform/mobileGuards';
 import { PwaHint } from '@/platform/PwaHint';
+import { StaleBuildNotice } from '@/platform/StaleBuildNotice';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
 import { startProgressSync, useProgressStore } from '@/store/progress';
 import { resumeRoom } from '@/store/room';
@@ -90,6 +91,7 @@ export function App() {
         <Settings />
         {isPortrait(size) && <RotateNotice />}
         <PwaHint />
+        <StaleBuildNotice />
       </div>
       {/* 고정 위치 루트가 쌓임 맥락을 만들어 그 안의 토스트는 대화상자 덮개 밑에 깔리므로 body로 뺀다 */}
       {createPortal(<GameToaster />, document.body)}
