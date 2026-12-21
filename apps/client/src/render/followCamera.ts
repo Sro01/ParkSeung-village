@@ -6,6 +6,17 @@ const MAX_PITCH = 1.25;
 // 이 시간(ms)마다 남은 거리의 약 63%를 따라잡는다
 const FOLLOW_TAU_MS = 120;
 
+/** 핀치·휠로 바꿀 수 있는 카메라 거리 범위(m) */
+export const CAMERA_ZOOM_MIN = 3;
+export const CAMERA_ZOOM_MAX = 14;
+// 이 거리보다 가까이 당기면 바라보는 높이를 낮춰 CAMERA_ZOOM_MIN에서 NEAR_LOOK_HEIGHT가 된다
+const NEAR_ZOOM_FROM = 4;
+const NEAR_LOOK_HEIGHT = 0.9;
+// 줌 값은 바뀔 때마다가 아니라 이 간격(ms)에 한 번만 저장한다
+const ZOOM_SAVE_INTERVAL_MS = 500;
+// 저장값이 숫자가 아닐 때 쓰는 거리(prefs 기본값과 같다)
+const FALLBACK_ZOOM = 6.5;
+
 export interface FollowTarget {
   x: number;
   y: number;
@@ -18,6 +29,8 @@ export interface FollowCamera {
   /** 내려다보는 각(라디안), MIN~MAX로 제한된다. */
   pitch: number;
   distance: number;
+  /** 바라보는 점의 높이(대상 발밑 기준, m) */
+  height: number;
   /** 매 프레임: cameraDelta를 더하고 대상을 부드럽게 따라간다. */
   update(target: FollowTarget, dtMs: number, delta?: { yaw: number; pitch: number }): void;
   /** 보간 없이 대상 위치로 바로 옮긴다(씬 진입·순간이동). */
@@ -39,24 +52,24 @@ export function createFollowCamera(
   camera: PerspectiveCamera,
   opts: { distance?: number; height?: number; yaw?: number; pitch?: number } = {},
 ): FollowCamera {
-  // 카메라가 바라보는 점은 발밑이 아니라 머리 높이쯤이다
-  const height = opts.height ?? 1.2;
   const focus = { x: 0, y: 0, z: 0 };
 
   const place = (rig: FollowCamera) => {
     const flat = Math.cos(rig.pitch) * rig.distance;
     camera.position.set(
       focus.x + Math.sin(rig.yaw) * flat,
-      focus.y + height + Math.sin(rig.pitch) * rig.distance,
+      focus.y + rig.height + Math.sin(rig.pitch) * rig.distance,
       focus.z + Math.cos(rig.yaw) * flat,
     );
-    camera.lookAt(focus.x, focus.y + height, focus.z);
+    camera.lookAt(focus.x, focus.y + rig.height, focus.z);
   };
 
   const rig: FollowCamera = {
     yaw: opts.yaw ?? 0,
     pitch: clampPitch(opts.pitch ?? 0.45),
     distance: opts.distance ?? 6,
+    // 카메라가 바라보는 점은 발밑이 아니라 머리 높이쯤이다
+    height: opts.height ?? 1.2,
     update(target, dtMs, delta) {
       if (delta) {
         rig.yaw += delta.yaw;
@@ -76,4 +89,71 @@ export function createFollowCamera(
     },
   };
   return rig;
+}
+
+export function clampZoom(distance: number): number {
+  return Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, distance));
+}
+
+/** 줌 거리에 맞는 바라보는 높이: 가까이 당기면 낮춰서 씅질이·내 캐릭터가 화면 가운데 오게 한다 */
+export function zoomLookHeight(distance: number, base: number): number {
+  if (distance >= NEAR_ZOOM_FROM) return base;
+  const t = (NEAR_ZOOM_FROM - clampZoom(distance)) / (NEAR_ZOOM_FROM - CAMERA_ZOOM_MIN);
+  return base + (NEAR_LOOK_HEIGHT - base) * t;
+}
+
+export interface CameraZoom {
+  /** 사용자가 고른 거리(범위 안). 가림 보정 전 값 */
+  readonly distance: number;
+  /** distance에 맞는 바라보는 높이 */
+  readonly height: number;
+  /** 매 프레임: 입력의 zoom 배율을 곱하고, 바뀐 값은 묶어서 저장한다 */
+  update(factor: number, dtMs: number): void;
+  /** 아직 저장하지 않은 값을 바로 저장한다(화면을 떠날 때) */
+  flush(): void;
+}
+
+/** 저장된 줌 거리를 쓰는 카메라 줌. 다른 화면이 저장값을 바꾸면 다음 프레임에 따른다(load는 매 프레임 불린다). */
+export function createCameraZoom(
+  store: { load(): number; save(distance: number): void },
+  baseHeight: number,
+): CameraZoom {
+  let seen = store.load();
+  let distance = Number.isFinite(seen) ? clampZoom(seen) : FALLBACK_ZOOM;
+  let dirty = false;
+  let sinceSave = Infinity;
+
+  const flush = () => {
+    if (!dirty) return;
+    dirty = false;
+    sinceSave = 0;
+    seen = distance;
+    store.save(distance);
+  };
+
+  return {
+    get distance() {
+      return distance;
+    },
+    get height() {
+      return zoomLookHeight(distance, baseHeight);
+    },
+    update(factor, dtMs) {
+      const stored = store.load();
+      if (stored !== seen && !dirty) {
+        seen = stored;
+        if (Number.isFinite(stored)) distance = clampZoom(stored);
+      }
+      sinceSave += dtMs;
+      if (factor !== 1 && Number.isFinite(factor)) {
+        const next = clampZoom(distance * factor);
+        if (next !== distance) {
+          distance = next;
+          dirty = true;
+        }
+      }
+      if (dirty && sinceSave >= ZOOM_SAVE_INTERVAL_MS) flush();
+    },
+    flush,
+  };
 }

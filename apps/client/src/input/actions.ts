@@ -10,6 +10,8 @@ export interface ActionStream {
   readonly move: Vec2;
   /** 지난번 읽은 뒤 쌓인 카메라 회전(라디안). 읽으면 비워지므로 프레임에 한 곳에서 한 번만 읽는다. */
   readonly cameraDelta: { yaw: number; pitch: number };
+  /** 지난번 읽은 뒤 쌓인 핀치·휠 줌 배율(거리에 곱함, >1 멀어짐). 읽으면 1로 돌아간다. */
+  readonly zoom: number;
   /** 행동 키(E/Space)를 누르고 있는 동안 true */
   readonly act: boolean;
   /** 한 번 눌림 이벤트 구독. 반환값은 해제. */
@@ -25,8 +27,14 @@ export const UI_ATTR = 'data-ui';
 // 이 요소들 위에서 시작한 포인터는 표시가 없어도 그 요소의 것이다(클릭이 버튼에 닿아야 한다)
 const INTERACTIVE = `[${UI_ATTR}], button, a[href], input, textarea, select, label, summary, [role="button"], [role="tab"], [role="link"], [role="slider"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])`;
 
+// 휠 deltaY(px) 1당 줌 배율 지수: 한 칸(약 100px)에 약 10%
+const WHEEL_ZOOM_PER_PX = 0.001;
+// 줄 단위로 오는 휠(파이어폭스)의 한 줄을 px로 본다
+const WHEEL_LINE_PX = 16;
+
 interface Drag {
   id: number;
+  mouse: boolean;
   startX: number;
   startY: number;
   lastX: number;
@@ -47,8 +55,13 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   let joystick: Drag | null = null;
   let joyMove: Vec2 = { x: 0, z: 0 };
   let look: Drag | null = null;
+  // 오른쪽 절반 두 손가락. 핀치 동안 시점 회전은 멈춘다
+  let pinch: { a: Drag; b: Drag; span: number } | null = null;
+  // 핀치가 끝나고 남은 손가락: 떨어질 때까지 아무것도 하지 않는다(시점이 튀지 않게)
+  let rest: Drag | null = null;
   let yaw = 0;
   let pitch = 0;
+  let zoom = 1;
 
   const emit = (event: ActionEvent) => {
     for (const cb of [...listeners[event]]) cb();
@@ -65,15 +78,34 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const startsGesture = (el: EventTarget | null) =>
     el instanceof Element && surface.contains(el) && !el.closest(INTERACTIVE) && surfaceShown();
 
+  const span = (a: Drag, b: Drag) => Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY);
+
+  const startPinch = (a: Drag, b: Drag) => {
+    pinch = { a, b, span: span(a, b) };
+    look = null;
+    rest = null;
+    // 두 번째 손가락이 닿기 전 첫 손가락이 끈 시점 회전은 버린다
+    yaw = 0;
+    pitch = 0;
+  };
+
   const onPointerDown = (e: PointerEvent) => {
     if (!startsGesture(e.target)) return;
     const drag: Drag = {
       id: e.pointerId,
+      mouse: e.pointerType === 'mouse',
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
     };
+    if (!drag.mouse && e.isPrimary) {
+      // 다른 터치가 없는 첫 손가락: 놓친 pointerup으로 남은 터치 상태(유령 손가락)를 비운다
+      endJoystick();
+      if (look && !look.mouse) look = null;
+      pinch = null;
+      rest = null;
+    }
     const rect = target.getBoundingClientRect();
     const leftHalf = e.clientX < rect.left + rect.width / 2;
     if (e.pointerType !== 'mouse' && leftHalf) {
@@ -81,8 +113,13 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       joystick = drag;
       view.show(e.clientX, e.clientY);
     } else {
-      if (look) return;
-      look = drag;
+      if (pinch) return;
+      // 여기 오는 터치는 오른쪽 절반: 시점 드래그(또는 핀치에서 남은) 손가락과 핀치를 이룬다
+      const partner = look ?? rest;
+      if (partner && partner.id !== drag.id && !partner.mouse && !drag.mouse) {
+        startPinch(partner, drag);
+      } else if (look) return;
+      else look = drag;
     }
     try {
       target.setPointerCapture(e.pointerId);
@@ -97,6 +134,16 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       const dy = e.clientY - joystick.startY;
       joyMove = joystickVector(dx, dy);
       view.moveKnob(dx, dy);
+    } else if (pinch && (pinch.a.id === e.pointerId || pinch.b.id === e.pointerId)) {
+      const moved = pinch.a.id === e.pointerId ? pinch.a : pinch.b;
+      moved.lastX = e.clientX;
+      moved.lastY = e.clientY;
+      const now = span(pinch.a, pinch.b);
+      if (now > 0 && pinch.span > 0) zoom *= pinch.span / now;
+      pinch.span = now;
+    } else if (rest?.id === e.pointerId) {
+      rest.lastX = e.clientX;
+      rest.lastY = e.clientY;
     } else if (look?.id === e.pointerId) {
       const d = dragToCameraDelta(
         e.clientX - look.lastX,
@@ -113,6 +160,17 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const onPointerEnd = (e: PointerEvent) => {
     if (joystick?.id === e.pointerId) endJoystick();
     if (look?.id === e.pointerId) look = null;
+    if (rest?.id === e.pointerId) rest = null;
+    if (pinch && (pinch.a.id === e.pointerId || pinch.b.id === e.pointerId)) {
+      rest = pinch.a.id === e.pointerId ? pinch.b : pinch.a;
+      pinch = null;
+    }
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    if (!startsGesture(e.target)) return;
+    const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+    zoom *= Math.exp(px * WHEEL_ZOOM_PER_PX);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -139,12 +197,16 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     actKeys.clear();
     endJoystick();
     look = null;
+    pinch = null;
+    rest = null;
+    zoom = 1;
   };
   const onVisibility = () => {
     if (document.hidden) releaseAll();
   };
 
   target.addEventListener('pointerdown', onPointerDown);
+  target.addEventListener('wheel', onWheel, { passive: true });
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerEnd);
   window.addEventListener('pointercancel', onPointerEnd);
@@ -167,6 +229,11 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       pitch = 0;
       return d;
     },
+    get zoom() {
+      const z = zoom;
+      zoom = 1;
+      return z;
+    },
     get act() {
       return actKeys.size > 0;
     },
@@ -180,6 +247,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     dispose() {
       releaseAll();
       target.removeEventListener('pointerdown', onPointerDown);
+      target.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);

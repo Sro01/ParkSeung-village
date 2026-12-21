@@ -89,7 +89,7 @@ export function Collection() {
   const close = useSessionStore((s) => s.closeCollection);
   const marks = useProgressStore((s) => s.progress?.biteMarks);
   const show = usePrefsStore((s) => s.showBiteMarks);
-  const setShow = usePrefsStore((s) => s.setShowBiteMarks);
+  const setPref = usePrefsStore((s) => s.set);
   const gotCount = BODY_PARTS.filter((p) => marks?.includes(p)).length;
 
   return (
@@ -111,7 +111,7 @@ export function Collection() {
             type="button"
             role="switch"
             aria-checked={show}
-            onClick={() => setShow(!show)}
+            onClick={() => setPref('showBiteMarks', !show)}
             className={cn(...BUTTON_BASE, 'ml-auto gap-2.5 px-2 text-body hover:bg-fg/8')}
           >
             <span

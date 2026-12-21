@@ -5,30 +5,66 @@ async function freshStore() {
   return import('./prefs');
 }
 
+const DEFAULTS = { showBiteMarks: true, cameraDistance: 6.5, recentHideSpots: [] };
+
+function values(s: { showBiteMarks: boolean; cameraDistance: number; recentHideSpots: number[] }) {
+  return {
+    showBiteMarks: s.showBiteMarks,
+    cameraDistance: s.cameraDistance,
+    recentHideSpots: s.recentHideSpots,
+  };
+}
+
 describe('usePrefsStore', () => {
   beforeEach(() => localStorage.clear());
 
-  test('처음에는 자국을 보인다', async () => {
+  test('처음에는 기본값(자국 보임, 줌 6.5, 최근 숨는 자리 없음)', async () => {
     const { usePrefsStore } = await freshStore();
-    expect(usePrefsStore.getState().showBiteMarks).toBe(true);
+    expect(values(usePrefsStore.getState())).toEqual(DEFAULTS);
   });
 
-  test('바꾼 값은 저장되어 다음 접속에도 남는다', async () => {
+  test('바꾼 값은 다른 키를 지우지 않고 한 JSON에 저장되어 다음 접속에도 남는다', async () => {
     const first = await freshStore();
-    first.usePrefsStore.getState().setShowBiteMarks(false);
+    first.usePrefsStore.getState().set('showBiteMarks', false);
+    first.usePrefsStore.getState().set('cameraDistance', 9);
+    first.usePrefsStore.getState().set('recentHideSpots', [3, 1]);
     expect(JSON.parse(localStorage.getItem('psv.prefs.v1') ?? '{}')).toEqual({
       showBiteMarks: false,
+      cameraDistance: 9,
+      recentHideSpots: [3, 1],
     });
     const second = await freshStore();
-    expect(second.usePrefsStore.getState().showBiteMarks).toBe(false);
+    expect(values(second.usePrefsStore.getState())).toEqual({
+      showBiteMarks: false,
+      cameraDistance: 9,
+      recentHideSpots: [3, 1],
+    });
   });
 
-  test.each(['not json', '42', 'null', '{"showBiteMarks":"no"}', '{}'])(
-    '손상된 값(%s)은 기본값으로 읽는다',
-    async (raw) => {
-      localStorage.setItem('psv.prefs.v1', raw);
-      const { usePrefsStore } = await freshStore();
-      expect(usePrefsStore.getState().showBiteMarks).toBe(true);
-    },
-  );
+  test('옛 형식 {showBiteMarks:false}만 있어도 읽고 나머지는 기본값', async () => {
+    localStorage.setItem('psv.prefs.v1', '{"showBiteMarks":false}');
+    const { usePrefsStore } = await freshStore();
+    expect(values(usePrefsStore.getState())).toEqual({ ...DEFAULTS, showBiteMarks: false });
+  });
+
+  test.each([
+    'not json',
+    '42',
+    'null',
+    '[]',
+    '{}',
+    '{"showBiteMarks":"no","cameraDistance":"far","recentHideSpots":"1"}',
+    '{"cameraDistance":-2,"recentHideSpots":[1.5]}',
+    '{"cameraDistance":null,"recentHideSpots":[-1]}',
+  ])('손상된 값(%s)은 기본값으로 읽는다', async (raw) => {
+    localStorage.setItem('psv.prefs.v1', raw);
+    const { usePrefsStore } = await freshStore();
+    expect(values(usePrefsStore.getState())).toEqual(DEFAULTS);
+  });
+
+  test('키마다 따로 판단한다: 멀쩡한 키는 살리고 손상된 키만 기본값', async () => {
+    localStorage.setItem('psv.prefs.v1', '{"showBiteMarks":false,"cameraDistance":"x"}');
+    const { usePrefsStore } = await freshStore();
+    expect(values(usePrefsStore.getState())).toEqual({ ...DEFAULTS, showBiteMarks: false });
+  });
 });

@@ -194,11 +194,22 @@ describe('박승마을', () => {
     expect(Object.values(map.catSpots).filter((p) => p.x < 40).length).toBeGreaterThanOrEqual(2);
   });
 
-  test('숨는 곳 8곳 이상, 서로 10m 이상 떨어짐', () => {
-    expect(map.hideSpots.length).toBeGreaterThanOrEqual(8);
+  test('숨는 곳 18곳 이상, 서로 8m 이상 떨어짐', () => {
+    expect(map.hideSpots.length).toBeGreaterThanOrEqual(18);
     map.hideSpots.forEach((a, i) =>
-      map.hideSpots.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(10)),
+      map.hideSpots.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(8)),
     );
+  });
+
+  test('숨는 곳은 입구 진입로(입구에서 4m)와 포털(2m)을 비운다', () => {
+    for (const s of map.hideSpots) {
+      for (const e of map.minigameEntrances) {
+        expect(distance(s, e.at), JSON.stringify(s)).toBeGreaterThanOrEqual(4);
+      }
+      for (const p of map.portals) {
+        expect(distance(s, p.at), JSON.stringify(s)).toBeGreaterThanOrEqual(2);
+      }
+    }
   });
 
   test('땅의 북어 자리 6곳 이상', () => {

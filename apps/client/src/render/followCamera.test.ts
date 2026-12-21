@@ -1,6 +1,14 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
-import { cameraRelativeMove, clampPitch, createFollowCamera } from './followCamera';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CAMERA_ZOOM_MAX,
+  CAMERA_ZOOM_MIN,
+  cameraRelativeMove,
+  clampPitch,
+  createCameraZoom,
+  createFollowCamera,
+  zoomLookHeight,
+} from './followCamera';
 
 describe('cameraRelativeMove', () => {
   it('yaw 0이면 그대로', () => {
@@ -48,5 +56,99 @@ describe('createFollowCamera', () => {
     expect(cam.position.x).toBeLessThan(before + 10);
     for (let i = 0; i < 200; i += 1) rig.update({ x: 10, y: 0, z: 0 }, 16);
     expect(cam.position.x).toBeCloseTo(before + 10, 3);
+  });
+
+  it('height를 바꾸면 그 높이를 바라본다', () => {
+    const cam = new PerspectiveCamera();
+    const rig = createFollowCamera(cam, { distance: 5, height: 1.3, pitch: 0.3 });
+    rig.height = 0.9;
+    rig.snap({ x: 0, y: 0, z: 0 });
+    expect(cam.position.distanceTo(new Vector3(0, 0.9, 0))).toBeCloseTo(5, 6);
+    const dir = cam.getWorldDirection(new Vector3());
+    const toLook = new Vector3(0, 0.9, 0).sub(cam.position).normalize();
+    expect(dir.dot(toLook)).toBeCloseTo(1, 6);
+  });
+});
+
+describe('zoomLookHeight', () => {
+  it('거리 4 이상은 기본 높이, 최소 거리에서 0.9, 그 사이는 선형', () => {
+    expect(zoomLookHeight(6.5, 1.3)).toBe(1.3);
+    expect(zoomLookHeight(4, 1.3)).toBe(1.3);
+    expect(zoomLookHeight(CAMERA_ZOOM_MIN, 1.3)).toBeCloseTo(0.9, 10);
+    expect(zoomLookHeight(3.5, 1.3)).toBeCloseTo(1.1, 10);
+    expect(zoomLookHeight(1, 1.3)).toBeCloseTo(0.9, 10);
+  });
+});
+
+describe('createCameraZoom', () => {
+  const store = (initial: number) => {
+    const s = {
+      value: initial,
+      load: () => s.value,
+      save: vi.fn((d: number) => {
+        s.value = d;
+      }),
+    };
+    return s;
+  };
+
+  it('저장값을 범위 안으로 읽는다', () => {
+    expect(createCameraZoom(store(6.5), 1.3).distance).toBe(6.5);
+    expect(createCameraZoom(store(100), 1.3).distance).toBe(CAMERA_ZOOM_MAX);
+    expect(createCameraZoom(store(0.5), 1.3).distance).toBe(CAMERA_ZOOM_MIN);
+  });
+
+  it('배율을 곱하고 범위를 넘지 않으며 높이도 따라 바뀐다', () => {
+    const z = createCameraZoom(store(6.5), 1.3);
+    z.update(2, 16);
+    expect(z.distance).toBe(13);
+    z.update(2, 16);
+    expect(z.distance).toBe(CAMERA_ZOOM_MAX);
+    z.update(0.01, 16);
+    expect(z.distance).toBe(CAMERA_ZOOM_MIN);
+    expect(z.height).toBeCloseTo(0.9, 10);
+  });
+
+  it('바뀐 값은 0.5초에 한 번만 저장하고, flush는 남은 값을 바로 저장한다', () => {
+    const s = store(6.5);
+    const z = createCameraZoom(s, 1.3);
+    z.update(1, 16);
+    expect(s.save).not.toHaveBeenCalled();
+    // 처음 바뀐 값은 바로 저장
+    z.update(1.1, 16);
+    expect(s.save).toHaveBeenCalledTimes(1);
+    // 약 1초(64프레임) 동안 매 프레임 바꿔도 2번 더(512ms·1024ms)
+    for (let t = 0; t < 1024; t += 16) z.update(1.001, 16);
+    expect(s.save).toHaveBeenCalledTimes(3);
+    z.update(1.001, 16);
+    z.flush();
+    expect(s.save).toHaveBeenCalledTimes(4);
+    expect(s.value).toBe(z.distance);
+    z.flush();
+    expect(s.save).toHaveBeenCalledTimes(4);
+  });
+
+  it('숫자가 아닌 배율·저장값은 무시한다', () => {
+    const s = store(Number.NaN);
+    const z = createCameraZoom(s, 1.3);
+    expect(z.distance).toBe(6.5);
+    z.update(Number.NaN, 16);
+    z.update(Number.POSITIVE_INFINITY, 16);
+    expect(z.distance).toBe(6.5);
+    s.value = 8;
+    z.update(1, 16);
+    s.value = Number.NaN;
+    z.update(1, 16);
+    expect(z.distance).toBe(8);
+    expect(s.save).not.toHaveBeenCalled();
+  });
+
+  it('다른 화면이 저장값을 바꾸면 그 값을 따른다', () => {
+    const s = store(6.5);
+    const z = createCameraZoom(s, 1.3);
+    s.value = 10;
+    z.update(1, 16);
+    expect(z.distance).toBe(10);
+    expect(s.save).not.toHaveBeenCalled();
   });
 });

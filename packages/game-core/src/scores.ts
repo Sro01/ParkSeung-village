@@ -1,6 +1,5 @@
 import { FLEE_DAYS_PER_SEC, PAT_CHALLENGE_MS } from '@psv/shared';
-import type { MapDef, MinigameId, Vec2 } from '@psv/shared';
-import { dailyCatPlan } from './catDay';
+import type { MinigameId } from '@psv/shared';
 
 // 미니게임은 1~2분이다. 그보다 훨씬 긴 판은 조작으로 본다.
 export const MAX_SCORE_DURATION_MS = 3_600_000;
@@ -12,12 +11,6 @@ export function flee366Days(elapsedMs: number): number {
 export function patChallengeScore(tapTimesMs: readonly number[], startMs: number): number {
   const endMs = startMs + PAT_CHALLENGE_MS;
   return tapTimesMs.filter((t) => t >= startMs && t < endMs).length;
-}
-
-export function findHideSpot(dayKey: string, map: MapDef): Vec2 {
-  const spot = map.hideSpots[dailyCatPlan(dayKey, map).hideSpotIndex];
-  if (!spot) throw new Error(`hideSpots가 비어 있음: ${map.id}`);
-  return { x: spot.x, z: spot.z };
 }
 
 // 서버가 받은 경과 시간과 클라 점수 사이의 전송·프레임 지연을 1초까지 봐준다.

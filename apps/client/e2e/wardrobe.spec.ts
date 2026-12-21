@@ -142,9 +142,11 @@ test('옷장: 구매 → 착용 → 새로고침 뒤에도 유지, 도감 스위
   const toggle = page.getByRole('switch', { name: '내 캐릭터에 자국 보이기' });
   await toggle.tap();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  expect(await page.evaluate(() => localStorage.getItem('psv.prefs.v1'))).toBe(
-    '{"showBiteMarks":false}',
-  );
+  expect(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem('psv.prefs.v1') ?? '{}').showBiteMarks,
+    ),
+  ).toBe(false);
   await shot(page, '6-collection-off');
   await page.getByRole('button', { name: '닫기' }).tap();
   await expect(page.getByRole('button', { name: '옷장' })).toBeVisible();

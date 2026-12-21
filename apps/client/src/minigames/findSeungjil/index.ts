@@ -1,4 +1,4 @@
-import { applyAffinity, dayKey, findHideSpot } from '@psv/game-core';
+import { applyAffinity } from '@psv/game-core';
 import { DEFAULT_OUTFIT, MAPS, PLAYER_WALK_SPEED, type Vec2 } from '@psv/shared';
 import {
   AnimationMixer,
@@ -14,7 +14,13 @@ import type { ActionStream } from '@/input/actions';
 import { loadGltf } from '@/render/assets';
 import { disposeObject } from '@/render/dispose';
 import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
-import { cameraRelativeMove, createFollowCamera, type FollowCamera } from '@/render/followCamera';
+import {
+  cameraRelativeMove,
+  createCameraZoom,
+  createFollowCamera,
+  type CameraZoom,
+  type FollowCamera,
+} from '@/render/followCamera';
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
 import { CAT_URL, CAT_VIEW_SCALE } from '@/render/sandbox/catView';
 import { buildMap, type MapView } from '@/render/sandbox/mapBuilder';
@@ -24,6 +30,7 @@ import {
   type CameraOccluder,
 } from '@/render/sandbox/sandboxRules';
 import { hudFrame, setHud } from '@/store/hud';
+import { usePrefsStore } from '@/store/prefs';
 import { useProgressStore } from '@/store/progress';
 import type { Minigame } from '../types';
 import {
@@ -33,13 +40,14 @@ import {
   HINT_TIER_TEXT,
   createFindRules,
   hideSpotName,
+  pickHideSpot,
+  pushRecent,
   type FindEvent,
   type FindPhase,
   type FindRules,
 } from './rules';
 
 const map = MAPS.parkseung;
-const CAMERA_DISTANCE = 6.5;
 const CAMERA_HEIGHT = 1.3;
 const CAMERA_PITCH = 0.32;
 const CAMERA_RETURN_TAU_MS = 350;
@@ -52,22 +60,39 @@ const FOUND_HOLD_MS = 2200;
 
 export interface FindSeungjilGame extends Minigame {
   readonly phase: FindPhase;
-  /** 오늘 씅질이가 숨은 자리 */
+  /** 이번 판에 씅질이가 숨은 자리 */
   readonly hideSpot: Readonly<Vec2>;
   readonly position: Readonly<Vec2>;
 }
 
 export interface FindSeungjilOptions {
-  /** 오늘 날짜를 정하는 시각(테스트는 고정) */
-  nowMs?: number;
+  /** 숨는 자리를 map.hideSpots 인덱스로 고정한다(테스트용). 없으면 최근 자리를 뺀 무작위 */
+  hideIndex?: number;
   /** 시작 위치(테스트가 숨는 곳 근처에서 시작하려고 쓴다) */
   startAt?: Vec2;
   rand?: () => number;
 }
 
+// e2e가 판마다 다른 숨는 자리를 알 수 있게 개발 서버에서만 연다
+function exposeForE2e(hide: Readonly<Vec2>): () => void {
+  const w = window as Window & { __psvFind?: () => { hide: Vec2 } };
+  const read = () => ({ hide: { x: hide.x, z: hide.z } });
+  w.__psvFind = read;
+  return () => {
+    if (w.__psvFind === read) delete w.__psvFind;
+  };
+}
+
 export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjilGame {
-  const hide = findHideSpot(dayKey(opts.nowMs ?? Date.now()), map);
-  const rules: FindRules = createFindRules(hide, opts.rand ?? Math.random);
+  const rand = opts.rand ?? Math.random;
+  const prefs = usePrefsStore.getState();
+  const hideIndex =
+    opts.hideIndex ?? pickHideSpot(map.hideSpots.length, prefs.recentHideSpots, rand);
+  const spot = map.hideSpots[hideIndex];
+  if (!spot) throw new Error(`숨는 자리 인덱스가 범위 밖: ${hideIndex}`);
+  prefs.set('recentHideSpots', pushRecent(prefs.recentHideSpots, hideIndex));
+  const hide: Vec2 = { x: spot.x, z: spot.z };
+  const rules: FindRules = createFindRules(hide, rand);
   const state = rules.state;
   const label = hideSpotName(map, hide);
 
@@ -87,14 +112,16 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   const actions = new Map<string, AnimationAction>();
   let current: AnimationAction | null = null;
   let rig: FollowCamera | null = null;
+  let zoom: CameraZoom | null = null;
   let occluder: CameraOccluder | null = null;
   let lights: Object3D | null = null;
   let camera: PerspectiveCamera | null = null;
   let offAct: (() => void) | null = null;
+  let offProbe: (() => void) | null = null;
 
   let ry = Math.PI / 2;
   let speed = 0;
-  let cameraDistance = CAMERA_DISTANCE;
+  let cameraDistance = 0;
   let goShownMs = 0;
   let captionMs = 0;
   let foundHoldMs = 0;
@@ -169,8 +196,10 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   };
 
   const syncScene = (dtMs: number) => {
-    if (!me || !rig || !occluder || !camera || !input || !lights) return;
+    if (!me || !rig || !zoom || !occluder || !camera || !input || !lights) return;
     const delta = input.cameraDelta;
+    zoom.update(input.zoom, dtMs);
+    rig.height = zoom.height;
     if (state.phase === 'playing' || state.phase === 'countdown') {
       // 카운트다운 중에는 제자리: 걸어 두면 시작 전에 시간을 번다
       const dir =
@@ -196,9 +225,9 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
     back.y = Math.sin(rig.pitch);
     back.z = Math.cos(rig.yaw) * flat;
     eye.x = target.x;
-    eye.y = CAMERA_HEIGHT;
+    eye.y = rig.height;
     eye.z = target.z;
-    const clear = occluder.clearDistance(eye, back, CAMERA_DISTANCE);
+    const clear = occluder.clearDistance(eye, back, zoom.distance);
     cameraDistance =
       clear < cameraDistance
         ? clear
@@ -273,9 +302,18 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       root = group;
 
       camera = e.camera;
+      // 샌드박스와 같은 줌 값을 쓴다(기기에 저장된 값)
+      zoom = createCameraZoom(
+        {
+          load: () => usePrefsStore.getState().cameraDistance,
+          save: (d) => usePrefsStore.getState().set('cameraDistance', d),
+        },
+        CAMERA_HEIGHT,
+      );
+      cameraDistance = zoom.distance;
       rig = createFollowCamera(camera, {
-        distance: CAMERA_DISTANCE,
-        height: CAMERA_HEIGHT,
+        distance: cameraDistance,
+        height: zoom.height,
         pitch: CAMERA_PITCH,
         yaw: -Math.PI / 2,
       });
@@ -290,6 +328,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       if (disposed) return;
       input = stream;
       offAct = stream.on('act', onAct);
+      if (import.meta.env.DEV) offProbe = exposeForE2e(hide);
       setHud({
         countdown: 3,
         caption: '숨은 씅질이를 찾아요',
@@ -338,6 +377,9 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       disposed = true;
       offAct?.();
       offAct = null;
+      offProbe?.();
+      offProbe = null;
+      zoom?.flush();
       mixer?.stopAllAction();
       me?.dispose();
       mapView?.dispose();
@@ -345,7 +387,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       mixer = null;
       actions.clear();
       current = null;
-      me = mapView = root = cat = rig = occluder = lights = camera = input = null;
+      me = mapView = root = cat = rig = zoom = occluder = lights = camera = input = null;
       if (engine) {
         engine.scene.background = null;
         engine.scene.fog = null;

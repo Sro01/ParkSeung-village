@@ -1,13 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MAPS, isWalkable } from '@psv/shared';
-import { dailyCatPlan } from './catDay';
-import {
-  MAX_SCORE_DURATION_MS,
-  findHideSpot,
-  flee366Days,
-  isPlausibleScore,
-  patChallengeScore,
-} from './scores';
+import { MAX_SCORE_DURATION_MS, flee366Days, isPlausibleScore, patChallengeScore } from './scores';
 
 describe('flee366Days', () => {
   test('초당 6일, 내림', () => {
@@ -26,27 +18,6 @@ describe('patChallengeScore', () => {
   test('시작 전 탭 제외, 같은 시각 탭은 각각 셈', () => {
     expect(patChallengeScore([499, 500, 500, 10_499, 10_500], 500)).toBe(3);
     expect(patChallengeScore([], 0)).toBe(0);
-  });
-});
-
-describe('findHideSpot', () => {
-  test('같은 날 같은 위치, dailyCatPlan의 hideSpotIndex를 따름', () => {
-    const map = MAPS.parkseung;
-    const day = '2026-12-16';
-    expect(findHideSpot(day, map)).toEqual(findHideSpot(day, map));
-    expect(findHideSpot(day, map)).toEqual(map.hideSpots[dailyCatPlan(day, map).hideSpotIndex]);
-  });
-
-  test('여러 날의 숨는 곳이 모두 통행 가능 칸이고 날마다 바뀜', () => {
-    const spots = Array.from({ length: 60 }, (_, i) =>
-      findHideSpot(new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), MAPS.parkseung),
-    );
-    for (const s of spots) expect(isWalkable(MAPS.parkseung, s)).toBe(true);
-    expect(new Set(spots.map((s) => `${s.x},${s.z}`)).size).toBeGreaterThan(1);
-  });
-
-  test('숨는 곳이 없는 맵은 throw', () => {
-    expect(() => findHideSpot('2026-12-16', { ...MAPS.parkseung, hideSpots: [] })).toThrow();
   });
 });
 

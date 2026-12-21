@@ -1,10 +1,11 @@
-import { applyAffinity, dayKey, findHideSpot, findPath, isPlausibleScore } from '@psv/game-core';
+import { applyAffinity, findPath, isPlausibleScore } from '@psv/game-core';
 import { MAPS, PLAYER_WALK_SPEED, createProgress, type Vec2 } from '@psv/shared';
-import { Group, Scene } from 'three';
+import { Group, Scene, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActionStream, type ActionStream } from '@/input/actions';
 import { canStand } from '@/render/sandbox/sandboxRules';
 import { useMinigameHud } from '@/store/hud';
+import { usePrefsStore } from '@/store/prefs';
 import { useProgressStore } from '@/store/progress';
 import { createFakeEngine, fakeGltf } from '../fakeEngine';
 import { createFindSeungjil, type FindSeungjilGame } from './index';
@@ -17,12 +18,16 @@ import {
   HINT_MAX_MS,
   HINT_MIN_MS,
   HINT_NEAR_M,
+  HINT_VERY_NEAR_MAX_MS,
+  HINT_VERY_NEAR_MIN_MS,
   HINT_VERY_NEAR_M,
   createFindRules,
   hideSpotName,
   hintTier,
   minReachSeconds,
   nextHintDelayMs,
+  pickHideSpot,
+  pushRecent,
   seekSeconds,
 } from './rules';
 
@@ -63,6 +68,9 @@ vi.mock('@/persistence/backupSync', () => ({
 const map = MAPS.parkseung;
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
 const HIDE: Vec2 = { x: 53.5, z: 5.5 };
+const HIDE_INDEX = map.hideSpots.findIndex((s) => s.x === HIDE.x && s.z === HIDE.z);
+/** 진행 기록의 날짜 계산에 쓰는 고정 시각 */
+const NOON = Date.UTC(2026, 11, 20, 3, 0, 0);
 const at = (dx: number): Vec2 => ({ x: HIDE.x + dx, z: HIDE.z });
 /** 집 사이 골목을 따라 남쪽으로 d만큼 떨어진 곳(서 있을 수 있는 칸) */
 const south = (d: number): Vec2 => ({ x: HIDE.x, z: HIDE.z + d });
@@ -87,6 +95,80 @@ describe('힌트 수치', () => {
       expect(ms).toBeGreaterThanOrEqual(HINT_MIN_MS);
       expect(ms).toBeLessThanOrEqual(HINT_MAX_MS);
     }
+  });
+});
+
+describe('아주 가까울 때의 힌트', () => {
+  it('veryNear면 다음 힌트 간격이 3~5초로 줄어든다', () => {
+    expect(nextHintDelayMs(() => 0, 'veryNear')).toBe(HINT_VERY_NEAR_MIN_MS);
+    expect(nextHintDelayMs(() => 0.999999, 'veryNear')).toBeLessThanOrEqual(HINT_VERY_NEAR_MAX_MS);
+    expect([HINT_VERY_NEAR_MIN_MS, HINT_VERY_NEAR_MAX_MS]).toEqual([3000, 5000]);
+    for (let i = 0; i < 50; i++) {
+      const ms = nextHintDelayMs(Math.random, 'veryNear');
+      expect(ms).toBeGreaterThanOrEqual(HINT_VERY_NEAR_MIN_MS);
+      expect(ms).toBeLessThanOrEqual(HINT_VERY_NEAR_MAX_MS);
+    }
+    expect(nextHintDelayMs(() => 0, 'near')).toBe(HINT_MIN_MS);
+    expect(nextHintDelayMs(() => 0, 'far')).toBe(HINT_MIN_MS);
+  });
+
+  it('규칙: 12m 안에서 낸 힌트 다음은 3~5초, 밖이면 6~10초 뒤', () => {
+    const near = createFindRules(HIDE, () => 0);
+    near.step(FIND_COUNTDOWN_MS, at(10));
+    const nearHints: number[] = [];
+    for (let t = 100; t <= 12_000; t += 100) {
+      if (near.step(100, at(10)).some((e) => e.type === 'hint')) nearHints.push(t);
+    }
+    expect(nearHints.slice(1).map((t, i) => t - (nearHints[i] ?? 0))).toEqual(
+      Array(nearHints.length - 1).fill(HINT_VERY_NEAR_MIN_MS),
+    );
+
+    const far = createFindRules(HIDE, () => 0);
+    far.step(FIND_COUNTDOWN_MS, at(50));
+    const farHints: number[] = [];
+    for (let t = 100; t <= 20_000; t += 100) {
+      if (far.step(100, at(50)).some((e) => e.type === 'hint')) farHints.push(t);
+    }
+    expect(farHints.slice(1).map((t, i) => t - (farHints[i] ?? 0))).toEqual(
+      Array(farHints.length - 1).fill(HINT_MIN_MS),
+    );
+  });
+});
+
+describe('숨는 자리 뽑기', () => {
+  it('최근 자리는 1000번 뽑아도 나오지 않는다', () => {
+    for (let i = 0; i < 1000; i++) {
+      expect([3, 7, 9]).not.toContain(pickHideSpot(20, [3, 7, 9], Math.random));
+    }
+  });
+
+  it('난수 끝값(0과 1 직전)도 범위 안이고 최근 자리를 피한다', () => {
+    expect(pickHideSpot(20, [0, 1, 2], () => 0)).toBe(3);
+    expect(pickHideSpot(20, [17, 18, 19], () => 0.999999)).toBe(16);
+  });
+
+  it('남는 자리가 하나면 그곳으로 간다', () => {
+    expect(pickHideSpot(4, [0, 1, 3], Math.random)).toBe(2);
+  });
+
+  it('모두 막히면 전체에서 고른다', () => {
+    const picked = new Set<number>();
+    for (let i = 0; i < 200; i++) picked.add(pickHideSpot(3, [0, 1, 2], Math.random));
+    expect([...picked].every((i) => i >= 0 && i < 3)).toBe(true);
+    expect(picked.size).toBeGreaterThan(1);
+  });
+
+  it('모든 자리가 고르게 뽑힌다', () => {
+    const seen = new Set<number>();
+    for (let i = 0; i < 2000; i++) seen.add(pickHideSpot(20, [], Math.random));
+    expect(seen.size).toBe(20);
+  });
+
+  it('pushRecent는 최근 3개만 남긴다', () => {
+    expect(pushRecent([1, 2, 3], 4)).toEqual([2, 3, 4]);
+    expect(pushRecent([], 5)).toEqual([5]);
+    expect(pushRecent([1], 2)).toEqual([1, 2]);
+    expect(pushRecent([1, 2, 3, 4], 5)).toEqual([3, 4, 5]);
   });
 });
 
@@ -192,22 +274,7 @@ describe('규칙: 시작·발견·제한 시간', () => {
   });
 });
 
-describe('오늘의 숨는 곳', () => {
-  it('같은 날은 어느 시각에 물어도 같은 곳', () => {
-    const noon = Date.UTC(2026, 11, 20, 3, 0, 0);
-    const key = dayKey(noon);
-    expect(findHideSpot(key, map)).toEqual(findHideSpot(dayKey(noon + 3_600_000), map));
-  });
-
-  it('날짜가 바뀌면 위치가 바뀔 수 있다(30일 중 2곳 이상)', () => {
-    const spots = new Set<string>();
-    for (let d = 0; d < 30; d++) {
-      const s = findHideSpot(dayKey(Date.UTC(2026, 11, 1 + d, 3)), map);
-      spots.add(`${s.x},${s.z}`);
-    }
-    expect(spots.size).toBeGreaterThanOrEqual(2);
-  });
-
+describe('숨는 곳 목록', () => {
   it('숨는 곳은 모두 서 있을 수 있는 칸이고 "○○ 근처" 이름이 있다', () => {
     for (const spot of map.hideSpots) {
       expect(canStand(map, spot.x, spot.z)).toBe(true);
@@ -248,21 +315,12 @@ describe('게임(가짜 엔진)', () => {
   let engine: ReturnType<typeof createFakeEngine>;
   let input: ActionStream;
   let game: FindSeungjilGame;
-  // 숨는 곳이 집 사이 골목(HIDE)인 날을 찾아 쓴다(그 주변은 서 있을 수 있는 칸이라 걸어 볼 수 있다)
-  const NOON = (() => {
-    for (let d = 0; d < 400; d++) {
-      const t = Date.UTC(2026, 11, 1 + d, 3);
-      const s = findHideSpot(dayKey(t), map);
-      if (s.x === HIDE.x && s.z === HIDE.z) return t;
-    }
-    throw new Error('골목에 숨는 날이 없다');
-  })();
 
-  async function begin(opts: { startAt?: Vec2; nowMs?: number; rand?: () => number } = {}) {
+  async function begin(opts: { startAt?: Vec2; hideIndex?: number; rand?: () => number } = {}) {
     engine = createFakeEngine();
     engine.setView(new Scene(), engine.camera);
     input = createActionStream(document.body);
-    game = createFindSeungjil({ nowMs: NOON, rand: () => 0, ...opts });
+    game = createFindSeungjil({ hideIndex: HIDE_INDEX, rand: () => 0, ...opts });
     await game.load(engine);
     game.start(input, now);
   }
@@ -277,6 +335,7 @@ describe('게임(가짜 엔진)', () => {
     audio.meow.mockClear();
     audio.setListener.mockClear();
     vi.spyOn(Date, 'now').mockImplementation(() => NOON);
+    usePrefsStore.setState({ recentHideSpots: [] });
     useProgressStore.setState({ progress: createProgress('p1', '찾는이', 'female', 1) });
   });
 
@@ -287,15 +346,44 @@ describe('게임(가짜 엔진)', () => {
     vi.restoreAllMocks();
   });
 
-  it('오늘의 숨는 곳은 날짜가 같으면 같다', async () => {
+  it('hideIndex를 주면 그 자리에 숨고, 최근 자리에 기록한다', async () => {
+    await begin({ hideIndex: 5 });
+    expect(game.hideSpot).toEqual(map.hideSpots[5]);
+    expect(usePrefsStore.getState().recentHideSpots).toEqual([5]);
+  });
+
+  it('연달아 두 판은 숨는 자리가 다르고, 최근 3판은 prefs에 남는다', async () => {
+    const seen: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      await begin({ hideIndex: undefined, rand: () => 0 });
+      seen.push(map.hideSpots.findIndex((s) => s.x === game.hideSpot.x && s.z === game.hideSpot.z));
+      expect(usePrefsStore.getState().recentHideSpots).toEqual(seen.slice(-3));
+      game.dispose();
+      input.dispose();
+      engine.dispose();
+    }
+    // rand가 늘 0이어도 직전 3판은 피해서 매번 다른 자리다
+    seen.slice(1).forEach((spot, i) => expect(spot).not.toBe(seen[i]));
+    for (let i = 3; i < seen.length; i++) {
+      expect(seen.slice(i - 3, i)).not.toContain(seen[i]);
+    }
     await begin();
-    const first = { ...game.hideSpot };
-    expect(first).toEqual(findHideSpot(dayKey(NOON), map));
+  });
+
+  it('prefs에 남은 최근 자리는 다음 판이 피한다', async () => {
+    usePrefsStore.setState({ recentHideSpots: [0, 1, 2] });
+    await begin({ hideIndex: undefined, rand: () => 0 });
+    expect(game.hideSpot).toEqual(map.hideSpots[3]);
+    expect(usePrefsStore.getState().recentHideSpots).toEqual([1, 2, 3]);
+  });
+
+  it('e2e용 __psvFind는 게임이 도는 동안만 숨는 자리를 알려 준다', async () => {
+    const w = window as Window & { __psvFind?: () => { hide: Vec2 } };
+    await begin();
+    expect(w.__psvFind?.()).toEqual({ hide: HIDE });
     game.dispose();
-    engine.dispose();
-    input.dispose();
-    await begin({ nowMs: NOON + 60_000 });
-    expect(game.hideSpot).toEqual(first);
+    expect(w.__psvFind).toBeUndefined();
+    await begin();
   });
 
   it('카운트다운 동안은 걷지 못하고 시작하면 키보드로 걷는다', async () => {
@@ -383,6 +471,29 @@ describe('게임(가짜 엔진)', () => {
     expect(hud().actionLabel).toBeNull();
     input.trigger('act');
     expect(game.phase).toBe('timeout');
+  });
+
+  it('카메라 거리는 샌드박스와 같은 저장된 줌 값을 쓰고, 휠로 바꾸면 그 값을 저장한다', async () => {
+    // 가까이(3m): 바라보는 높이도 0.9로 낮아진다
+    usePrefsStore.setState({ cameraDistance: 3 });
+    await begin();
+    run(100);
+    const near = new Vector3(FIND_START.x, 0.9, FIND_START.z);
+    expect(engine.camera.position.distanceTo(near)).toBeCloseTo(3, 1);
+    game.dispose();
+    input.dispose();
+    engine.dispose();
+
+    usePrefsStore.setState({ cameraDistance: 9 });
+    await begin();
+    run(100);
+    const head = new Vector3(FIND_START.x, 1.3, FIND_START.z);
+    expect(engine.camera.position.distanceTo(head)).toBeCloseTo(9, 1);
+
+    document.body.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }));
+    run(16);
+    expect(usePrefsStore.getState().cameraDistance).toBeCloseTo(9 * Math.exp(0.1), 6);
+    usePrefsStore.setState({ cameraDistance: 6.5 });
   });
 
   it('dispose는 두 번 불러도 안전하고 HUD 구독을 정리한다', async () => {

@@ -1,11 +1,18 @@
 import { mkdirSync } from 'node:fs';
-import { dayKey, findHideSpot } from '@psv/game-core';
 import { MAPS, PLAYER_WALK_SPEED } from '@psv/shared';
 import { FIND_START } from '../src/minigames/findSeungjil/rules';
+import { PREFS_KEY } from '../src/store/prefs';
 import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t23';
 mkdirSync(SHOTS, { recursive: true });
+
+/** 개발 서버의 찾기 게임이 열어 둔 이번 판 숨는 자리 */
+const findHide = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as Window & { __psvFind?: () => { hide: { x: number; z: number } } };
+    return w.__psvFind?.().hide ?? null;
+  });
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}-${test.info().project.name}.png` });
@@ -37,16 +44,12 @@ const rankings = {
   me: { nickname: '탐정', playerId: 'fd01', score: 24.2, rank: 2 },
 };
 
-/** 오늘의 숨는 곳이 도로 남쪽 길가(73.5, 27.5)가 되는 날. 걸어서 닿기 쉬워 e2e가 발견까지 간다 */
+/** 도로 남쪽 길가 숨는 곳. 걸어서 닿기 쉬워 e2e가 발견까지 간다. 판마다 무작위라 최근 자리 기록으로 이곳만 남긴다 */
 const ROADSIDE = { x: 73.5, z: 27.5 };
-function dayHidingAt(spot: { x: number; z: number }): number {
-  for (let d = 0; d < 400; d++) {
-    const t = Date.UTC(2027, 0, 1 + d, 3);
-    const s = findHideSpot(dayKey(t), MAPS.parkseung);
-    if (s.x === spot.x && s.z === spot.z) return t;
-  }
-  throw new Error('그 자리에 숨는 날이 없다');
-}
+const ROADSIDE_INDEX = MAPS.parkseung.hideSpots.findIndex(
+  (s) => s.x === ROADSIDE.x && s.z === ROADSIDE.z,
+);
+const OTHER_SPOTS = MAPS.parkseung.hideSpots.map((_, i) => i).filter((i) => i !== ROADSIDE_INDEX);
 
 const rendererMemory = (page: Page) =>
   page.evaluate(() => {
@@ -84,7 +87,13 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
       },
     });
   });
-  await page.clock.setFixedTime(dayHidingAt(ROADSIDE));
+  // 최근 자리가 아닌 곳이 ROADSIDE뿐이라 첫 판은 늘 거기에 숨는다
+  await page.addInitScript(
+    ({ key, recent }) => {
+      localStorage.setItem(key, JSON.stringify({ recentHideSpots: recent }));
+    },
+    { key: PREFS_KEY, recent: OTHER_SPOTS },
+  );
   await page.goto('/?minigame=findSeungjil');
   await page.evaluate(() => {
     const s = document.documentElement.style;
@@ -97,6 +106,8 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
     timeout: 20_000,
   });
   await shot(page, 'find-countdown');
+  expect(await findHide(page)).toEqual(ROADSIDE);
+  const hide = ROADSIDE;
   await expect(page.getByRole('status')).toHaveText('시작!', { timeout: 6000 });
   await page.waitForTimeout(500);
   await shot(page, 'find-start');
@@ -122,11 +133,11 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   await shot(page, 'find-hint');
   await waitElapsed(eastFrom + 8);
   await shot(page, 'find-walk');
-  await waitElapsed(eastFrom + (ROADSIDE.x - FIND_START.x) / PLAYER_WALK_SPEED);
+  await waitElapsed(eastFrom + (hide.x - FIND_START.x) / PLAYER_WALK_SPEED);
   await page.keyboard.up('KeyW');
   const southFrom = await elapsed();
   await page.keyboard.down('KeyD');
-  await waitElapsed(southFrom + (26 - FIND_START.z) / PLAYER_WALK_SPEED);
+  await waitElapsed(southFrom + (hide.z - 1.5 - FIND_START.z) / PLAYER_WALK_SPEED);
   await page.keyboard.up('KeyD');
 
   const found = page.getByRole('button', { name: '찾았다!' });
@@ -166,6 +177,10 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   expect(afterFirst).not.toBeNull();
   await page.getByRole('button', { name: '한 판 더' }).tap();
   await expect(page.getByRole('status')).toHaveText('시작!', { timeout: 20_000 });
+  // 방금 숨은 자리(ROADSIDE)는 최근 자리라 다음 판에는 다른 곳에 숨는다
+  const nextHide = await findHide(page);
+  expect(nextHide).not.toBeNull();
+  expect(nextHide).not.toEqual(ROADSIDE);
   await page.getByRole('button', { name: '나가기' }).tap();
   await expect(page.getByText('탐정님, 어서 와요!')).toBeVisible();
   expect(await rendererMemory(page)).toEqual(afterFirst);

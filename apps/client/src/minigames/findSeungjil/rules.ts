@@ -20,6 +20,11 @@ export const HINT_MAX_MS = 10_000;
 /** 소리가 30m에서 무음이라 같은 선에서 "가깝다"를 가른다 */
 export const HINT_NEAR_M = 30;
 export const HINT_VERY_NEAR_M = 12;
+/** 아주 가까우면 "애옹"이 더 잦아져 가까워진 걸 소리로 느끼게 한다 */
+export const HINT_VERY_NEAR_MIN_MS = 3000;
+export const HINT_VERY_NEAR_MAX_MS = 5000;
+/** 최근에 숨었던 자리를 이만큼 판 동안 피한다 */
+export const RECENT_HIDE_KEEP = 3;
 
 export type HintTier = 'far' | 'near' | 'veryNear';
 
@@ -41,8 +46,23 @@ export const HINT_TIER_METER: Readonly<Record<HintTier, number>> = {
   veryNear: 1,
 };
 
-export function nextHintDelayMs(rand: () => number): number {
-  return HINT_MIN_MS + (HINT_MAX_MS - HINT_MIN_MS) * rand();
+export function nextHintDelayMs(rand: () => number, tier: HintTier = 'far'): number {
+  const [min, max] =
+    tier === 'veryNear'
+      ? [HINT_VERY_NEAR_MIN_MS, HINT_VERY_NEAR_MAX_MS]
+      : [HINT_MIN_MS, HINT_MAX_MS];
+  return min + (max - min) * rand();
+}
+
+/** 최근 자리를 뺀 칸 중 하나를 고른다. 모두 막히면 전체에서 고른다 */
+export function pickHideSpot(count: number, recent: readonly number[], rand: () => number): number {
+  const open = Array.from({ length: count }, (_, i) => i).filter((i) => !recent.includes(i));
+  const pool = open.length > 0 ? open : Array.from({ length: count }, (_, i) => i);
+  return pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))] ?? 0;
+}
+
+export function pushRecent(recent: readonly number[], index: number): number[] {
+  return [...recent, index].slice(-RECENT_HIDE_KEEP);
 }
 
 /** 점수 = 걸린 초(소수 둘째 자리 반올림). 서버 검사는 0.01초 단위까지만 받는다 */
@@ -144,9 +164,10 @@ export function createFindRules(hide: Vec2, rand: () => number): FindRules {
       }
       hintInMs -= dt;
       if (hintInMs <= 0) {
-        hintInMs = nextHintDelayMs(rand);
         const distance = distanceTo(me, hide);
-        events.push({ type: 'hint', tier: hintTier(distance), distance });
+        const tier = hintTier(distance);
+        hintInMs = nextHintDelayMs(rand, tier);
+        events.push({ type: 'hint', tier, distance });
       }
       return events;
     },

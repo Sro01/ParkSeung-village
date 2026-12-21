@@ -172,6 +172,8 @@ function openSandbox(h: RoomHandle): void {
         },
         revealPhase: (phase, canSkip) =>
           useSandboxHud.setState({ reveal: phase ? { phase, canSkip } : null }),
+        loadCameraDistance: () => usePrefsStore.getState().cameraDistance,
+        saveCameraDistance: (d) => usePrefsStore.getState().set('cameraDistance', d),
       }),
     )
     .then(
@@ -201,7 +203,9 @@ function openSandbox(h: RoomHandle): void {
           }
           if (a.biteMarks !== b?.biteMarks) marks();
         });
-        const offPrefs = usePrefsStore.subscribe(marks);
+        const offPrefs = usePrefsStore.subscribe((now, prev) => {
+          if (now.showBiteMarks !== prev.showBiteMarks) marks();
+        });
         // 미니게임·랭킹이 위에 뜬 동안 멈춘 이름표가 그 화면 위에 남지 않게
         const onTop = () => useSessionStore.getState().screen === 'sandbox';
         s.setOnTop(onTop());

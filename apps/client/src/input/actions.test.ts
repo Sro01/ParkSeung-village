@@ -77,13 +77,21 @@ describe('dragToCameraDelta', () => {
 
 function pointer(
   type: string,
-  init: { id: number; x: number; y: number; kind?: string; target?: EventTarget },
+  init: {
+    id: number;
+    x: number;
+    y: number;
+    kind?: string;
+    target?: EventTarget;
+    primary?: boolean;
+  },
 ) {
   const e = new PointerEvent(type, {
     pointerId: init.id,
     clientX: init.x,
     clientY: init.y,
     pointerType: init.kind ?? 'touch',
+    isPrimary: init.primary ?? false,
     bubbles: true,
     cancelable: true,
     button: 0,
@@ -243,6 +251,186 @@ describe('createActionStream', () => {
     expect(target.childElementCount).toBe(0);
     key('keydown', 'KeyW');
     expect(stream.move).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe('핀치·휠 줌', () => {
+  let target: HTMLDivElement;
+  let stream: ActionStream;
+
+  // 화면 800×400: x < 400은 왼쪽 절반(조이스틱), 그 밖은 오른쪽 절반(시점·핀치)
+  beforeEach(() => {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 400 }),
+    );
+    stream = createActionStream(target);
+  });
+
+  afterEach(() => {
+    stream.dispose();
+    target.remove();
+  });
+
+  const wheel = (deltaY: number, el: EventTarget = target) =>
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+
+  it('처음에는 1이다', () => {
+    expect(stream.zoom).toBe(1);
+  });
+
+  it('오른쪽 절반 두 손가락을 벌리면 zoom < 1이고 시점은 돌지 않는다(핀치 전 쌓인 회전도 버린다)', () => {
+    pointer('pointerdown', { id: 1, x: 600, y: 200, target });
+    pointer('pointermove', { id: 1, x: 560, y: 210 });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointermove', { id: 1, x: 500, y: 200 });
+    pointer('pointermove', { id: 2, x: 760, y: 200 });
+    const z = stream.zoom;
+    expect(z).toBeLessThan(1);
+    // 두 번째 손가락이 닿을 때 간격(첫 손가락은 그새 움직였다) → 260px
+    expect(z).toBeCloseTo(Math.hypot(140, 10) / 260, 6);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('오므리면 zoom > 1', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointermove', { id: 2, x: 600, y: 200 });
+    expect(stream.zoom).toBeCloseTo(2, 6);
+  });
+
+  it('zoom은 한 번 읽으면 다음은 1', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointermove', { id: 2, x: 750, y: 200 });
+    expect(stream.zoom).not.toBe(1);
+    expect(stream.zoom).toBe(1);
+  });
+
+  it('핀치에서 한 손가락을 떼면 남은 손가락은 뗄 때까지 시점도 줌도 움직이지 않는다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointermove', { id: 2, x: 750, y: 200 });
+    void stream.zoom;
+    pointer('pointerup', { id: 2, x: 750, y: 200 });
+    pointer('pointermove', { id: 1, x: 420, y: 300 });
+    pointer('pointermove', { id: 1, x: 700, y: 100 });
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+    expect(stream.zoom).toBe(1);
+    pointer('pointerup', { id: 1, x: 700, y: 100 });
+    // 다 떼고 새로 짚으면 다시 시점 드래그
+    pointer('pointerdown', { id: 3, x: 600, y: 200, target });
+    pointer('pointermove', { id: 3, x: 560, y: 200 });
+    expect(stream.cameraDelta.yaw).toBeGreaterThan(0);
+  });
+
+  it('남은 손가락 곁에 다시 손가락을 대면 또 핀치다(시점은 돌지 않는다)', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointerup', { id: 2, x: 700, y: 200 });
+    pointer('pointermove', { id: 1, x: 520, y: 200 });
+    pointer('pointerdown', { id: 3, x: 620, y: 200, target });
+    pointer('pointermove', { id: 3, x: 720, y: 200 });
+    expect(stream.zoom).toBeCloseTo(100 / 200, 6);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('남은 손가락의 pointerup을 놓쳐도 다음 첫 손가락(isPrimary)은 유령과 핀치를 이루지 않고 시점을 돌린다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target, primary: true });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointerup', { id: 2, x: 700, y: 200 });
+    // id 1의 pointerup이 오지 않았다
+    pointer('pointerdown', { id: 3, x: 600, y: 200, target, primary: true });
+    pointer('pointermove', { id: 3, x: 560, y: 200 });
+    expect(stream.zoom).toBe(1);
+    expect(stream.cameraDelta.yaw).toBeGreaterThan(0);
+  });
+
+  it('같은 id의 pointerdown이 두 번 와도 한 손가락은 핀치가 아니다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 1, x: 600, y: 200, target });
+    pointer('pointermove', { id: 1, x: 560, y: 200 });
+    expect(stream.zoom).toBe(1);
+    // 처음 잡은 드래그(x 500)를 그대로 이어 오른쪽으로 60px
+    expect(stream.cameraDelta.yaw).toBeLessThan(0);
+  });
+
+  it('세 번째 손가락은 핀치에 끼지 않는다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointerdown', { id: 3, x: 650, y: 300, target });
+    pointer('pointermove', { id: 3, x: 450, y: 100 });
+    expect(stream.zoom).toBe(1);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('왼쪽+오른쪽 두 손가락은 핀치가 아니다: 벌려도 zoom 1, 이동과 시점이 그대로 동작', () => {
+    pointer('pointerdown', { id: 7, x: 300, y: 300, target });
+    pointer('pointerdown', { id: 8, x: 500, y: 200, target });
+    pointer('pointermove', { id: 7, x: 300 - JOYSTICK_MAX_RADIUS * 2, y: 300 });
+    pointer('pointermove', { id: 8, x: 700, y: 200 });
+    expect(stream.zoom).toBe(1);
+    expect(stream.move.x).toBeCloseTo(-1, 10);
+    expect(stream.cameraDelta.yaw).toBeLessThan(0);
+  });
+
+  it('핀치 중에도 왼쪽 조이스틱은 이동을 낸다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointerdown', { id: 7, x: 100, y: 300, target });
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+    pointer('pointermove', { id: 7, x: 100, y: 300 - JOYSTICK_MAX_RADIUS * 2 });
+    pointer('pointermove', { id: 2, x: 750, y: 200 });
+    expect(stream.move.z).toBeCloseTo(-1, 10);
+    expect(stream.zoom).toBeLessThan(1);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+    // 조이스틱을 떼도 핀치는 이어진다
+    pointer('pointerup', { id: 7, x: 0, y: 0 });
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+    pointer('pointermove', { id: 2, x: 600, y: 200 });
+    expect(stream.zoom).toBeGreaterThan(1);
+  });
+
+  it('마우스 포인터는 핀치에 끼지 않는다(마우스 시점 드래그 + 오른쪽 터치)', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, kind: 'mouse', target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target });
+    pointer('pointermove', { id: 2, x: 780, y: 200 });
+    pointer('pointermove', { id: 1, x: 460, y: 200, kind: 'mouse' });
+    expect(stream.zoom).toBe(1);
+    expect(stream.cameraDelta.yaw).toBeGreaterThan(0);
+  });
+
+  it('HUD 버튼 위에서 시작한 두 번째 손가락은 핀치가 아니다', () => {
+    const button = document.createElement('button');
+    target.appendChild(button);
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target });
+    pointer('pointerdown', { id: 2, x: 700, y: 200, target: button });
+    pointer('pointermove', { id: 2, x: 780, y: 200 });
+    expect(stream.zoom).toBe(1);
+  });
+
+  it('휠을 아래로(deltaY 100) 굴리면 zoom > 1, 위로 굴리면 < 1', () => {
+    wheel(100);
+    const out = stream.zoom;
+    expect(out).toBeGreaterThan(1);
+    expect(out).toBeCloseTo(Math.exp(0.1), 6);
+    expect(stream.zoom).toBe(1);
+    wheel(-100);
+    expect(stream.zoom).toBeLessThan(1);
+  });
+
+  it('버튼 위의 휠은 줌하지 않는다', () => {
+    const button = document.createElement('button');
+    target.appendChild(button);
+    wheel(100, button);
+    expect(stream.zoom).toBe(1);
+  });
+
+  it('dispose 뒤에는 휠을 받지 않는다', () => {
+    stream.dispose();
+    wheel(100);
+    expect(stream.zoom).toBe(1);
   });
 });
 

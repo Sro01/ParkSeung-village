@@ -2,32 +2,58 @@ import { create } from 'zustand';
 
 export const PREFS_KEY = 'psv.prefs.v1';
 
-interface PrefsState {
+interface Prefs {
   showBiteMarks: boolean;
-  setShowBiteMarks(v: boolean): void;
+  /** 마지막 줌 거리(m). 범위 제한은 카메라 쪽이 한다 */
+  cameraDistance: number;
+  /** 최근 씅질이 찾기에서 숨었던 자리(map.hideSpots 인덱스) */
+  recentHideSpots: number[];
 }
 
-function loadShowBiteMarks(): boolean {
+interface PrefsState extends Prefs {
+  set<K extends keyof Prefs>(key: K, value: Prefs[K]): void;
+}
+
+const DEFAULTS: Prefs = { showBiteMarks: true, cameraDistance: 6.5, recentHideSpots: [] };
+
+const VALID: { [K in keyof Prefs]: (v: unknown) => v is Prefs[K] } = {
+  showBiteMarks: (v): v is boolean => typeof v === 'boolean',
+  cameraDistance: (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0,
+  recentHideSpots: (v): v is number[] =>
+    Array.isArray(v) && v.every((i) => Number.isInteger(i) && (i as number) >= 0),
+};
+
+const KEYS = Object.keys(DEFAULTS) as (keyof Prefs)[];
+
+type Raw = Partial<Record<keyof Prefs, unknown>>;
+
+/** 키마다 따로 읽는다: 손상·누락된 키만 기본값 */
+function readPrefs(saved: Raw): Prefs {
+  const out = { ...DEFAULTS };
+  const keep = <K extends keyof Prefs>(key: K) => {
+    const v = saved[key];
+    if (VALID[key](v)) out[key] = v;
+  };
+  KEYS.forEach(keep);
+  return out;
+}
+
+function loadPrefs(): Prefs {
   try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (raw === null) return true;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === 'object' && parsed !== null && 'showBiteMarks' in parsed) {
-      const v = (parsed as { showBiteMarks: unknown }).showBiteMarks;
-      if (typeof v === 'boolean') return v;
-    }
+    const parsed: unknown = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
+    if (typeof parsed === 'object' && parsed !== null) return readPrefs(parsed as Raw);
   } catch {
     // 손상된 값은 기본값으로 돌아간다
   }
-  return true;
+  return readPrefs({});
 }
 
-export const usePrefsStore = create<PrefsState>()((set) => ({
-  showBiteMarks: loadShowBiteMarks(),
-  setShowBiteMarks(v) {
-    set({ showBiteMarks: v });
+export const usePrefsStore = create<PrefsState>()((set, get) => ({
+  ...loadPrefs(),
+  set(key, value) {
+    set({ [key]: value } as Pick<Prefs, typeof key>);
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ showBiteMarks: v }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify(readPrefs(get())));
     } catch {
       // 저장소가 막힌 브라우저에서는 이번 접속 동안만 유지된다
     }

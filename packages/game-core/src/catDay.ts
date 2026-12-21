@@ -4,7 +4,6 @@ import { createRng } from './rng';
 export interface CatDayPlan {
   mood: CatMood;
   homeSpot: string;
-  hideSpotIndex: number;
 }
 
 // 누적 확률: good 35% / normal 45% / grumpy 20%
@@ -25,6 +24,5 @@ export function dailyCatPlan(dayKey: string, map: MapDef): CatDayPlan {
   // 기분은 날짜만으로 정해 모든 맵이 같고, 자리는 맵마다 따로 뽑는다.
   const rand = createRng(`spot:${map.id}:${dayKey}`);
   const homeSpot = spots[Math.floor(rand() * spots.length)] ?? spots[0] ?? '';
-  const hideSpotIndex = Math.floor(rand() * map.hideSpots.length);
-  return { mood: moodFor(dayKey), homeSpot, hideSpotIndex };
+  return { mood: moodFor(dayKey), homeSpot };
 }

@@ -17,7 +17,7 @@ import { hiss, meow, purr, setListener } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow, createDefaultLights } from '../engine';
-import { createFollowCamera } from '../followCamera';
+import { createCameraZoom, createFollowCamera } from '../followCamera';
 import { getStage } from '../stage';
 import {
   RESIDENT_LABEL_HEIGHT,
@@ -75,6 +75,10 @@ export interface SandboxHooks {
   decorationsShown(ids: readonly string[]): void;
   /** 반전 연출 자막 단계·건너뛰기 가능 여부가 바뀜. null = 연출 끝 */
   revealPhase(phase: RevealPhase | null, canSkip: boolean): void;
+  /** 기기에 저장된 마지막 줌 거리(매 프레임 읽는다) */
+  loadCameraDistance(): number;
+  /** 핀치·휠로 바뀐 줌 거리(초당 2번 이하로 묶어서 불린다) */
+  saveCameraDistance(distance: number): void;
 }
 
 export interface SandboxScene {
@@ -103,7 +107,6 @@ export interface SandboxScene {
 const MINIMAP_INTERVAL_MS = 150;
 const SOUND_NEAR_M = 10;
 const TURN_TAU_MS = 70;
-const CAMERA_DISTANCE = 6.5;
 const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
 const CAMERA_RETURN_TAU_MS = 350;
@@ -142,7 +145,11 @@ export async function createSandbox(
     createCatView(),
   ] as const);
   const [mapLoad, meLoad, catLoad] = loads;
-  if (mapLoad.status === 'rejected' || meLoad.status === 'rejected' || catLoad.status === 'rejected') {
+  if (
+    mapLoad.status === 'rejected' ||
+    meLoad.status === 'rejected' ||
+    catLoad.status === 'rejected'
+  ) {
     // 하나라도 못 만들면 만든 것을 풀고 실패한다(소품 glb 참조 수가 남지 않게)
     for (const r of loads) if (r.status === 'fulfilled') r.value.dispose();
     throw loads.find((r) => r.status === 'rejected')?.reason;
@@ -165,9 +172,13 @@ export async function createSandbox(
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
   const occluder = createCameraOccluder(map);
+  const zoom = createCameraZoom(
+    { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
+    CAMERA_HEIGHT,
+  );
   const rig = createFollowCamera(camera, {
-    distance: CAMERA_DISTANCE,
-    height: CAMERA_HEIGHT,
+    distance: zoom.distance,
+    height: zoom.height,
     pitch: 0.32,
     yaw: START_YAW[map.id],
   });
@@ -183,7 +194,7 @@ export async function createSandbox(
   const focus = { x: 0, y: 0, z: 0 };
   const eye = { x: 0, y: 0, z: 0 };
   const back = { x: 0, y: 0, z: 0 };
-  let cameraDistance = CAMERA_DISTANCE;
+  let cameraDistance = zoom.distance;
   const catPos = { x: 0, z: 0 };
   const minimapOthers: Vec2[] = [];
   const minimapFrame = {
@@ -340,7 +351,7 @@ export async function createSandbox(
       scene.add(apt.root);
       const from = {
         pos: camera.position.clone(),
-        look: new Vector3(pos.x, ground(pos) + CAMERA_HEIGHT, pos.z),
+        look: new Vector3(pos.x, ground(pos) + rig.height, pos.z),
       };
       labels.setVisible(false);
       await new Promise<void>((resolve) => {
@@ -482,6 +493,7 @@ export async function createSandbox(
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
+    const zoomFactor = input.zoom;
     if (hooks.isActive() && !cutscene) {
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
@@ -492,7 +504,8 @@ export async function createSandbox(
       const max = PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1);
       stepPlayer(map, pos, dir, max, dt, next);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
-      if (moved > 1e-4) ry = turnToward(ry, Math.atan2(dir.x, dir.z), 1 - Math.exp(-dt / TURN_TAU_MS));
+      if (moved > 1e-4)
+        ry = turnToward(ry, Math.atan2(dir.x, dir.z), 1 - Math.exp(-dt / TURN_TAU_MS));
       if (dt > 0) speed += (moved / (dt / 1000) - speed) * (1 - Math.exp(-dt / SPEED_TAU_MS));
       pos.x = next.x;
       pos.z = next.z;
@@ -511,15 +524,18 @@ export async function createSandbox(
     focus.x = pos.x;
     focus.y = y;
     focus.z = pos.z;
+    // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
+    zoom.update(cutscene ? 1 : zoomFactor, dt);
+    rig.height = zoom.height;
     // 집·나무·아치 가로대가 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
     const flat = Math.cos(rig.pitch);
     back.x = Math.sin(rig.yaw) * flat;
     back.y = Math.sin(rig.pitch);
     back.z = Math.cos(rig.yaw) * flat;
     eye.x = pos.x;
-    eye.y = y + CAMERA_HEIGHT;
+    eye.y = y + rig.height;
     eye.z = pos.z;
-    const clear = occluder.clearDistance(eye, back, CAMERA_DISTANCE);
+    const clear = occluder.clearDistance(eye, back, zoom.distance);
     cameraDistance =
       clear < cameraDistance
         ? clear
@@ -552,7 +568,9 @@ export async function createSandbox(
             ? me
             : avatars.get(info.targetId)
           : undefined;
-      cat.attachTo(target && holdsCat ? target.anchor(info.state === 'held' ? 'held' : 'lapSit') : null);
+      cat.attachTo(
+        target && holdsCat ? target.anchor(info.state === 'held' ? 'held' : 'lapSit') : null,
+      );
       if (info.state === 'chase' && clock >= nextWailAt) {
         meow('wail', catPos);
         nextWailAt = clock + wailIntervalMs(clock - chaseStartedAt, Math.random);
@@ -597,7 +615,7 @@ export async function createSandbox(
   };
 
   const leaveView = stage.pushView(scene, camera);
-  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle) : null;
+  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle, zoom) : null;
   offs.push(stage.onFrame(tick));
   mapView.setPortalVisible(portalVisible);
   mapView.setDecorations([...handle.state.decorations]);
@@ -609,6 +627,8 @@ export async function createSandbox(
     },
     setOnTop(next) {
       onTop = next;
+      // 미니게임이 같은 줌 값을 이어 쓰게 덮이기 전에 저장해 둔다
+      if (!next) zoom.flush();
       labels.setVisible(next && !cutscene);
       flushDecorations();
     },
@@ -628,6 +648,7 @@ export async function createSandbox(
       disposed = true;
       for (const off of offs) off();
       offDebug?.();
+      zoom.flush();
       endCutscene();
       hooks.setStatus(EMPTY_STATUS);
       labels.dispose();
@@ -646,6 +667,8 @@ interface SandboxProbe {
   z: number;
   ry: number;
   cat: (Vec2 & { state: string }) | null;
+  /** 핀치·휠로 고른 카메라 거리(가림 보정 전) */
+  cameraDistance: number;
 }
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
@@ -653,6 +676,7 @@ function exposeForE2e(
   pose: { x: number; z: number; ry: number },
   frame: { cat: Vec2 | null },
   handle: RoomHandle,
+  zoom: { readonly distance: number },
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
   const read = (): SandboxProbe => ({
@@ -661,6 +685,7 @@ function exposeForE2e(
       frame.cat && handle.state.cat
         ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state }
         : null,
+    cameraDistance: zoom.distance,
   });
   w.__psvSandbox = read;
   return () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CAT_MOODS, MAPS } from '@psv/shared';
-import type { CatMood, MapDef } from '@psv/shared';
+import type { CatMood } from '@psv/shared';
 import { dailyCatPlan } from './catDay';
 
 const days = (n: number): string[] =>
@@ -24,23 +24,15 @@ describe('dailyCatPlan', () => {
     }
   });
 
-  test('homeSpot은 catSpots 키, hideSpotIndex는 hideSpots 범위 안', () => {
+  test('homeSpot은 catSpots 키', () => {
     for (const map of Object.values(MAPS)) {
       const keys = Object.keys(map.catSpots);
       for (const d of days(60)) {
         const plan = dailyCatPlan(d, map);
         expect(CAT_MOODS).toContain(plan.mood);
         expect(keys).toContain(plan.homeSpot);
-        expect(Number.isInteger(plan.hideSpotIndex)).toBe(true);
-        expect(plan.hideSpotIndex).toBeGreaterThanOrEqual(0);
-        expect(plan.hideSpotIndex).toBeLessThan(map.hideSpots.length);
       }
     }
-  });
-
-  test('hideSpots가 비어 있으면 hideSpotIndex 0', () => {
-    const map: MapDef = { ...MAPS.parkseung, hideSpots: [] };
-    expect(dailyCatPlan('2026-12-15', map).hideSpotIndex).toBe(0);
   });
 
   test('기분 분포: 1년치에서 좋은 날이 나쁜 날보다 많고 모든 기분이 나옴', () => {
