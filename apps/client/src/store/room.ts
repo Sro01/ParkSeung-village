@@ -359,25 +359,47 @@ export { pressSandboxAction } from './cat';
 
 const lookKey = (p: PlayerProgress) => `${p.outfit.top}|${p.outfit.bottom}|${p.outfit.hat ?? ''}`;
 
+function sendProfile(h: RoomHandle, p: PlayerProgress): void {
+  h.send('profile', {
+    outfit: p.outfit,
+    level: levelForPoints(p.affinityPoints).level,
+    gender: p.gender,
+  });
+}
+
 /**
  * 북어를 들었는지(0 ↔ 1 이상), 단계·옷·성별이 바뀌면 서버에 알린다
- * (씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷과 성별 모델)
+ * (씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷과 성별 모델).
+ * 붙을 때마다 지금 값을 한 번 보낸다: 옛 자리로 재접속하거나 처음 옵션으로 다시 입장하면 서버가 옛 값을 들고 있다.
  */
 function reportProfile(h: RoomHandle): () => void {
-  return useProgressStore.subscribe((now, prev) => {
+  const sendAll = () => {
+    const p = useProgressStore.getState().progress;
+    if (!p) return;
+    h.send('holding', { bugeo: p.bugeo > 0 });
+    sendProfile(h, p);
+  };
+  sendAll();
+  const offStatus = h.onStatus((status) => {
+    if (status === 'connected') sendAll();
+  });
+  const offProgress = useProgressStore.subscribe((now, prev) => {
     const a = now.progress;
     const b = prev.progress;
     if (!a || !b) return;
     if (a.bugeo > 0 !== b.bugeo > 0) h.send('holding', { bugeo: a.bugeo > 0 });
-    const level = levelForPoints(a.affinityPoints).level;
     if (
-      level !== levelForPoints(b.affinityPoints).level ||
+      levelForPoints(a.affinityPoints).level !== levelForPoints(b.affinityPoints).level ||
       lookKey(a) !== lookKey(b) ||
       a.gender !== b.gender
     ) {
-      h.send('profile', { outfit: a.outfit, level, gender: a.gender });
+      sendProfile(h, a);
     }
   });
+  return () => {
+    offStatus();
+    offProgress();
+  };
 }
 
 function teardown(reason: CloseReason): void {

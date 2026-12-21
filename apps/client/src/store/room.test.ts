@@ -25,8 +25,9 @@ vi.mock('@/persistence/backupSync', () => ({
   installBackupOnHide: vi.fn(() => () => undefined),
 }));
 
+const statusListeners = new Set<Parameters<RoomHandle['onStatus']>[0]>();
+
 function fakeHandle(opts: JoinOptions): RoomHandle {
-  const statusListeners = new Set<Parameters<RoomHandle['onStatus']>[0]>();
   return {
     kind: opts.kind,
     map: opts.map,
@@ -59,6 +60,7 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
 
 beforeEach(() => {
   net.sent = [];
+  statusListeners.clear();
   net.joinVillage.mockReset();
   net.joinVillage.mockImplementation((opts: JoinOptions) => Promise.resolve(fakeHandle(opts)));
   useProgressStore.setState({
@@ -74,6 +76,7 @@ describe('방 안에서 프로필 알리기', () => {
   test('성별을 바꾸면 새 성별을 profile로 보내고, 다시 들어갈 때도 새 성별로 입장한다', async () => {
     expect(await enterRoom({ kind: 'public', map: 'parkseung' })).toBe(null);
     expect((net.joinVillage.mock.calls[0]?.[0] as JoinOptions).gender).toBe('female');
+    net.sent = [];
 
     useProgressStore.getState().update((p) => ({ ...p, gender: 'male' }));
     expect(net.sent).toEqual([['profile', { outfit: DEFAULT_OUTFIT, level: 1, gender: 'male' }]]);
@@ -85,10 +88,32 @@ describe('방 안에서 프로필 알리기', () => {
 
   test('옷이 바뀌면 지금 성별과 함께 보내고, 상관없는 변화(북어 개수 그대로 0 이상)는 보내지 않는다', async () => {
     await enterRoom({ kind: 'public', map: 'parkseung' });
+    net.sent = [];
     useProgressStore.getState().update((p) => ({ ...p, churu: p.churu + 1 }));
     expect(net.sent).toEqual([]);
     const outfit = { ...DEFAULT_OUTFIT, top: 'top_short_white' };
     useProgressStore.getState().update((p) => ({ ...p, outfit }));
     expect(net.sent).toEqual([['profile', { outfit, level: 1, gender: 'female' }]]);
+  });
+
+  test('붙자마자 지금 단계·옷·성별·북어를 보낸다(재접속한 자리는 서버가 옛 값을 들고 있다)', async () => {
+    useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 850, bugeo: 0 }));
+    await enterRoom({ kind: 'public', map: 'parkseung' });
+    expect(net.sent).toEqual([
+      ['holding', { bugeo: false }],
+      ['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }],
+    ]);
+  });
+
+  test('끊겼다가 다시 붙으면 그사이 바뀐 단계를 다시 보낸다', async () => {
+    await enterRoom({ kind: 'public', map: 'parkseung' });
+    for (const cb of [...statusListeners]) cb('reconnecting');
+    useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 850 }));
+    net.sent = [];
+    for (const cb of [...statusListeners]) cb('connected');
+    expect(net.sent).toEqual([
+      ['holding', { bugeo: true }],
+      ['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }],
+    ]);
   });
 });
