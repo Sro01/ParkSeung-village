@@ -21,6 +21,8 @@ export const playerProgressSchema = z.object({
   bugeo: count,
   churu: count,
   affinityPoints: count,
+  // 단계 상승 북어 보너스를 이미 받은 가장 높은 단계. 벌점으로 내려갔다 다시 올라도 같은 단계 보너스는 한 번만
+  affinityBonusLevel: count.default(0),
   affinityDay: z.object({
     dayKey: z.string(),
     gained: count,
@@ -54,6 +56,7 @@ export function createProgress(
     bugeo: STARTING_BUGEO,
     churu: 0,
     affinityPoints: 0,
+    affinityBonusLevel: 0,
     affinityDay: { dayKey: '', gained: 0, perInteraction: {} },
     biteMarks: [],
     ownedItems: [DEFAULT_OUTFIT.top, DEFAULT_OUTFIT.bottom],

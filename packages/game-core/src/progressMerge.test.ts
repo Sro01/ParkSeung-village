@@ -130,6 +130,25 @@ describe('mergeProgress', () => {
   });
 });
 
+describe('affinityBonusLevel 병합', () => {
+  const a = base({ affinityBonusLevel: 2, updatedAt: 100 });
+  const b = base({ affinityBonusLevel: 4, updatedAt: 50 });
+
+  test('mergeProgress·mergeBackup은 큰 값(updatedAt과 무관)', () => {
+    expect(mergeProgress(a, b).affinityBonusLevel).toBe(4);
+    expect(mergeProgress(b, a).affinityBonusLevel).toBe(4);
+    expect(mergeBackup(a, b).affinityBonusLevel).toBe(4);
+    expect(mergeBackup(b, a).affinityBonusLevel).toBe(4);
+  });
+
+  test('absorbServerProgress는 서버가 더 크면 받고, 같으면 그대로 둔다', () => {
+    const server = { ...a, affinityBonusLevel: 5 };
+    expect(absorbServerProgress(a, server).affinityBonusLevel).toBe(5);
+    expect(absorbServerProgress(b, a).affinityBonusLevel).toBe(4);
+    expect(absorbServerProgress(a, a)).toBe(a);
+  });
+});
+
 describe('mergeBackup (서버 백업 저장)', () => {
   const stored = base({
     playerId: 'p',

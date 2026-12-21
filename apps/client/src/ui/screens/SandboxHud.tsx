@@ -1,4 +1,3 @@
-import { levelForPoints } from '@psv/game-core';
 import { MAPS } from '@psv/shared';
 import {
   BookOpen,
@@ -21,12 +20,12 @@ import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/h
 import { useProgressStore } from '@/store/progress';
 import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
-import { cn } from '@/ui/cn';
 import { ActionButton } from '@/ui/components/ActionButton';
 import { HudChip, HudChipSep } from '@/ui/components/HudChip';
 import { IconButton } from '@/ui/components/IconButton';
 import { ListRow } from '@/ui/components/ListRow';
 import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
+import { AffinityBar } from './AffinityBar';
 import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
 import { Minimap, type MinimapHandle } from './Minimap';
@@ -120,7 +119,6 @@ function MenuDrawer() {
   const openCollection = useSessionStore((s) => s.openCollection);
   const points = useProgressStore((s) => s.progress?.affinityPoints ?? 0);
   const bugeo = useProgressStore((s) => s.progress?.bugeo ?? 0);
-  const level = levelForPoints(points);
   // 항목을 골라 닫을 때는 여는 버튼으로 포커스를 돌리지 않는다(곧 열릴 화면·대화상자가 가져간다)
   const chose = useRef(false);
   const choose = (run: () => void) => () => {
@@ -143,15 +141,8 @@ function MenuDrawer() {
           chose.current = false;
         }}
       >
-        <div className="flex flex-wrap items-center gap-2 px-2 pt-1 pb-2 text-caption text-fg-dim">
-          <span
-            className={cn(
-              'rounded-chip px-1.5 py-0.5 font-semibold',
-              level.level === 7 ? 'bg-accent text-on-accent' : 'bg-fg/10 text-fg',
-            )}
-          >
-            {level.name}
-          </span>
+        <div className="flex flex-col gap-1 px-2 pt-1 pb-2 text-caption text-fg-dim">
+          <AffinityBar points={points} />
           <span>🐟 북어 {bugeo}개</span>
         </div>
         <nav aria-label="메뉴 항목" className="flex min-h-0 flex-1 flex-col overflow-y-auto">

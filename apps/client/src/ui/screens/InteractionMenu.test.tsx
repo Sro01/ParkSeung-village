@@ -1,5 +1,6 @@
+import { dayKey } from '@psv/game-core';
 import { INTERACTIONS, createProgress, type InteractionDef, type PlayerProgress } from '@psv/shared';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as catStore from '@/store/cat';
@@ -47,6 +48,42 @@ describe('InteractionMenu', () => {
     expect(choose).toHaveBeenCalledWith(expect.objectContaining({ id: 'pat', kind: 'interact' }));
   });
 
+  test('머리에 단계 이름·진행 바·다음 단계까지를 보이고, 누르면 친밀도 패널이 열린다', async () => {
+    seed({ affinityPoints: 130 });
+    render(<InteractionMenu />);
+    const user = userEvent.setup();
+    expect(screen.getByText('북어 셔틀')).toBeTruthy();
+    expect(screen.getByText("다음 ‘캔따개’까지 110")).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: '친밀도 진행' }).getAttribute('aria-valuenow')).toBe('8');
+    expect(screen.queryByText('오늘 0/60')).toBeNull();
+    await user.click(button(/북어 셔틀/));
+    expect(screen.getByText('오늘 0/60')).toBeTruthy();
+  });
+
+  test('오늘 얻은 양은 저장된 날이 오늘일 때만 센다', async () => {
+    seed({ affinityDay: { dayKey: dayKey(Date.now()), gained: 17, perInteraction: {} } });
+    render(<InteractionMenu />);
+    await userEvent.setup().click(button(/낯선 주민/));
+    expect(screen.getByText('오늘 17/60')).toBeTruthy();
+  });
+
+  test('7단계는 "집사 ✓"만 보이고 다음 단계 줄이 없다', () => {
+    seed({ affinityPoints: 900 });
+    render(<InteractionMenu />);
+    expect(screen.getByText('집사 ✓')).toBeTruthy();
+    expect(screen.queryByText(/까지/)).toBeNull();
+  });
+
+  test('메뉴가 닫히면 패널도 닫힌다', async () => {
+    render(<InteractionMenu />);
+    await userEvent.setup().click(button(/낯선 주민/));
+    expect(screen.getByText('오늘 0/60')).toBeTruthy();
+    act(() => useCatStore.setState({ menuOpen: false }));
+    expect(screen.queryByText('오늘 0/60')).toBeNull();
+    act(() => useCatStore.setState({ menuOpen: true }));
+    expect(screen.queryByText('오늘 0/60')).toBeNull();
+  });
+
   test('북어가 없으면 막고 보유 수 0을 보인다', () => {
     seed({ bugeo: 0 });
     render(<InteractionMenu />);
@@ -63,6 +100,7 @@ describe('InteractionMenu', () => {
     useCatStore.setState({ status: { ...EMPTY_STATUS, chased: true } });
     render(<InteractionMenu />);
     expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      null,
       '북어 드리기',
       '메뉴 닫기',
     ]);

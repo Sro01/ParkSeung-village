@@ -15,6 +15,7 @@ import {
   revealDecision,
   reduceCatMessage,
   sameAction,
+  todayGained,
   type CatMessage,
   type FlowContext,
   type MenuContext,
@@ -222,7 +223,40 @@ describe('reduceCatMessage', () => {
     expect(r.progress.affinityPoints).toBe(42);
     expect(r.notices).toContainEqual({ kind: 'gain', amount: 4 });
     const up = r.notices.find((n) => n.kind === 'levelUp');
-    expect(up).toEqual({ kind: 'levelUp', level: 2, name: '츄르 셔틀', unlocked: ['츄르 주기', '머리 쓰다듬기'] });
+    expect(up).toEqual({
+      kind: 'levelUp',
+      level: 2,
+      name: '츄르 셔틀',
+      unlocked: ['츄르 주기', '머리 쓰다듬기'],
+      bugeo: 2,
+    });
+  });
+
+  it('affinityGrant: 단계가 오르면 같은 진행 안에서 북어 보너스(단계 수)를 더하고, 안 오르면 그대로', () => {
+    const same = run(progress({ affinityPoints: 230, bugeo: 3 }), { type: 'affinityGrant', source: 'pat' });
+    expect(same.progress.affinityPoints).toBe(233);
+    expect(same.progress.bugeo).toBe(3);
+    expect(same.notices.some((n) => n.kind === 'levelUp')).toBe(false);
+    const cross = run(progress({ affinityPoints: 238, bugeo: 3 }), { type: 'affinityGrant', source: 'pat' });
+    expect(cross.progress.affinityPoints).toBe(241);
+    expect(cross.progress.bugeo).toBe(3 + 4);
+    expect(cross.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, bugeo: 4 });
+  });
+
+  it('affinityGrant: 보너스를 이미 받은 단계로 다시 오르면 카드는 뜨되 북어는 더하지 않는다', () => {
+    const r = run(progress({ affinityPoints: 238, bugeo: 3, affinityBonusLevel: 4 }), {
+      type: 'affinityGrant',
+      source: 'pat',
+    });
+    expect(r.progress.bugeo).toBe(3);
+    expect(r.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, bugeo: 0 });
+  });
+
+  it('todayGained: 저장된 날이 오늘이 아니면 0', () => {
+    const now = Date.UTC(2026, 11, 15, 3, 0);
+    const day = { dayKey: dayKey(now), gained: 17, perInteraction: {} };
+    expect(todayGained({ affinityDay: day }, now)).toBe(17);
+    expect(todayGained({ affinityDay: { ...day, dayKey: '2026-12-14' } }, now)).toBe(0);
   });
 
   it('쫓기는 중의 affinityGrant는 반영하지 않는다(방어)', () => {

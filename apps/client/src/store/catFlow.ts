@@ -35,9 +35,19 @@ const ITEM_NAMES = { bugeo: '북어', churu: '츄르' } as const;
 
 const levelName = (level: number) => AFFINITY_LEVELS.find((l) => l.level === level)?.name ?? '';
 
+/** 저장된 날이 오늘(KST)이 아니면 받은 것이 없다고 본다 */
+function todayDay(p: Pick<PlayerProgress, 'affinityDay'>, nowMs: number): PlayerProgress['affinityDay'] | null {
+  return p.affinityDay.dayKey === dayKey(nowMs) ? p.affinityDay : null;
+}
+
 /** 오늘(KST) 그 출처로 친밀도를 받은 횟수. 저장된 날이 오늘이 아니면 0 */
 export function todayCount(p: PlayerProgress, source: AffinitySource, nowMs: number): number {
-  return p.affinityDay.dayKey === dayKey(nowMs) ? (p.affinityDay.perInteraction[source] ?? 0) : 0;
+  return todayDay(p, nowMs)?.perInteraction[source] ?? 0;
+}
+
+/** 오늘(KST) 얻은 친밀도 합. 저장된 날이 오늘이 아니면 0 */
+export function todayGained(p: Pick<PlayerProgress, 'affinityDay'>, nowMs: number): number {
+  return todayDay(p, nowMs)?.gained ?? 0;
 }
 
 // ---- 상호작용 메뉴 ----
@@ -226,7 +236,7 @@ export type CatMessage =
 export type CatNotice =
   | { kind: 'toast'; text: string }
   | { kind: 'gain'; amount: number }
-  | { kind: 'levelUp'; level: number; name: string; unlocked: string[] }
+  | { kind: 'levelUp'; level: number; name: string; unlocked: string[]; bugeo: number }
   /** 팡팡 창이 열렸다: 연타 UI를 띄운다 */
   | { kind: 'patMash'; reason: 'pat' | 'bugeo' };
 
@@ -282,17 +292,17 @@ export function reduceCatMessage(
       if (ctx.chased) return { progress: p, notices };
       const r = applyAffinity(p, msg.source, ctx.nowMs);
       if (r.gained > 0) notices.push({ kind: 'gain', amount: r.gained });
-      if (r.levelUp) {
-        const level = r.levelUp.level;
-        notices.push({
-          kind: 'levelUp',
-          level,
-          name: r.levelUp.name,
-          unlocked: Object.values(INTERACTIONS)
-            .filter((d) => d.minLevel === level)
-            .map((d) => d.label),
-        });
-      }
+      if (!r.levelUp) return { progress: r.progress, notices };
+      const level = r.levelUp.level;
+      notices.push({
+        kind: 'levelUp',
+        level,
+        name: r.levelUp.name,
+        unlocked: Object.values(INTERACTIONS)
+          .filter((d) => d.minLevel === level)
+          .map((d) => d.label),
+        bugeo: r.bonusBugeo,
+      });
       return { progress: r.progress, notices };
     }
 

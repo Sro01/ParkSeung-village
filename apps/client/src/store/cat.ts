@@ -31,7 +31,7 @@ export interface CatFlowState {
   chasePatReady: boolean;
   /** 내가 쫓기기 시작한 시각(Date.now). 배너의 N일째가 여기서 센다 */
   chasedSince: number | null;
-  levelUp: { key: number; level: number; name: string; unlocked: string[] } | null;
+  levelUp: { key: number; level: number; name: string; unlocked: string[]; bugeo: number } | null;
   gain: { key: number; amount: number } | null;
   /** 화면이 띄우고 비우는 짧은 안내 */
   toasts: readonly { key: number; text: string }[];
@@ -127,7 +127,9 @@ function handleMessage(msg: CatMessage): void {
     if (n.kind === 'toast') pushToast(n.text);
     else if (n.kind === 'gain') useCatStore.setState({ gain: { key: ++key, amount: n.amount } });
     else if (n.kind === 'levelUp')
-      useCatStore.setState({ levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked } });
+      useCatStore.setState({
+        levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked, bugeo: n.bugeo },
+      });
     else {
       const chase = useCatStore.getState().status.chased;
       useCatStore.setState({

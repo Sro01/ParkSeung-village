@@ -8,7 +8,13 @@ import {
   createProgress,
 } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
-import { applyAffinity, applyChaseGiveUpPenalty, levelForPoints } from './affinity';
+import {
+  affinityProgress,
+  applyAffinity,
+  applyChaseGiveUpPenalty,
+  levelForPoints,
+  levelUpBugeo,
+} from './affinity';
 import type { AffinitySource } from './affinity';
 
 const KST_DEC15_NOON = Date.UTC(2026, 11, 15, 3, 0);
@@ -46,6 +52,37 @@ describe('levelForPoints', () => {
     expect(levelForPoints(0).name).toBe('낯선 주민');
     expect(levelForPoints(-3).level).toBe(1);
     expect(levelForPoints(1_000_000).level).toBe(7);
+  });
+});
+
+describe('affinityProgress', () => {
+  test('0점: 1단계, 다음은 2단계까지 40, 비율 0', () => {
+    const r = affinityProgress(0);
+    expect([r.level.level, r.next?.level, r.toNext, r.ratio]).toEqual([1, 2, 40, 0]);
+  });
+
+  test('130점: 3단계 안에서 10/120, 4단계까지 110', () => {
+    const r = affinityProgress(130);
+    expect([r.level.level, r.next?.level, r.toNext]).toEqual([3, 4, 110]);
+    expect(r.ratio).toBeCloseTo(10 / 120);
+  });
+
+  test('마지막 단계는 다음이 없고 비율 1', () => {
+    expect(affinityProgress(900)).toMatchObject({ next: null, toNext: 0, ratio: 1 });
+    expect(affinityProgress(850)).toMatchObject({ next: null, ratio: 1 });
+  });
+
+  test('단계 경계 바로 아래는 거의 가득, 경계는 0', () => {
+    expect(affinityProgress(39)).toMatchObject({ toNext: 1 });
+    expect(affinityProgress(39).ratio).toBeCloseTo(39 / 40);
+    expect(affinityProgress(40)).toMatchObject({ toNext: 80, ratio: 0 });
+  });
+});
+
+describe('levelUpBugeo', () => {
+  test('올라간 단계 수만큼', () => {
+    expect(levelUpBugeo(4)).toBe(4);
+    expect(levelUpBugeo(2)).toBe(2);
   });
 });
 
@@ -188,6 +225,39 @@ describe('applyAffinity', () => {
     expect(r.progress.affinityDay.gained).toBe(INTERACTIONS.pat.affinity);
     expect(r.progress.affinityDay.dayKey).toBe('2026-12-16');
     expect(r.progress.affinityDay.perInteraction).toEqual({ pat: 1 });
+  });
+
+  test('단계가 오르면 북어 보너스(단계 수)를 같은 progress에 더하고 받은 단계를 기록한다', () => {
+    const p = { ...fresh(38), bugeo: 3 };
+    const r = applyAffinity(p, 'pat', KST_DEC15_NOON);
+    expect(r.levelUp?.level).toBe(2);
+    expect(r.bonusBugeo).toBe(2);
+    expect(r.progress.bugeo).toBe(5);
+    expect(r.progress.affinityBonusLevel).toBe(2);
+    const same = applyAffinity(fresh(10), 'pat', KST_DEC15_NOON);
+    expect(same.bonusBugeo).toBe(0);
+    expect(same.progress.bugeo).toBe(fresh().bugeo);
+  });
+
+  test('포기 벌점으로 내려갔다 다시 오른 단계는 보너스를 다시 주지 않는다(카드는 뜬다)', () => {
+    const up = applyAffinity({ ...fresh(38), bugeo: 0 }, 'pat', KST_DEC15_NOON);
+    expect(up.progress.affinityPoints).toBe(41);
+    const down = applyChaseGiveUpPenalty(up.progress, KST_DEC15_NOON);
+    expect(down.affinityPoints).toBe(41 - CHASE_GIVEUP_PENALTY);
+    expect(levelForPoints(down.affinityPoints).level).toBe(1);
+    const again = applyAffinity(down, 'giveBugeo', KST_DEC15_NOON);
+    expect(again.levelUp?.level).toBe(2);
+    expect(again.bonusBugeo).toBe(0);
+    expect(again.progress.bugeo).toBe(2);
+    expect(again.progress.affinityBonusLevel).toBe(2);
+  });
+
+  test('이미 받은 단계보다 높은 단계로 처음 오르면 그 단계 보너스를 준다', () => {
+    const p = { ...fresh(118), affinityBonusLevel: 2, bugeo: 0 };
+    const r = applyAffinity(p, 'pat', KST_DEC15_NOON);
+    expect(r.levelUp?.level).toBe(3);
+    expect(r.bonusBugeo).toBe(3);
+    expect(r.progress.affinityBonusLevel).toBe(3);
   });
 
   test('단계 상승 시 levelUp 반환', () => {

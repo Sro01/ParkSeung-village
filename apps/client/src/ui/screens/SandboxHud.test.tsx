@@ -68,6 +68,9 @@ describe('SandboxHud', () => {
     await user.click(screen.getByRole('button', { name: '메뉴' }));
     const drawer = screen.getByRole('dialog', { name: '메뉴' });
     expect(drawer.textContent).toContain('북어 셔틀');
+    expect(drawer.textContent).toContain('다음 ‘캔따개’까지 110');
+    expect(drawer.textContent).toContain('북어 7개');
+    expect(screen.getByRole('progressbar', { name: '친밀도 진행' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '미니맵 크게 보기' })).toBeNull();
     for (const name of ['옷장', '도감', '랭킹', '설정', '나가기']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();

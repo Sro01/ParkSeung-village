@@ -7,11 +7,33 @@ import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 import { IconButton } from '@/ui/components/IconButton';
+import { AffinityBar } from './AffinityBar';
+import { AffinityPanel } from './AffinityPanel';
 
 const ALL_DEFS: readonly InteractionDef[] = Object.values(INTERACTIONS);
 const ITEM_ICON = { bugeo: '🐟', churu: '🍡' } as const;
 
 const nameOf = (item: MenuItem) => (item.note ? `${item.label} (${item.note})` : item.label);
+
+/** 메뉴 머리 한 줄. 누르면 친밀도 패널이 열린다(메뉴가 닫히면 이 컴포넌트와 함께 사라져 다시 열 때 저절로 떠 있지 않다) */
+function AffinityHead({ points, now }: { points: number; now: () => number }) {
+  const [panelOpen, setPanelOpen] = useState(false);
+  return (
+    <>
+      {/* 눌림 영역만 위아래로 넓혀(44px) 줄 높이는 한 줄로 둔다 */}
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={panelOpen}
+        onClick={() => setPanelOpen(true)}
+        className="focus-ring relative cursor-pointer rounded-ui px-1 py-0.5 text-left before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']"
+      >
+        <AffinityBar points={points} />
+      </button>
+      <AffinityPanel open={panelOpen} onOpenChange={setPanelOpen} now={now} />
+    </>
+  );
+}
 
 /**
  * 씅질이 메뉴: 아래 한 줄 스트립. 상호작용 정의를 그대로 돌며 항목을 그린다(정의를 더하면 자동으로 나온다).
@@ -54,6 +76,7 @@ export function InteractionMenu({
         className,
       )}
     >
+      <AffinityHead points={progress.affinityPoints} now={now} />
       {grumpy && (
         <p role="note" className="px-1 text-caption font-semibold text-danger">
           오늘 이장님 기분이 안 좋아 보인다… 맨팔로 만지면 물릴지도

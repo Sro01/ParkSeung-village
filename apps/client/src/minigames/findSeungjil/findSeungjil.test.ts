@@ -355,6 +355,16 @@ describe('게임(가짜 엔진)', () => {
     expect(again.gained).toBe(0);
   });
 
+  it('찾기 성공으로 단계가 오르면 북어 보너스가 들어간다', async () => {
+    useProgressStore.setState({
+      progress: { ...createProgress('p1', '찾는이', 'female', 1), affinityPoints: 38, bugeo: 0 },
+    });
+    await begin({ startAt: south(2.5) });
+    run(FIND_COUNTDOWN_MS + 1000);
+    input.trigger('act');
+    expect(useProgressStore.getState().progress).toMatchObject({ bugeo: 2, affinityBonusLevel: 2 });
+  });
+
   it('힌트 애옹은 작은 애옹을 씅질이 위치에 내고 글자 힌트도 띄운다', async () => {
     await begin({ startAt: { x: 31.5, z: 21.5 } });
     run(FIND_COUNTDOWN_MS + FIRST_HINT_MS + 100);

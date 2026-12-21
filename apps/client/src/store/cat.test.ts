@@ -152,7 +152,11 @@ describe('씅질이 흐름 저장소', () => {
   test('단계가 오르면 새 단계와 새로 열린 상호작용을 알린다', () => {
     useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 38 }));
     net.emit('affinityGrant', { source: 'pat' });
-    expect(useCatStore.getState().levelUp).toMatchObject({ level: 2, name: '츄르 셔틀' });
+    expect(useCatStore.getState().levelUp).toMatchObject({ level: 2, name: '츄르 셔틀', bugeo: 2 });
+    // 보너스는 같은 진행 갱신 안에서 한 번만(처음 북어 2개 + 2)
+    expect(useProgressStore.getState().progress?.bugeo).toBe(4);
+    net.emit('affinityGrant', { source: 'petHead' });
+    expect(useProgressStore.getState().progress?.bugeo).toBe(4);
   });
 
   test('물리면 자국을 기록하고 북어는 그대로', () => {
