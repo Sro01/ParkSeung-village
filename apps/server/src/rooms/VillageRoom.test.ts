@@ -2,9 +2,11 @@ import { defineServer } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import {
+  CHASE_SPEED_FACTOR,
   DEFAULT_OUTFIT,
   isWalkable,
   MAPS,
+  PLAYER_WALK_SPEED,
   ROOM_CLOSE_REPLACED,
   VILLAGE_ROOM,
   type JoinOptions,
@@ -302,18 +304,20 @@ describe('이동', () => {
   });
 
   test('추격 중에는 속도 상한이 0.6배', async () => {
-    const start = openRun(6);
+    // 1초 거리 예산: 추격 중 상한(걷기 속도 × 0.6)은 넘고 평소 상한(걷기 속도)은 안 넘는 거리
+    const dist = PLAYER_WALK_SPEED * (CHASE_SPEED_FACTOR + 1) * 0.5 * 1.25;
+    const start = openRun(Math.ceil(dist) + 2);
     const { a, room, me } = await placed(start);
     me.chased = true;
-    await sleep(500);
-    a.send('move', { x: start.x + 2.2, z: start.z, ry: 0 });
+    await sleep(1000);
+    a.send('move', { x: start.x + dist, z: start.z, ry: 0 });
     await room.waitForMessage('move');
     expect(me.x).toBeCloseTo(start.x, 3);
     me.chased = false;
-    await sleep(300);
-    a.send('move', { x: start.x + 2.2, z: start.z, ry: 0 });
+    await sleep(1000);
+    a.send('move', { x: start.x + dist, z: start.z, ry: 0 });
     await room.waitForMessage('move');
-    expect(me.x).toBeCloseTo(start.x + 2.2, 3);
+    expect(me.x).toBeCloseTo(start.x + dist, 3);
   });
 
   test('모양이 틀린 메시지·모르는 메시지에도 방과 연결이 살아 있다', async () => {

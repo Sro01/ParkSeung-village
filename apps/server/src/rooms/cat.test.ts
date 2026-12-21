@@ -4,11 +4,13 @@ import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import { dailyCatPlan, dayKey } from '@psv/game-core';
 import {
   CHASE_GIVEUP_MS,
+  CHASE_SPEED_FACTOR,
   DEFAULT_OUTFIT,
   EXCLUSIVE_COOLDOWN_MS,
   EXCLUSIVE_MAX_MS,
   isWalkable,
   MAPS,
+  PLAYER_WALK_SPEED,
   VILLAGE_ROOM,
   type CatMood,
   type JoinOptions,
@@ -241,6 +243,8 @@ describe('상호작용', () => {
     const a = await join({ level: 1 });
     const room = serverRoom(a);
     const clock = fakeClock(room);
+    // 합류 지점이 씅질이 곁이면 첫 틱의 첫인사 grant가 섞이므로 먼저 멀리 둔다
+    placeFar(room, a.id);
     clock.tick();
     placeNearCat(room, a.id);
     expect(await interact(a, room, 'scratchChin')).toEqual({
@@ -259,8 +263,9 @@ describe('상호작용', () => {
     const b = await join();
     const room = serverRoom(a);
     const clock = fakeClock(room);
-    clock.tick();
+    placeFar(room, a.id);
     placeFar(room, b.id);
+    clock.tick();
     placeNearCat(room, a.id);
     expect(await interact(a, room, 'giveBugeo')).toEqual({ interaction: 'giveBugeo', ok: true });
     await waitFor(() => (grants(a).includes('giveBugeo') ? true : undefined));
@@ -514,15 +519,18 @@ describe('추격', () => {
     await sleep(100);
     expect(grants(a)).toHaveLength(before);
 
-    // 거리 예산을 거의 다 쓴 뒤 0.5초에 2.2m: 평소 속도면 되지만 추격 중(×0.6)엔 거부
-    const run = openRun(8);
+    // 거리 예산을 거의 다 쓴 뒤 0.5초에 걷기 속도 × 0.625m: 평소 속도면 되지만 추격 중엔 거부
+    const chasedCap = PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR * 1.25;
+    const first = chasedCap - 0.1;
+    const second = PLAYER_WALK_SPEED * 1.25 * 0.5;
+    const run = openRun(Math.ceil(first + second) + 2);
     me.x = run.x;
     me.z = run.z;
-    await send(a, room, 'move', { x: run.x + 2.9, z: run.z, ry: 0 });
-    expect(me.x).toBeCloseTo(run.x + 2.9, 3);
+    await send(a, room, 'move', { x: run.x + first, z: run.z, ry: 0 });
+    expect(me.x).toBeCloseTo(run.x + first, 3);
     clock.advance(500);
-    await send(a, room, 'move', { x: run.x + 5.1, z: run.z, ry: 0 });
-    expect(me.x).toBeCloseTo(run.x + 2.9, 3);
+    await send(a, room, 'move', { x: run.x + first + second, z: run.z, ry: 0 });
+    expect(me.x).toBeCloseTo(run.x + first, 3);
   });
 
   test('다른 주민이 북어를 드리면 해제되고 방 전체에 rescued 토스트, 구한 주민에게 grant', async () => {
