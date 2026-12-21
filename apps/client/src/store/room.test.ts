@@ -2,7 +2,7 @@ import { createProgress, DEFAULT_OUTFIT, type JoinOptions } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
 import { useProgressStore } from './progress';
-import { enterRoom, leaveRoom } from './room';
+import { enterRoom, leaveRoom, useRoomStore } from './room';
 
 const net = vi.hoisted(() => ({
   joinVillage: vi.fn(),
@@ -26,6 +26,7 @@ vi.mock('@/persistence/backupSync', () => ({
 }));
 
 const statusListeners = new Set<Parameters<RoomHandle['onStatus']>[0]>();
+const changeListeners = new Map<string, (value: never) => void>();
 
 function fakeHandle(opts: JoinOptions): RoomHandle {
   return {
@@ -43,7 +44,10 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
     status: 'connected',
     send: (type, payload) => net.sent.push([type, payload]),
     onEvent: () => () => undefined,
-    on: () => () => undefined,
+    on: (event, cb) => {
+      changeListeners.set(event, cb as (value: never) => void);
+      return () => changeListeners.delete(event);
+    },
     onStatus: (cb) => {
       statusListeners.add(cb);
       return () => statusListeners.delete(cb);
@@ -61,6 +65,7 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
 beforeEach(() => {
   net.sent = [];
   statusListeners.clear();
+  changeListeners.clear();
   net.joinVillage.mockReset();
   net.joinVillage.mockImplementation((opts: JoinOptions) => Promise.resolve(fakeHandle(opts)));
   useProgressStore.setState({
@@ -115,5 +120,22 @@ describe('방 안에서 프로필 알리기', () => {
       ['holding', { bugeo: true }],
       ['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }],
     ]);
+  });
+});
+
+describe('마을 요약', () => {
+  test('장식 수는 방이 알려 주는 대로 갱신되고, 나가면 0으로 돌아간다', async () => {
+    await enterRoom({ kind: 'public', map: 'parkseung' });
+    expect(useRoomStore.getState().decorationCount).toBe(0);
+    changeListeners.get('decorations')?.(['deco_0', 'deco_1', 'deco_2'] as never);
+    expect(useRoomStore.getState().decorationCount).toBe(3);
+    await leaveRoom();
+    expect(useRoomStore.getState().decorationCount).toBe(0);
+  });
+
+  test('101동 입장 옵션에 반전 기록(revealSeen)을 싣지 않는다', async () => {
+    useProgressStore.getState().update((p) => ({ ...p, revealSeen: ['ABC234'] }));
+    await enterRoom({ kind: 'public', map: 'dong101' });
+    expect(net.joinVillage.mock.calls[0]?.[0]).not.toHaveProperty('revealSeen');
   });
 });

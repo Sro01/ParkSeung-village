@@ -89,12 +89,9 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
 /** 포털 바닥 표시 가운데에서 이 거리 안이면 행동 버튼이 "○○로"가 된다 */
 export const PORTAL_RADIUS = 2.5;
 
-/**
- * 포털이 열려 있는지: 101동에서는 늘(돌아가는 길), 박승마을은 반전된 친구 마을만.
- * 공개 채널 박승마을은 기본 상태라 숨긴다(공개 101동은 로비에서 들어간다)
- */
+/** 포털이 열려 있는지: 101동에서는 늘(돌아가는 길), 박승마을은 공개 채널(다 열린 마을)과 반전된 친구 마을 */
 export function portalOpen(kind: RoomKind, map: MapId, revealed: boolean): boolean {
-  return map === 'dong101' || (kind === 'friend' && revealed);
+  return map === 'dong101' || kind === 'public' || revealed;
 }
 
 /** 반경 안의 포털이 가는 맵 */

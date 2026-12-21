@@ -59,6 +59,19 @@ describe('SandboxHud', () => {
     expect(document.querySelector('[data-session-id="me"]')).toBeTruthy();
   });
 
+  test('공개 채널은 친구 마을 안내 칩, 친구 마을은 발전도 칩을 보인다', () => {
+    const { unmount } = render(<SandboxHud />);
+    expect(
+      screen.getByRole('button', { name: '친구 마을을 만들면 처음부터 직접 꾸밀 수 있어요' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /우리 마을/ })).toBeNull();
+    unmount();
+    useRoomStore.setState({ kind: 'friend', decorationCount: 4 });
+    render(<SandboxHud />);
+    expect(screen.getByRole('button', { name: '우리 마을 발전도 4/10' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /친구 마을을 만들면/ })).toBeNull();
+  });
+
   test('메뉴 서랍: 단계·북어를 보이고, 항목을 고르면 서랍을 닫고 그 화면을 연다. 여는 동안 미니맵을 내린다', async () => {
     const user = userEvent.setup();
     const openWardrobe = vi.fn();

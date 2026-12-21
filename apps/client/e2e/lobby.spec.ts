@@ -89,6 +89,10 @@ test('공개 채널: 두 주민이 서로 2명을 보고, 문구가 상대 로�
 
   await a.getByRole('button', { name: '공개 채널 입장' }).tap();
   await expect(a.getByTestId('channel-label')).toHaveText(/박승마을 \d+채널/);
+  // 공개 채널은 발전도 칩 대신 친구 마을 안내
+  await expect(
+    a.getByRole('button', { name: '친구 마을을 만들면 처음부터 직접 꾸밀 수 있어요' }),
+  ).toBeVisible();
   await b.getByRole('button', { name: '공개 채널 입장' }).tap();
   await expect(a.getByTestId('player-count')).toHaveText('2명');
   await expect(b.getByTestId('player-count')).toHaveText('2명');

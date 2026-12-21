@@ -134,7 +134,6 @@ function authorize(
   if (!isNicknameAllowed(nickname) || !outfitFitsGender(o.outfit, o.gender)) {
     throw joinError('BAD_OPTIONS');
   }
-  const { revealSeen, ...rest } = o;
   let code: string | null = null;
   if (o.kind === 'friend') {
     // 주소를 모르면(index.ts를 거치지 않은 연결) playerId로라도 센다
@@ -151,18 +150,8 @@ function authorize(
     if (o.map === 'dong101' && village.revealedAt === null) throw joinError('NOT_REVEALED');
     // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
     if (openVillageRoom(code, o.map)?.hasReachedMaxClients()) throw joinError('VILLAGE_FULL');
-  } else if (o.map === 'dong101' && !anyRevealed(db, revealSeen ?? [])) {
-    // 기기 진행만 믿지 않고, 본 적 있다는 마을 중 하나라도 실제로 반전됐는지 DB로 확인한다
-    throw joinError('NOT_REVEALED');
   }
-  return { ...rest, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
-}
-
-function anyRevealed(db: Db, codes: readonly string[]): boolean {
-  return codes.some((raw) => {
-    const code = normalizeCode(raw, VILLAGE_CODE_LENGTH);
-    return code !== null && (getVillage(db, code)?.revealedAt ?? null) !== null;
-  });
+  return { ...o, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
 }
 
 // 친구 마을 코드 → 열려 있는 방들(박승마을·101동). 점수 알림과 정원 검사에 쓴다.
@@ -248,6 +237,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (this.code === null) {
       this.#channel = takeChannelNumber(o.map);
       this.state.channelLabel = `${mapLabel} ${this.#channel}채널`;
+      // 공개 채널은 다 열린 마을: 장식은 전부, 반전 연출(state.revealed)은 친구 마을 전용
+      for (const deco of VILLAGE_DECORATIONS) this.state.decorations.push(deco.id);
     } else {
       // 동시에 들어온 두 요청이 정원 검사를 함께 통과해도 같은 마을·맵의 두 번째 방은 만들지 않는다
       if (openVillageRoom(this.code, o.map)) throw joinError('VILLAGE_FULL');
@@ -444,7 +435,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     for (const sessionId of [...this.members.keys()]) this.removeMember(sessionId);
   }
 
-  /** 공개 채널은 기본 상태(장식 없음, 반전 전). 친구 마을은 DB의 판 수·반전 여부로 되살린다. */
+  /** 친구 마을은 DB의 판 수·반전 여부로 되살린다. */
   private restoreVillage(code: string): void {
     const village = getVillage(this.db, code);
     if (!village) return;

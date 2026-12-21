@@ -1,9 +1,10 @@
-import { MINIGAMES } from '@psv/shared';
+import { MINIGAMES, VILLAGE_REVEAL_PLAYS } from '@psv/shared';
 import { Fish, Home, RotateCcw, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import type { RankingScope } from '@/net/api';
 import { useProgressStore } from '@/store/progress';
 import { useSessionStore, type MinigameOutcome } from '@/store/session';
+import { josaIGa } from '@/text/josa';
 import { GameButton } from '@/ui/components/GameButton';
 import { Panel } from '@/ui/components/Panel';
 import { SectionTitle } from '@/ui/components/SectionTitle';
@@ -17,6 +18,17 @@ const SUBMIT_TEXT: Record<MinigameOutcome['submit'], string | null> = {
   offline: '서버에 연결하지 못해 기록은 이 기기에만 남았어요',
 };
 
+/** 이번 판이 마을에 쌓인 결과 한 줄. 서버가 정산한 판에만 있다(오프라인이면 어느 마을에 쌓였는지 모른다) */
+function villageNote(outcome: MinigameOutcome): string | null {
+  if (outcome.submit !== 'accepted') return null;
+  const { village } = outcome;
+  // 마을 코드를 보냈는데 서버가 쌓지 않았으면(구성원 아님 등) 마을이 있는 사람에게 틀린 안내라 숨긴다
+  if (!village) return outcome.villageCodeSent ? null : '친구 마을을 만들면 판마다 마을이 꾸며져요';
+  if (village.decorationName === null) return `${village.code} 마을 발전도 +1`;
+  const { code, decorationName, plays } = village;
+  return `${code} 마을에 ${decorationName}${josaIGa(decorationName)} 생겼어요 (${plays}/${VILLAGE_REVEAL_PLAYS})`;
+}
+
 /** 결과: 왼쪽 이번 점수·보상·버튼, 오른쪽 랭킹 요약. 주 행동은 "마을로" */
 export function MinigameResult() {
   const outcome = useSessionStore((s) => s.lastOutcome);
@@ -29,6 +41,7 @@ export function MinigameResult() {
   const { id, score, submit } = outcome;
   const settled = submit === 'accepted' || submit === 'offline';
   const note = SUBMIT_TEXT[submit];
+  const village = villageNote(outcome);
 
   return (
     <div className="flex h-full items-center justify-center p-(--edge)">
@@ -62,6 +75,11 @@ export function MinigameResult() {
               {settled ? `+${outcome.bugeo}` : '-'}
             </dd>
           </dl>
+          {village && (
+            <p data-testid="result-village" className="text-center text-caption break-keep text-fg">
+              {village}
+            </p>
+          )}
           {note && (
             <p role="status" className="text-center text-caption text-fg-dim">
               {note}

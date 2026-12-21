@@ -11,7 +11,6 @@ import {
   decideAction,
   decorationToast,
   interactionMenu,
-  josaIGa,
   revealDecision,
   reduceCatMessage,
   sameAction,
@@ -361,15 +360,6 @@ describe('포털 버튼', () => {
 });
 
 describe('장식 안내', () => {
-  it('받침이 있으면 "이", 없으면 "가"', () => {
-    expect(josaIGa('화단')).toBe('이');
-    expect(josaIGa('풍선 다발')).toBe('이');
-    expect(josaIGa('깃발')).toBe('이');
-    expect(josaIGa('전광판 사진 교체')).toBe('가');
-    expect(josaIGa('꽃가루')).toBe('가');
-    expect(josaIGa('LED')).toBe('이(가)');
-  });
-
   it('장식 id로 "마을에 ○○이(가) 생겼다!"', () => {
     expect(decorationToast('deco_0')).toBe('마을에 화단이 생겼다!');
     expect(decorationToast('deco_4')).toBe('마을에 꽃가루가 생겼다!');

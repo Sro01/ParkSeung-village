@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { portalOpen } from '@/render/sandbox/sandboxRules';
 import { useCatStore } from '@/store/cat';
 import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
@@ -31,6 +32,7 @@ import { ChatPanel } from './ChatPanel';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
+import { VillageChip } from './VillagePanel';
 
 /**
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
@@ -40,6 +42,7 @@ import { RevealOverlay } from './RevealOverlay';
  */
 export function SandboxHud() {
   const mapId = useRoomStore((s) => s.mapId);
+  const kind = useRoomStore((s) => s.kind);
   const revealed = useRoomStore((s) => s.revealed);
   const selfId = useRoomStore((s) => s.selfId);
   const revealing = useSandboxHud((s) => s.reveal !== null);
@@ -65,16 +68,19 @@ export function SandboxHud() {
       data-session-id={selfId ?? undefined}
       className="pointer-events-none relative h-full w-full select-none"
     >
-      <div className="absolute top-(--edge) left-(--edge) flex items-center gap-2">
-        <MenuDrawer />
-        <InfoChip />
+      <div className="absolute top-(--edge) left-(--edge) flex flex-col items-start gap-0.5">
+        <div className="flex items-center gap-2">
+          <MenuDrawer />
+          <InfoChip />
+        </div>
+        <VillageChip />
       </div>
       {/* 서랍이 오른쪽을 덮는 동안은 같은 자리의 미니맵을 내린다(펼침 상태는 그대로) */}
       {!menuOpen && (
         <Minimap
           ref={minimapRef}
           map={MAPS[mapId]}
-          portalsOpen={revealed || mapId === 'dong101'}
+          portalsOpen={kind !== null && portalOpen(kind, mapId, revealed)}
           className="absolute top-(--edge) right-(--edge)"
         />
       )}

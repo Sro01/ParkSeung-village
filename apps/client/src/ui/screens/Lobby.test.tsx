@@ -49,7 +49,7 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
   };
 }
 
-function seedProgress(patch: { villageCodes?: string[]; revealSeen?: string[] } = {}) {
+function seedProgress(patch: { villageCodes?: string[] } = {}) {
   useProgressStore.setState({
     progress: { ...createProgress('p-1', '고양이집사', 'female', 1), ...patch },
   });
@@ -124,13 +124,15 @@ describe('로비', () => {
     expect(useProgressStore.getState().progress?.villageCodes).toEqual(['ABC234']);
   });
 
-  test('반전을 본 적이 있어야 "101동 앞마당"이 보인다', () => {
-    const { unmount } = render(<Lobby />);
-    expect(screen.queryByRole('button', { name: /101동 앞마당/ })).toBe(null);
-    unmount();
-    seedProgress({ revealSeen: ['ABC234'] });
+  test('반전을 본 적이 없어도 "101동 앞마당"으로 들어갈 수 있다', async () => {
+    net.joinVillage.mockImplementationOnce((opts: JoinOptions) =>
+      Promise.resolve(fakeHandle(opts)),
+    );
+    const user = userEvent.setup();
     render(<Lobby />);
-    expect(screen.getByRole('button', { name: /101동 앞마당/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /101동 앞마당/ }));
+    await vi.waitFor(() => expect(useSessionStore.getState().screen).toBe('sandbox'));
+    expect(net.joinVillage.mock.calls[0]?.[0]).toMatchObject({ kind: 'public', map: 'dong101' });
   });
 
   test('서버 버전이 다르면 새로고침 안내', async () => {
@@ -142,15 +144,16 @@ describe('로비', () => {
   });
 
   test('101동이 안 열렸거나 마을이 꽉 찼으면 그 이유를 알린다', async () => {
-    seedProgress({ revealSeen: ['ABC234'] });
     net.joinVillage.mockRejectedValueOnce(new Error('NOT_REVEALED'));
     const user = userEvent.setup();
     render(<Lobby />);
-    await user.click(screen.getByRole('button', { name: /101동 앞마당/ }));
+    await user.type(screen.getByLabelText('마을 코드'), 'abc-234');
+    await user.click(screen.getByRole('button', { name: '코드로 입장' }));
     expect((await screen.findByRole('alert')).textContent).toContain(
       '아직 101동이 열리지 않은 마을이에요',
     );
     net.joinVillage.mockRejectedValueOnce(new Error('VILLAGE_FULL'));
+    await user.clear(screen.getByLabelText('마을 코드'));
     await user.type(screen.getByLabelText('마을 코드'), 'abc-234');
     await user.click(screen.getByRole('button', { name: '코드로 입장' }));
     expect((await screen.findByRole('alert')).textContent).toContain('마을이 꽉 찼어요');

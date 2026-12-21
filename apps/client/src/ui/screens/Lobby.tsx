@@ -59,7 +59,6 @@ const formatCode = (code: string) => `${code.slice(0, 3)}-${code.slice(3)}`;
 export function Lobby() {
   const nickname = useProgressStore((s) => s.progress?.nickname);
   const villageCodes = useProgressStore((s) => s.progress?.villageCodes);
-  const revealSeen = useProgressStore((s) => (s.progress?.revealSeen.length ?? 0) > 0);
   const closeReason = useRoomStore((s) => s.closeReason);
   const connecting = useRoomStore((s) => s.status === 'connecting');
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
@@ -135,16 +134,14 @@ export function Lobby() {
             <Users aria-hidden />
             공개 채널 입장
           </GameButton>
-          {revealSeen && (
-            <GameButton
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void join('public', 'dong101')}
-            >
-              <Building2 aria-hidden />
-              101동 앞마당
-            </GameButton>
-          )}
+          <GameButton
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void join('public', 'dong101')}
+          >
+            <Building2 aria-hidden />
+            101동 앞마당
+          </GameButton>
           {closeReason && (
             <p
               role="status"

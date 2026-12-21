@@ -9,7 +9,6 @@ import {
   MAP_COORD_MAX,
   outfitFitsGender,
   outfitSchema,
-  REVEAL_SEEN_MAX,
   ROOM_JOIN_ERRORS,
 } from './messages';
 import { DEFAULT_OUTFIT } from './wardrobe';
@@ -227,19 +226,10 @@ describe('반전·101동', () => {
     level: 1,
   };
 
-  test('입장 옵션 revealSeen은 선택, 문자열 배열', () => {
-    expect(joinOptionsSchema.parse(base).revealSeen).toBeUndefined();
-    expect(joinOptionsSchema.parse({ ...base, revealSeen: ['ABC234'] }).revealSeen).toEqual([
-      'ABC234',
-    ]);
-    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: 'ABC234' }).success).toBe(false);
-    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: [1] }).success).toBe(false);
-  });
-
-  test('revealSeen은 길이 상한까지만', () => {
-    const many = Array.from({ length: REVEAL_SEEN_MAX + 1 }, () => 'ABC234');
-    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: many.slice(1) }).success).toBe(true);
-    expect(joinOptionsSchema.safeParse({ ...base, revealSeen: many }).success).toBe(false);
+  test('옛 클라이언트가 보내는 revealSeen은 거절하지 않고 버린다', () => {
+    const parsed = joinOptionsSchema.safeParse({ ...base, revealSeen: ['ABC234'] });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && 'revealSeen' in parsed.data).toBe(false);
   });
 
   test('새 입장 오류', () => {

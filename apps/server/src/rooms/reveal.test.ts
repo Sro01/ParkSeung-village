@@ -167,7 +167,7 @@ describe('발전도 → 열린 방', () => {
     expect(serverRoom(town).state.decorations.toArray()).toEqual(decoIds(6));
     expect(serverRoom(dong).state.decorations.toArray()).toEqual(decoIds(6));
     expect(serverRoom(otherRoom).state.decorations.toArray()).toEqual(decoIds(2));
-    expect(serverRoom(pub).state.decorations.toArray()).toEqual([]);
+    expect(serverRoom(pub).state.decorations.toArray()).toEqual(decoIds(10));
     expect(serverRoom(pub).state.revealed).toBe(false);
     expect(serverRoom(pub).state.code).toBe('');
   });
@@ -234,33 +234,28 @@ describe('101동 입장', () => {
     expect(dong.client.state.revealed).toBe(true);
   });
 
-  test('공개 채널: revealSeen에 실제로 반전된 마을이 있어야 입장', async () => {
-    const revealed = village(10, Date.now());
-    const notYet = village(4);
-    expect(await joinError({ kind: 'public', map: 'dong101' })).toBe('NOT_REVEALED');
-    expect(await joinError({ kind: 'public', map: 'dong101', revealSeen: [] })).toBe(
-      'NOT_REVEALED',
-    );
-    expect(
-      await joinError({
-        kind: 'public',
-        map: 'dong101',
-        revealSeen: [notYet, 'ZZZZZZ', 'ABC0DE', '???'],
-      }),
-    ).toBe('NOT_REVEALED');
-    const ok = await join({
-      kind: 'public',
-      map: 'dong101',
-      revealSeen: ['ZZZZZZ', revealed.toLowerCase()],
-    });
+  test('공개 채널 101동은 옵션 없이 누구나 입장', async () => {
+    const ok = await join({ kind: 'public', map: 'dong101' });
     expect(ok.client.state.channelLabel).toBe('101동 1채널');
     expect(ok.client.state.revealed).toBe(false);
-    expect(ok.client.state.decorations.toArray()).toEqual([]);
   });
 
-  test('박승마을 공개 채널은 revealSeen과 상관없다', async () => {
+  test('옛 클라이언트가 revealSeen을 보내도 입장은 막히지 않는다', async () => {
+    const legacy = {
+      kind: 'public',
+      map: 'dong101',
+      revealSeen: ['ZZZZZZ'],
+    } as Partial<JoinOptions>;
+    const ok = await join(legacy);
+    expect(ok.client.state.channelLabel).toBe('101동 1채널');
+  });
+
+  test('공개 채널 박승마을은 장식이 모두 있고 반전 연출은 켜지지 않는다', async () => {
     const pub = await join({ kind: 'public' });
     expect(pub.client.state.channelLabel).toMatch(/^박승마을 \d+채널$/);
+    expect(pub.client.state.decorations.toArray()).toEqual(decoIds(10));
+    expect(pub.client.state.revealed).toBe(false);
+    expect(pub.reveals).toEqual([]);
   });
 });
 

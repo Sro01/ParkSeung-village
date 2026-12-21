@@ -175,10 +175,10 @@ describe('turnToward', () => {
 });
 
 describe('포털', () => {
-  it('친구 마을이 반전됐을 때만 박승마을 포털이 열리고, 101동에서는 늘 열린다', () => {
+  it('공개 채널은 늘 열려 있고, 친구 마을은 반전됐을 때만 박승마을 포털이 열린다. 101동에서는 늘 열린다', () => {
     expect(portalOpen('friend', 'parkseung', true)).toBe(true);
     expect(portalOpen('friend', 'parkseung', false)).toBe(false);
-    expect(portalOpen('public', 'parkseung', true)).toBe(false);
+    expect(portalOpen('public', 'parkseung', false)).toBe(true);
     expect(portalOpen('public', 'dong101', false)).toBe(true);
     expect(portalOpen('friend', 'dong101', true)).toBe(true);
   });

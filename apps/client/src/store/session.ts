@@ -1,5 +1,5 @@
 import { isPlausibleScore } from '@psv/game-core';
-import type { MapId, MinigameId, RoomKind } from '@psv/shared';
+import { VILLAGE_DECORATIONS, type MapId, type MinigameId, type RoomKind } from '@psv/shared';
 import { create } from 'zustand';
 import { applyPlayReward, bugeoReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
 import { api } from '@/net/api';
@@ -41,6 +41,10 @@ export interface MinigameOutcome {
   newRecord: boolean;
   bugeo: number;
   rankGlobal: number | null;
+  /** 이번 판이 쌓인 친구 마을. 쌓일 마을이 없었거나 서버가 받지 않았으면 null */
+  village: { code: string; plays: number; decorationName: string | null } | null;
+  /** 점수와 함께 친구 마을 코드를 보냈는지(village가 null이어도 마을이 있는 사람과 없는 사람을 가른다) */
+  villageCodeSent: boolean;
 }
 
 interface SessionState {
@@ -184,6 +188,8 @@ function finishMinigame(id: MinigameId, score: number, durationMs: number, token
     newRecord: false,
     bugeo: 0,
     rankGlobal: null,
+    village: null,
+    villageCodeSent: false,
   };
   useSessionStore.setState({ screen: 'minigameResult', minigame: null, lastOutcome: outcome });
   void submitOutcome(outcome, token);
@@ -224,8 +230,25 @@ async function submitOutcome(outcome: MinigameOutcome, token: number): Promise<v
     settle({ submit: 'offline', newRecord, bugeo });
     return;
   }
-  // 마을 발전(장식·반전)은 서버가 열린 방 상태에 바로 반영하고 샌드박스가 그 변화로 연출한다(여기서는 쓰지 않는다)
-  const { rankGlobal } = res.data;
-  settle({ submit: 'accepted', newRecord, bugeo, rankGlobal: rankGlobal ?? null });
+  // 마을 발전(장식·반전)은 서버가 열린 방 상태에 바로 반영하고 샌드박스가 그 변화로 연출한다. 여기서는 결과 화면 안내만 만든다
+  const { rankGlobal, village } = res.data;
+  settle({
+    submit: 'accepted',
+    newRecord,
+    bugeo,
+    rankGlobal: rankGlobal ?? null,
+    villageCodeSent: villageCode !== undefined,
+    village:
+      village && villageCode
+        ? {
+            code: villageCode,
+            plays: village.plays,
+            decorationName:
+              village.decorationIndex === null
+                ? null
+                : (VILLAGE_DECORATIONS[village.decorationIndex]?.name ?? null),
+          }
+        : null,
+  });
   refreshRankings(id);
 }

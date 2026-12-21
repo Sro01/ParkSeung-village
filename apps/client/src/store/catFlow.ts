@@ -1,5 +1,6 @@
 import { affinityGain, applyAffinity, applyChaseGiveUpPenalty, levelForPoints } from '@psv/game-core';
 import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
+import { josaIGa } from '@/text/josa';
 import {
   AFFINITY_LEVELS,
   INTERACTIONS,
@@ -177,14 +178,6 @@ export function sameAction(a: SandboxAction | null, b: SandboxAction | null): bo
 }
 
 // ---- 마을 장식·반전 ----
-
-/** 받침이 있으면 "이", 없으면 "가"(한글이 아니면 "이(가)") */
-export function josaIGa(word: string): string {
-  const last = word.trimEnd().at(-1);
-  const code = last ? last.charCodeAt(0) - 0xac00 : -1;
-  if (code < 0 || code > 11171) return '이(가)';
-  return code % 28 === 0 ? '가' : '이';
-}
 
 /** 새로 생긴 장식 안내. 모르는 id면 null */
 export function decorationToast(id: string): string | null {

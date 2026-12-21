@@ -65,6 +65,8 @@ export interface RoomSummary {
   residents: Readonly<Record<string, string>>;
   playerCount: number;
   revealed: boolean;
+  /** 마을에 생긴 장식 수(공개 채널은 늘 전부) */
+  decorationCount: number;
   chatLog: readonly ChatEntry[];
   /** 숨긴 주민의 공개 id. 공개 id가 방마다 바뀌어 저장할 수 없으므로 이 방에 있는 동안만 유지한다 */
   blocked: readonly string[];
@@ -81,6 +83,7 @@ const EMPTY: RoomSummary = {
   residents: {},
   playerCount: 0,
   revealed: false,
+  decorationCount: 0,
   chatLog: [],
   blocked: [],
 };
@@ -93,7 +96,7 @@ let joinSeq = 0;
 let chatKey = 0;
 
 function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
-  const opts: JoinOptions & { revealSeen?: string[] } = {
+  return {
     kind: req.kind,
     map: req.map,
     ...(req.kind === 'friend' ? { code: req.code ?? '' } : {}),
@@ -104,9 +107,6 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     level: levelForPoints(p.affinityPoints).level,
     holdingBugeo: p.bugeo > 0,
   };
-  // 공개 채널 101동 입장 조건(스펙 5.7)을 서버가 판단할 수 있게 함께 보낸다
-  if (req.map === 'dong101') opts.revealSeen = p.revealSeen;
-  return opts;
 }
 
 /** 진행의 villageCodes에서 그 코드를 맨 뒤(= 가장 최근 마을)로 옮긴다 */
@@ -425,6 +425,7 @@ function bind(h: RoomHandle): void {
     }),
     h.on('playerRemove', (id) => setResident(id, null)),
     h.on('channelLabel', (channelLabel) => useRoomStore.setState({ channelLabel })),
+    h.on('decorations', (ids) => useRoomStore.setState({ decorationCount: ids.length })),
     h.on('revealed', (revealed) => {
       useRoomStore.setState({ revealed });
       if (revealed) considerReveal('enter');

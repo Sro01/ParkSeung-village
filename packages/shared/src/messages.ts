@@ -27,7 +27,7 @@ export const CHAT_MAX_UNITS = CHAT_MAX_LENGTH * 16;
 export const ROOM_JOIN_ERRORS = {
   NO_VILLAGE: { code: 404, message: 'NO_VILLAGE' },
   BAD_OPTIONS: { code: 400, message: 'BAD_OPTIONS' },
-  /** 101동: 친구 마을은 그 마을이 반전 전, 공개 채널은 revealSeen에 실제로 반전된 마을이 없음 */
+  /** 친구 마을 101동: 그 마을이 아직 반전 전(공개 채널 101동은 누구나 들어간다) */
   NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
   /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
   VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
@@ -61,9 +61,6 @@ export function outfitFitsGender(outfit: Outfit, gender: Gender): boolean {
   );
 }
 
-/** 입장 옵션 revealSeen 길이 상한 */
-export const REVEAL_SEEN_MAX = 200;
-
 const levelSchema = z.number().int().min(1).max(AFFINITY_LEVELS.length);
 
 /**
@@ -81,8 +78,6 @@ export const joinOptionsSchema = z.object({
   level: levelSchema,
   /** 북어를 손에 들고 있는지(기기 저장 신고). 3단계 이상이면 씅질이가 먼저 다가온다 */
   holdingBugeo: z.boolean().optional(),
-  /** 반전을 본 마을 코드(기기 진행의 revealSeen). 공개 채널 101동 입장 조건 */
-  revealSeen: z.array(codeInputSchema).max(REVEAL_SEEN_MAX).optional(),
 });
 export type JoinOptions = z.infer<typeof joinOptionsSchema>;
 
