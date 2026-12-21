@@ -77,17 +77,19 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     if (chased && def.needsItem !== 'bugeo') continue;
     const ending = def.exclusive && myExclusive === def.id;
     const count = def.needsItem ? p[def.needsItem] : null;
-    let note: string | null = null;
+    let block: string | null = null;
     const locked = level < def.minLevel;
-    if (locked) note = `${levelName(def.minLevel)}부터`;
-    else if (!ending && count === 0 && def.needsItem) note = `${ITEM_NAMES[def.needsItem]}가 없어요`;
-    else if (!ending && todayCount(p, def.id, ctx.nowMs) >= def.dailyLimit) note = '오늘은 그만';
+    if (locked) block = `${levelName(def.minLevel)}부터`;
+    else if (!ending && count === 0 && def.needsItem) block = `${ITEM_NAMES[def.needsItem]}가 없어요`;
+    // 하루 횟수를 다 써도 할 수 있다. 친밀도만 더 오르지 않는다는 것을 알린다.
+    const spent = !ending && todayCount(p, def.id, ctx.nowMs) >= def.dailyLimit;
+    let note = block ?? (spent ? '친밀도는 내일' : null);
     if (pending) note = pending === def.id ? '요청 중…' : note;
     items.push({
       id: def.id,
       label: ending ? `${def.label.replace(/^같이 /, '').replace(/하기$/, '')} 그만하기` : def.label,
       kind: ending ? 'end' : def.exclusive ? 'request' : 'interact',
-      enabled: pending === null && (ending || note === null),
+      enabled: pending === null && (ending || block === null),
       locked,
       note,
       count,
@@ -241,7 +243,6 @@ const REJECT_TEXT: Readonly<Record<InteractRejectReason, ((id: InteractionId) =>
   level: (id) => `${levelName(INTERACTIONS[id].minLevel)}가 되면 할 수 있어요`,
   distance: () => '조금 더 가까이 가 보자',
   chased: () => '쫓기는 중엔 북어만 드릴 수 있어요',
-  daily: () => '오늘은 그만~ 내일 또 해 드리자',
   busy: () => '이장님이 지금 바쁘시다',
   // 물림·하악질은 catEvent가 따로 알린다
   bitten: null,

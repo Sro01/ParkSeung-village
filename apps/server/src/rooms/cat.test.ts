@@ -268,29 +268,37 @@ describe('상호작용', () => {
     expect(grants(b)).toEqual([]);
   });
 
-  test('하루 횟수를 넘기면 거부, 같은 playerId로 다시 들어와도 유지', async () => {
+  test('하루 횟수를 넘겨도 받아 주되 친밀도는 주지 않고, 같은 playerId로 다시 들어와도 횟수 유지', async () => {
     const a = await join({ playerId: 'daily-limit-player' });
     const room = serverRoom(a);
     const clock = fakeClock(room);
     clock.tick();
+    const bugeoGrants = (r: typeof a) => grants(r).filter((g) => g === 'giveBugeo').length;
     for (let i = 0; i < 3; i++) {
       clock.advance(2000);
       placeNearCat(room, a.id);
       expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: true });
     }
+    await waitFor(() => (bugeoGrants(a) === 3 ? true : undefined));
     clock.advance(2000);
-    expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: false, reason: 'daily' });
+    placeNearCat(room, a.id);
+    expect(await interact(a, room, 'giveBugeo')).toMatchObject({ ok: true });
+    await sleep(100);
+    expect(bugeoGrants(a)).toBe(3);
 
     const again = await join({ playerId: 'daily-limit-player' });
     expect(again.client.roomId).toBe(a.client.roomId);
     clock.advance(2000);
     placeNearCat(room, again.id);
-    expect(await interact(again, room, 'giveBugeo')).toMatchObject({ ok: false, reason: 'daily' });
+    expect(await interact(again, room, 'giveBugeo')).toMatchObject({ ok: true });
+    await sleep(100);
+    expect(bugeoGrants(again)).toBe(0);
 
     clock.advance(DAY_MS);
     clock.tick();
     placeNearCat(room, again.id);
     expect(await interact(again, room, 'giveBugeo')).toMatchObject({ ok: true });
+    await waitFor(() => (bugeoGrants(again) === 1 ? true : undefined));
   });
 
   test('물리면 ok:false(bitten)이고 grant가 없다', async () => {

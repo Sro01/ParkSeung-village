@@ -169,8 +169,7 @@ export type CatEventMessage =
   | { type: 'meow' };
 
 /** 상호작용이 받아들여지지 않은 까닭 */
-export type InteractRejectReason =
-  'level' | 'distance' | 'chased' | 'daily' | 'busy' | 'bitten' | 'hissed';
+export type InteractRejectReason = 'level' | 'distance' | 'chased' | 'busy' | 'bitten' | 'hissed';
 
 /** 서버→클라 토스트 종류 */
 export type ToastMessage =

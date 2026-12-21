@@ -137,9 +137,6 @@ export class CatController {
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.
     if (player.chased && def.needsItem !== 'bugeo') return { ok: false, reason: 'chased' };
     if (distance(player, this.brain.pos) > REACH) return { ok: false, reason: 'distance' };
-    if (!player.chased && this.used(playerId, kind) >= def.dailyLimit) {
-      return { ok: false, reason: 'daily' };
-    }
 
     const { events, accepted } = this.brain.react(kind, publicId, nowMs);
     const mine = events.find(
@@ -154,7 +151,10 @@ export class CatController {
     if (mine?.type === 'bite') return { ok: false, reason: 'bitten' };
     if (mine?.type === 'hiss') return { ok: false, reason: 'hissed' };
     if (!accepted) return { ok: false, reason: 'busy' };
-    if (!player.chased) this.grant(publicId, playerId, kind);
+    // 하루 횟수를 넘겨도 상호작용은 받아 주고 친밀도만 더 주지 않는다
+    if (!player.chased && this.used(playerId, kind) < def.dailyLimit) {
+      this.grant(publicId, playerId, kind);
+    }
     return { ok: true };
   }
 

@@ -66,13 +66,15 @@ describe('interactionMenu', () => {
     expect(item(interactionMenu(DEFS, menuCtx()), 'giveBugeo')).toMatchObject({ enabled: true, count: 3 });
   });
 
-  it('오늘 횟수를 다 쓴 것은 "오늘은 그만"(어제 기록은 세지 않는다)', () => {
+  it('오늘 횟수를 다 써도 할 수 있고 "친밀도는 내일"만 붙는다(어제 기록은 세지 않는다)', () => {
     const today = { dayKey: dayKey(NOW), gained: 9, perInteraction: { pat: INTERACTIONS.pat.dailyLimit } };
     expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: today }) })), 'pat')).toMatchObject(
-      { enabled: false, note: '오늘은 그만' },
+      { enabled: true, note: '친밀도는 내일' },
     );
     const old = { ...today, dayKey: '2020-01-01' };
-    expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: old }) })), 'pat').enabled).toBe(true);
+    expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: old }) })), 'pat')).toMatchObject(
+      { enabled: true, note: null },
+    );
   });
 
   it('내가 데려간 독점은 "그만하기"로 바뀐다', () => {
@@ -207,11 +209,10 @@ describe('reduceCatMessage', () => {
 
   it('거부 사유별 안내(단계는 필요한 단계 이름)', () => {
     const p = progress();
-    const text = (reason: 'level' | 'chased' | 'daily' | 'busy') =>
+    const text = (reason: 'level' | 'chased' | 'busy') =>
       run(p, { type: 'interactResult', interaction: 'walk', ok: false, reason }).notices;
     expect(text('level')).toContainEqual({ kind: 'toast', text: '캔따개가 되면 할 수 있어요' });
     expect(text('chased')).toContainEqual({ kind: 'toast', text: '쫓기는 중엔 북어만 드릴 수 있어요' });
-    expect(text('daily')).toContainEqual({ kind: 'toast', text: '오늘은 그만~ 내일 또 해 드리자' });
     expect(text('busy')).toContainEqual({ kind: 'toast', text: '이장님이 지금 바쁘시다' });
   });
 
