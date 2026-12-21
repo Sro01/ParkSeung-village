@@ -242,7 +242,8 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
   const start = await probe(a.page);
   await walkTo(a.page, 'parkseung', { x: start?.x ?? 9.5, z: 21.5 });
   await walkTo(a.page, 'parkseung', { x: 87, z: 21.5 });
-  await startMinigame(a.page, 'parkseung', { x: 87, z: 32.4 }, '궁디팡팡 챌린지 시작');
+  await walkTo(a.page, 'parkseung', { x: 87, z: 28 });
+  await startMinigame(a.page, 'parkseung', { x: 95, z: 32.4 }, '궁디팡팡 챌린지 시작');
   const pat = a.page.getByRole('button', { name: '팡팡!' });
   await expect(pat).toBeVisible({ timeout: 20_000 });
   await a.page.waitForTimeout(3500);
@@ -274,10 +275,11 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
     a.page,
     'parkseung',
     [
-      // 벤치(x 90, z 22~24)와 전광판 다리(x 93, z 16~24)를 몸 반지름만큼 비켜 지나도록 z 26으로 돌아간다
-      { x: 87, z: 26 },
-      { x: 93, z: 26 },
-      { x: 95.5, z: 33.2 },
+      // 광장 남쪽 입구 앞에서 벤치(x 90)를 비켜 도로로 올라간 뒤, 서쪽 입구 아치 바깥 도로 끝까지 걷는다
+      { x: 87, z: 28 },
+      { x: 87, z: 21.5 },
+      { x: 40, z: 21.5 },
+      { x: 2.5, z: 20 },
     ],
     '101동 앞마당으로',
     `101동 · ${code}`,

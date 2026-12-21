@@ -82,13 +82,14 @@ describe('stepPlayer', () => {
 
 describe('entranceNear', () => {
   it('입구 반경 안이면 그 미니게임', () => {
-    expect(entranceNear(map, { x: 87, z: 33 })).toBe('patChallenge');
-    expect(entranceNear(map, { x: 20, z: 13 })).toBe('flee366');
+    expect(entranceNear(map, { x: 95, z: 33 })).toBe('patChallenge');
+    expect(entranceNear(map, { x: 90, z: 32.4 })).toBe('findSeungjil');
+    expect(entranceNear(map, { x: 85, z: 32.4 })).toBe('flee366');
   });
 
   it('입구에서 멀면 없음', () => {
     expect(entranceNear(map, { x: 50, z: 20 })).toBeNull();
-    expect(entranceNear(map, { x: 87, z: 33.5 + ENTRANCE_RADIUS + 0.1 })).toBeNull();
+    expect(entranceNear(map, { x: 95, z: 33.5 - ENTRANCE_RADIUS - 0.1 })).toBeNull();
     expect(entranceNear(MAPS.dong101, { x: 24, z: 58 })).toBeNull();
   });
 });
@@ -184,8 +185,8 @@ describe('포털', () => {
   });
 
   it('포털 반경 안이면 그 포털이 가는 맵', () => {
-    expect(portalNear(MAPS.parkseung, { x: 95.5, z: 33 })).toBe('dong101');
-    expect(portalNear(MAPS.parkseung, { x: 90, z: 30 })).toBeNull();
+    expect(portalNear(MAPS.parkseung, { x: 2.5, z: 20 })).toBe('dong101');
+    expect(portalNear(MAPS.parkseung, { x: 9.5, z: 21.5 })).toBeNull();
     expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
   });
 });

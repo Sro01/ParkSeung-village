@@ -183,13 +183,14 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   await expect(a.page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
   await expect.poll(() => probe(a.page)).not.toBeNull();
 
-  // 스폰 → 도로(z 21.5)를 따라 동쪽 → 궁디팡팡 입구(87, 33.5) 북쪽 앞
+  // 스폰 → 도로(z 21.5)를 따라 동쪽 → 광장 남쪽으로 내려가 궁디팡팡 입구(95, 33.5) 북쪽 앞
   const start = await probe(a.page);
   await walkTo(a.page, { x: start?.x ?? 9.5, z: 21.5 });
   await walkTo(a.page, { x: 87, z: 21.5 });
   const action = a.page.getByRole('button', { name: '궁디팡팡 챌린지 시작' });
   await expect(action).toHaveCount(0);
-  await walkTo(a.page, { x: 87, z: 32.4 });
+  await walkTo(a.page, { x: 87, z: 28 });
+  await walkTo(a.page, { x: 95, z: 32.4 });
   await expect(action).toBeVisible();
   await shot(a.page, 'entrance');
 

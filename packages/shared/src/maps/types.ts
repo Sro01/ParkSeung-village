@@ -114,7 +114,7 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
     d: 0.3,
     h: 2.2,
     walkable: false,
-    label: '"101동 →" 이동 표지판(반전 뒤에만 보임)',
+    label: '"101동 →" 이동 표지판(포털이 열려 있을 때만 보임)',
   },
   apt_101: {
     w: 40,

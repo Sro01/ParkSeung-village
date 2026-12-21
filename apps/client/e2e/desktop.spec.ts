@@ -73,15 +73,15 @@ test('PC: 마우스 클릭만으로 온보딩·로비를 지나 샌드박스에�
   await shot(page, 'sandbox');
 
   // WASD 이동 → 366일 도망 입구에서 E로 행동(미니게임 시작) → HUD 나가기 클릭으로 복귀
-  await walkTo(page, { x: 19.5, z: 21.5 });
-  await walkTo(page, { x: 19.5, z: 12.8 });
+  await walkTo(page, { x: 85, z: 21.5 });
+  await walkTo(page, { x: 85, z: 32.4 });
   await expect(page.getByRole('button', { name: '366일 도망 시작' })).toBeVisible();
   await page.keyboard.press('KeyE');
   // 미니게임 화면으로 바뀌면 샌드박스 HUD(채널 이름)가 내려간다
   await expect(page.getByTestId('channel-label')).toBeHidden();
   await page.getByRole('button', { name: '나가기' }).click();
   await expect(page.getByTestId('channel-label')).toBeVisible();
-  await walkTo(page, { x: 19.5, z: 21.5 });
+  await walkTo(page, { x: 85, z: 21.5 });
 
   // HUD가 아닌 빈 화면을 마우스로 끌면 카메라가 돈다: 같은 W가 다른 방향으로 걷는다
   const before = await forwardDirection(page);

@@ -61,10 +61,10 @@ const props: MapProp[] = [
   prop('bench', 64, 26.5, NORTH),
   prop('flowerbed', 9.5, 13.5),
   prop('flowerbed', 9.5, 26.5),
-  // 미니게임 입구(통과형 아치)
-  prop('minigame_gate', 20, 12.5, SOUTH),
-  prop('minigame_gate', 53, 27.5, NORTH),
-  prop('minigame_gate', 87, 33.5, NORTH),
+  // 미니게임 입구(통과형 아치): 광장 남동쪽에 나란히. minigameEntrances와 같은 순서·좌표
+  prop('minigame_gate', 85, 33.5, NORTH),
+  prop('minigame_gate', 90, 33.5, NORTH),
+  prop('minigame_gate', 95, 33.5, NORTH),
   // 광장: 도로 끝에서 정면으로 보이는 전광판, 그 앞 분홍 벤치, 북쪽에 북어 간판
   prop('billboard', 93.5, 20, WEST),
   prop('bench', 90.5, 17, WEST),
@@ -79,7 +79,8 @@ const props: MapProp[] = [
   prop('lamp', 80.5, 15.5),
   prop('lamp', 80.5, 24.5),
   prop('lamp', 96.5, 6.5),
-  prop('sign_dong101', 97.5, 35.5, WEST),
+  // 101동 입구(서쪽 아치 바깥 도로 끝) 옆 인도에서 마을 쪽을 본다
+  prop('sign_dong101', 2.5, 24, EAST),
 ];
 
 export const PARKSEUNG_MAP: MapDef = {
@@ -93,9 +94,9 @@ export const PARKSEUNG_MAP: MapDef = {
   heightAt: 'flat',
   spawn: { x: 9.5, z: 21.5 },
   minigameEntrances: [
-    { minigame: 'flee366', at: { x: 20, z: 12.5 } },
-    { minigame: 'findSeungjil', at: { x: 53, z: 27.5 } },
-    { minigame: 'patChallenge', at: { x: 87, z: 33.5 } },
+    { minigame: 'flee366', at: { x: 85, z: 33.5 } },
+    { minigame: 'findSeungjil', at: { x: 90, z: 33.5 } },
+    { minigame: 'patChallenge', at: { x: 95, z: 33.5 } },
   ],
   catSpots: {
     gate: { x: 9.5, z: 18.5 },
@@ -105,6 +106,9 @@ export const PARKSEUNG_MAP: MapDef = {
     billboard: { x: 91.5, z: 20.5 },
     signBugeo: { x: 86.5, z: 11.5 },
     flowerbed: { x: 83.5, z: 6.5 },
+    westSidewalk: { x: 20.5, z: 16.5 },
+    northAlley: { x: 31, z: 12 },
+    southBench: { x: 64.5, z: 25.5 },
   },
   hideSpots: [
     { x: 3.5, z: 12.5 }, // 입구 아치 기둥 바깥
@@ -127,7 +131,7 @@ export const PARKSEUNG_MAP: MapDef = {
     { x: 80.5, z: 6.5 }, // 3 깃발: 광장 북서 모퉁이
     { x: 86.5, z: 24.5 }, // 4 꽃가루: 광장 가운데
     { x: 93.5, z: 20 }, // 5 전광판 사진 교체: 전광판 자리
-    { x: 84.5, z: 30.5 }, // 6 풍선 다발: 광장 남쪽
+    { x: 93.5, z: 26.5 }, // 6 풍선 다발: 광장 남동쪽(전광판 뒤 남쪽, 입구 진입로 밖)
     { x: 30, z: 20 }, // 7 꼬마전구 줄: 도로 위
     { x: 89.5, z: 28.5 }, // 8 북어 조형물: 광장 남동
     { x: 83.5, z: 14.5 }, // 9 씅질이 동상: 광장 북쪽
@@ -140,10 +144,10 @@ export const PARKSEUNG_MAP: MapDef = {
     { x: 40.5, z: 2.5 },
     { x: 65.5, z: 37.5 },
     { x: 82.5, z: 26.5 },
-    { x: 95.5, z: 30.5 },
+    { x: 92.5, z: 7.5 },
   ],
   props,
-  portals: [{ to: 'dong101', at: { x: 95.5, z: 34.5 } }],
+  portals: [{ to: 'dong101', at: { x: 1.5, z: 20 } }],
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 100, z: 40 } },
     { kind: 'sidewalk', min: { x: 0, z: 15 }, max: { x: ROAD_END_X, z: 25 } },

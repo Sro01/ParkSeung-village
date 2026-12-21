@@ -165,12 +165,21 @@ for (const map of Object.values(MAPS)) {
 describe('박승마을', () => {
   const map = MAPS.parkseung;
 
-  test('미니게임 입구 3종, 서로 20m 이상 떨어짐', () => {
+  test('미니게임 입구 3종이 광장 남동쪽에 모임: 모두 x≥82·z≥30, 서로 5m 이상', () => {
     expect(map.minigameEntrances.map((e) => e.minigame).sort()).toEqual([...MINIGAME_IDS].sort());
     const ats = map.minigameEntrances.map((e) => e.at);
+    for (const a of ats) {
+      expect(a.x).toBeGreaterThanOrEqual(82);
+      expect(a.z).toBeGreaterThanOrEqual(30);
+    }
     ats.forEach((a, i) =>
-      ats.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(20)),
+      ats.slice(i + 1).forEach((b) => expect(distance(a, b)).toBeGreaterThanOrEqual(5)),
     );
+  });
+
+  test('입구 아치 소품이 입구 좌표·순서와 같다', () => {
+    const gates = map.props.filter((p) => p.kind === 'minigame_gate');
+    expect(gates.map((g) => g.at)).toEqual(map.minigameEntrances.map((e) => e.at));
   });
 
   test('장식 슬롯은 장식 정의 수와 같은 10개', () => {
@@ -178,10 +187,11 @@ describe('박승마을', () => {
     expect(map.decorationSlots).toHaveLength(VILLAGE_DECORATIONS.length);
   });
 
-  test('씅질이 자리 5곳 이상(gate, plaza, signBugeo 포함)', () => {
+  test('씅질이 자리 8곳 이상, 도로 서쪽 절반(x<40)에 2곳 이상(gate, plaza, signBugeo 포함)', () => {
     const keys = Object.keys(map.catSpots);
-    expect(keys.length).toBeGreaterThanOrEqual(5);
+    expect(keys.length).toBeGreaterThanOrEqual(8);
     expect(keys).toEqual(expect.arrayContaining(['gate', 'plaza', 'signBugeo']));
+    expect(Object.values(map.catSpots).filter((p) => p.x < 40).length).toBeGreaterThanOrEqual(2);
   });
 
   test('숨는 곳 8곳 이상, 서로 10m 이상 떨어짐', () => {
@@ -201,10 +211,52 @@ describe('박승마을', () => {
     expect(Math.hypot(w, d)).toBeLessThanOrEqual(PLAYER_WALK_SPEED * 60);
   });
 
-  test('101동 포털이 있고 평지', () => {
+  test('101동 포털이 있고 평지, 입구 아치 바깥(x<6)이며 스폰에서 6m 이상', () => {
     expect(map.portals.map((p) => p.to)).toEqual(['dong101']);
+    const portal = map.portals[0];
+    expect(portal).toBeDefined();
+    if (!portal) return;
+    expect(portal.at.x).toBeLessThan(6);
+    expect(distance(portal.at, map.spawn)).toBeGreaterThanOrEqual(6);
+    expect(groundHeight(map, portal.at)).toBe(0);
     expect(groundHeight(map, map.spawn)).toBe(0);
     expect(groundHeight(map, map.catSpots.plaza ?? map.spawn)).toBe(0);
+  });
+
+  test('길 북어·장식 슬롯·씅질이 자리는 입구 진입로(입구에서 4m)와 포털(2m)을 비운다', () => {
+    const others = [
+      ...map.groundBugeoSpots,
+      ...map.decorationSlots,
+      ...Object.values(map.catSpots),
+    ];
+    for (const o of others) {
+      for (const e of map.minigameEntrances) {
+        expect(distance(o, e.at), JSON.stringify(o)).toBeGreaterThanOrEqual(4);
+      }
+      for (const p of map.portals) {
+        expect(distance(o, p.at), JSON.stringify(o)).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  test('101동 표지는 포털 가까이(5m 안) 인도 위에 있다', () => {
+    const sign = map.props.find((p) => p.kind === 'sign_dong101');
+    const portal = map.portals[0];
+    expect(sign).toBeDefined();
+    expect(portal).toBeDefined();
+    if (!sign || !portal) return;
+    expect(distance(sign.at, portal.at)).toBeLessThanOrEqual(5);
+    const inside = (kind: string) =>
+      map.surfaces.some(
+        (s) =>
+          s.kind === kind &&
+          s.min.x <= sign.at.x &&
+          sign.at.x <= s.max.x &&
+          s.min.z <= sign.at.z &&
+          sign.at.z <= s.max.z,
+      );
+    expect(inside('sidewalk')).toBe(true);
+    expect(inside('road')).toBe(false);
   });
 
   test('전광판·북어 간판·입구 아치가 있다', () => {

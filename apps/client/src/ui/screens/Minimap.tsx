@@ -164,7 +164,8 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
 
     for (const m of minimapMarkers(map, portalsOpen)) {
       const p = toMinimap(t, m.at);
-      const s = 4 * unit;
+      // 입구끼리 가까이 모인 맵에서도 작은 지도에서 맞닿지 않게 입구 표시는 포털보다 작게 그린다
+      const s = (m.kind === 'entrance' ? 3 : 4) * unit;
       ctx.fillStyle = m.kind === 'entrance' ? ENTRANCE_COLOR : PORTAL_COLOR;
       ctx.fillRect(p.x - s, p.y - s, s * 2, s * 2);
       ctx.strokeRect(p.x - s, p.y - s, s * 2, s * 2);
