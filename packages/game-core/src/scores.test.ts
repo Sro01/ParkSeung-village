@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MAPS, PAT_MAX_TAPS_PER_SEC, isWalkable } from '@psv/shared';
+import { MAPS, isWalkable } from '@psv/shared';
 import { dailyCatPlan } from './catDay';
 import {
   MAX_SCORE_DURATION_MS,
@@ -51,10 +51,9 @@ describe('findHideSpot', () => {
 });
 
 describe('isPlausibleScore', () => {
-  test('초당 20회 초과 팡팡 점수 거부', () => {
-    expect(isPlausibleScore('patChallenge', 201, 10_000)).toBe(false);
-    expect(isPlausibleScore('patChallenge', 200, 10_000)).toBe(true);
-    expect(PAT_MAX_TAPS_PER_SEC * 10).toBe(200);
+  test('팡팡은 여러 손가락 연타를 세므로 횟수 상한이 없다', () => {
+    expect(isPlausibleScore('patChallenge', 206, 10_000)).toBe(true);
+    expect(isPlausibleScore('patChallenge', 1000, 10_000)).toBe(true);
   });
 
   test('팡팡: 0점 허용, 소수 거부', () => {

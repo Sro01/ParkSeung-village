@@ -1,4 +1,4 @@
-import { FLEE_DAYS_PER_SEC, PAT_CHALLENGE_MS, PAT_MAX_TAPS_PER_SEC } from '@psv/shared';
+import { FLEE_DAYS_PER_SEC, PAT_CHALLENGE_MS } from '@psv/shared';
 import type { MapDef, MinigameId, Vec2 } from '@psv/shared';
 import { dailyCatPlan } from './catDay';
 
@@ -37,7 +37,8 @@ export function isPlausibleScore(game: MinigameId, score: number, durationMs: nu
   }
   switch (game) {
     case 'patChallenge':
-      return Number.isInteger(score) && score <= PAT_MAX_TAPS_PER_SEC * (PAT_CHALLENGE_MS / 1000);
+      // 여러 손가락 연타를 각각 세므로 횟수 상한은 두지 않는다(사용자 결정)
+      return Number.isInteger(score);
     case 'flee366':
       return Number.isInteger(score) && score <= flee366Days(durationMs + SCORE_CLOCK_SLACK_MS);
     case 'findSeungjil':

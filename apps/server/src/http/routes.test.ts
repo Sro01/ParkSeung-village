@@ -404,7 +404,7 @@ function score(
 describe('POST /api/scores', () => {
   test('불가능한 점수는 accepted:false이고 랭킹·발전도 불변', async () => {
     const code = ((await post('/api/villages', { playerId: 'p1' })).body as { code: string }).code;
-    const res = await post('/api/scores', score('p1', 'patChallenge', 201, 10_000, code));
+    const res = await post('/api/scores', score('p1', 'patChallenge', 10.5, 10_000, code));
     expect(res).toMatchObject({ status: 200, body: { accepted: false } });
     expect(res.body).not.toHaveProperty('village');
     expect((await get('/api/rankings/patChallenge')).body).toEqual({ entries: [] });
