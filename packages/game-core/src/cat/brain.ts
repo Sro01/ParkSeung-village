@@ -47,7 +47,7 @@ export interface ReactResult {
 /** 씅질이 행동 수치(거리 m, 속도 m/s, 시간 ms) */
 export const CAT_TUNING = {
   walkSpeed: 1.6,
-  runSpeed: 6,
+  runSpeed: 7,
   /** 추격 기본 속도: 감속된 주민보다 조금 느리다 */
   chaseSpeed: PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR - 0.2,
   followSpeed: PLAYER_WALK_SPEED,

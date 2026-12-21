@@ -86,7 +86,7 @@ const GAIT: Readonly<
   walk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
   followWalk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
   wailFollow: { natural: 0.52 * CAT_VIEW_SCALE, max: 3.2 },
-  run: { natural: 2.5 * CAT_VIEW_SCALE, max: 1.8 },
+  run: { natural: 2.5 * CAT_VIEW_SCALE, max: 1.9 },
 };
 const MIN_TIME_SCALE = 0.6;
 const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set([

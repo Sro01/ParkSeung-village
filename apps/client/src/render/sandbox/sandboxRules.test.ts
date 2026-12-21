@@ -31,25 +31,31 @@ function walk(from: Vec2, dir: Vec2, ms: number, speed = PLAYER_WALK_SPEED, fram
 }
 
 describe('stepPlayer', () => {
-  it('걷기 속도로 움직인다(1초 = 4m)', () => {
+  it('걷기 속도로 움직인다(1초 = 걷기 속도만큼)', () => {
     const p = walk({ x: 20, z: 20 }, { x: 1, z: 0 }, 1000);
-    expect(p.x).toBeCloseTo(24, 0);
+    expect(p.x).toBeCloseTo(20 + PLAYER_WALK_SPEED, 0);
     expect(p.z).toBeCloseTo(20);
   });
 
   it('대각선 입력도 속도는 같다(길이 1로 자름)', () => {
     const p = walk({ x: 30, z: 20 }, { x: 1, z: 1 }, 500);
-    expect(Math.hypot(p.x - 30, p.z - 20)).toBeCloseTo(2, 1);
+    expect(Math.hypot(p.x - 30, p.z - 20)).toBeCloseTo(PLAYER_WALK_SPEED / 2, 0);
   });
 
   it('쫓기는 중이면 느리다', () => {
     const p = walk({ x: 20, z: 20 }, { x: 1, z: 0 }, 1000, PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR);
-    expect(p.x - 20).toBeCloseTo(4 * CHASE_SPEED_FACTOR, 0);
+    expect(p.x - 20).toBeCloseTo(PLAYER_WALK_SPEED * CHASE_SPEED_FACTOR, 0);
   });
 
   it('dt 0이나 입력 0이면 그대로', () => {
-    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 1, z: 0 }, 4, 0, { x: 0, z: 0 })).toEqual({ x: 20, z: 20 });
-    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 0, z: 0 }, 4, 16, { x: 0, z: 0 })).toEqual({ x: 20, z: 20 });
+    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 1, z: 0 }, 4, 0, { x: 0, z: 0 })).toEqual({
+      x: 20,
+      z: 20,
+    });
+    expect(stepPlayer(map, { x: 20, z: 20 }, { x: 0, z: 0 }, 4, 16, { x: 0, z: 0 })).toEqual({
+      x: 20,
+      z: 20,
+    });
   });
 
   it('벽(맵 가장자리)을 뚫지 않는다', () => {
@@ -124,18 +130,26 @@ describe('createCameraOccluder', () => {
     expect(d).toBeLessThan(4.7);
     expect(d).toBeGreaterThanOrEqual(0.8);
     // 가로대 아래로 지나가는 시선은 막지 않는다
-    expect(occ.clearDistance({ x: 8, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5)).toBeCloseTo(6.5);
+    expect(
+      occ.clearDistance({ x: 8, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5),
+    ).toBeCloseTo(6.5);
   });
 
   it('집 벽·나무 수관 뒤로 숨지 않는다', () => {
     // 북쪽 집(z 4~11) 앞 인도에서 북쪽으로 카메라를 빼면 집에 막힌다
-    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.3, z: -0.95 }, 6)).toBeLessThan(1.6);
+    expect(
+      occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.3, z: -0.95 }, 6),
+    ).toBeLessThan(1.6);
     // 나무(12.5, 13.5) 수관 쪽
-    expect(occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, { x: 0, y: 0.25, z: -0.97 }, 6)).toBeLessThan(3);
+    expect(
+      occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, { x: 0, y: 0.25, z: -0.97 }, 6),
+    ).toBeLessThan(3);
   });
 
   it('높이 올려다보면(지붕보다 위) 막지 않는다', () => {
-    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.99, z: -0.14 }, 6)).toBeCloseTo(6);
+    expect(
+      occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.99, z: -0.14 }, 6),
+    ).toBeCloseTo(6);
   });
 });
 

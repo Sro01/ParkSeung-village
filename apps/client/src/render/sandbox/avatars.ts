@@ -21,6 +21,7 @@ import {
   EMOTES,
   groundHeight,
   INTERACTION_IDS,
+  PLAYER_WALK_SPEED,
   isExclusiveInteraction,
   type BodyPart,
   type EmoteClip,
@@ -60,7 +61,8 @@ export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
 // 제자리 걸음 클립의 자연 속도(m/s)
 const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
 const MOVE_MIN_SPEED = 0.3;
-const RUN_MIN_SPEED = 5;
+// 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다
+const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 1;
 // 산책 걸음(walkWithCat)이 너무 빨리 돌면 어색해서 이보다 빠르면 보통 걷기로
 const WALK_WITH_CAT_MAX_SPEED = 2.2;
 const MIN_TIME_SCALE = 0.6;

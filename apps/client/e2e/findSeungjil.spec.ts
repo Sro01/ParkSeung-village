@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dayKey, findHideSpot } from '@psv/game-core';
-import { MAPS } from '@psv/shared';
+import { MAPS, PLAYER_WALK_SPEED } from '@psv/shared';
+import { FIND_START } from '../src/minigames/findSeungjil/rules';
 import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t23';
@@ -103,7 +104,7 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   await expect(page.getByRole('button', { name: '찾았다!' })).toHaveCount(0);
 
   // 카메라가 동쪽을 보므로 W = 동쪽으로 걷는다. 도로를 따라 목적지 옆(x≈73.5)까지 간 뒤 길가 쪽(남쪽)으로(z≈26).
-  // 걸음은 게임 시간(경과 초) 기준이라 컴퓨터가 느려도 같은 거리를 걷는다(4m/s)
+  // 걸음은 게임 시간(경과 초) 기준이라 컴퓨터가 느려도 같은 거리를 걷는다(걷기 속도로 시간을 계산)
   const elapsed = () =>
     page.evaluate(() =>
       Number(document.querySelector('[data-testid="hud-score"]')?.textContent ?? '0'),
@@ -121,11 +122,11 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   await shot(page, 'find-hint');
   await waitElapsed(eastFrom + 8);
   await shot(page, 'find-walk');
-  await waitElapsed(eastFrom + 14.75);
+  await waitElapsed(eastFrom + (ROADSIDE.x - FIND_START.x) / PLAYER_WALK_SPEED);
   await page.keyboard.up('KeyW');
   const southFrom = await elapsed();
   await page.keyboard.down('KeyD');
-  await waitElapsed(southFrom + 1.2);
+  await waitElapsed(southFrom + (26 - FIND_START.z) / PLAYER_WALK_SPEED);
   await page.keyboard.up('KeyD');
 
   const found = page.getByRole('button', { name: '찾았다!' });

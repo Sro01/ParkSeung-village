@@ -10,8 +10,8 @@ import {
 export const FIND_RADIUS = 3;
 export const FIND_TIME_LIMIT_MS = 180_000;
 export const FIND_COUNTDOWN_MS = 3000;
-/** 입구 아치에서 길을 조금 들어온 자리. 스폰(9.5, 21.5)에서는 가장 가까운 숨는 곳을 2초 안에 찾을 수 있어서 옮겼다 */
-export const FIND_START: Readonly<Vec2> = { x: 14.5, z: 21.5 };
+/** 입구 아치에서 길을 들어온 자리. 가까운 숨는 곳도 정직하게 2초 안에 찾을 수 없게(걷기 속도 기준) 옮겼다 */
+export const FIND_START: Readonly<Vec2> = { x: 18.5, z: 21.5 };
 
 /** 처음 힌트는 걷기 시작하고 곧 들려줘 방법을 알린다 */
 export const FIRST_HINT_MS = 2500;

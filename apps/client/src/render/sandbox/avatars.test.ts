@@ -79,11 +79,11 @@ describe('residentClipFor', () => {
   it('추격 중 느린 걸음은 walk를 느리게', () => {
     const r = residentClipFor({ speed: PLAYER_WALK_SPEED * 0.6, exclusive: '' });
     expect(r.clip).toBe('walk');
-    expect(r.timeScale).toBeCloseTo(0.62, 1);
+    expect(r.timeScale).toBeCloseTo((PLAYER_WALK_SPEED * 0.6) / 3.9, 2);
   });
 
   it('빠르면 run', () => {
-    expect(residentClipFor({ speed: 6, exclusive: '' }).clip).toBe('run');
+    expect(residentClipFor({ speed: PLAYER_WALK_SPEED + 2, exclusive: '' }).clip).toBe('run');
   });
 
   it('독점: 안기는 hold, 산책은 walkWithCat(멈추면 idle)', () => {

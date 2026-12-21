@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { PLAYER_WALK_SPEED } from '@psv/shared';
 
 /**
  * 보조 기능(옷장·도감·랭킹·설정·나가기)을 누른다. 샌드박스 HUD에서는 이것들이 "메뉴" 서랍 안에 접혀 있으므로
@@ -34,8 +35,7 @@ export const WALK_KEYS = {
   dong101: { px: 'KeyD', nx: 'KeyA', pz: 'KeyS', nz: 'KeyW' },
 } as const;
 
-const WALK_SPEED = 4;
-// 이만큼 남으면 키를 떼고 짧게 눌러 가며 맞춘다(탐침 한 번에 1~4m를 가므로 계속 누르면 목표를 지나친다)
+// 이만큼 남으면 키를 떼고 짧게 눌러 가며 맞춘다(탐침 한 번에 걷기 속도의 0.1~0.2초만큼 가므로 계속 누르면 목표를 지나친다)
 const PULSE_FROM = 1.5;
 
 interface WalkOptions {
@@ -113,7 +113,9 @@ export async function walkTo(page: Page, target: { x: number; z: number }, opts:
       const first = need[0];
       if (!first) return p;
       await setKeys(new Set([first.key]));
-      await page.waitForTimeout(Math.max(40, Math.min(400, (first.m / WALK_SPEED) * 1000 * 0.85)));
+      await page.waitForTimeout(
+        Math.max(40, Math.min(400, (first.m / PLAYER_WALK_SPEED) * 1000 * 0.85)),
+      );
       await setKeys(new Set());
       await page.waitForTimeout(120);
       // 짧게 눌렀는데 세 번 연속 거의 못 움직였으면 막힌 것이다
@@ -130,7 +132,9 @@ export async function walkTo(page: Page, target: { x: number; z: number }, opts:
     }
     const at = await probe(page);
     const extra = opts.describe ? `, ${await opts.describe()}` : '';
-    throw new Error(`(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)})${extra}`);
+    throw new Error(
+      `(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)})${extra}`,
+    );
   } finally {
     await setKeys(new Set());
   }
