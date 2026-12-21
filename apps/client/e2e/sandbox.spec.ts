@@ -218,7 +218,7 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   expect(after?.x).toBeCloseTo(before?.x ?? NaN, 3);
   expect(after?.z).toBeCloseTo(before?.z ?? NaN, 3);
   // 돌아온 사이 씅질이가 북어를 달라시거나 쫓아오면(확률) 입구 버튼 대신 북어 버튼이 나오는 것이 정상이다
-  const catBusy = a.page.getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/);
+  const catBusy = a.page.getByText(/이장님에게 쫓기는 중…|이장님이 북어를 달라신다/);
   if (!(await catBusy.first().isVisible())) await expect(action).toBeVisible();
   await shot(a.page, 'back-from-minigame');
   expect(a.errors).toEqual([]);

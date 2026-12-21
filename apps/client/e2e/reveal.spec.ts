@@ -115,7 +115,7 @@ async function fillPlays(page: Page, request: APIRequestContext, code: string) {
  * 씅질이가 북어를 달라시거나 쫓아오면(확률) 플레이어처럼 북어를 드리고 궁디팡팡으로 달랜다.
  * 쫓기는 동안은 포털이 막히므로 포털 앞에서 먼저 부른다
  */
-const catBanner = (page: Page) => page.getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/);
+const catBanner = (page: Page) => page.getByText(/이장님에게 쫓기는 중…|이장님이 북어를 달라신다/);
 
 /** 달랜 뒤에도 배너가 남으면 그 상태(배너 문구·행동 버튼)를 문자열로 돌려준다 */
 async function settleCat(page: Page): Promise<string | null> {
@@ -209,7 +209,7 @@ async function startMinigame(
   }
   const at = await probe(page);
   const chased = await page
-    .getByText(/이장님에게 쫓기는 중|이장님이 북어를 달라신다/)
+    .getByText(/이장님에게 쫓기는 중…|이장님이 북어를 달라신다/)
     .first()
     .textContent()
     .catch(() => null);

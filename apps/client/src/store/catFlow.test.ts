@@ -189,6 +189,20 @@ describe('decideAction', () => {
     });
   });
 
+  it('포털 반경 안이면 씅질이가 곁에 있어도 포털이 먼저, 요구·추격이 있으면 그쪽이 먼저', () => {
+    expect(decideAction(status({ portal: 'dong101', nearCat: true }), ctx)).toMatchObject({
+      kind: 'portal',
+      map: 'dong101',
+      disabled: false,
+    });
+    expect(
+      decideAction(status({ portal: 'dong101', nearCat: true, demandedMe: true }), ctx),
+    ).toMatchObject({ kind: 'giveBugeo' });
+    expect(
+      decideAction(status({ portal: 'dong101', nearCat: true, chased: true }), ctx),
+    ).toMatchObject({ kind: 'giveBugeo' });
+  });
+
   it('나에게 요구 중이면 "북어 드리기", 북어가 없으면 막고 안내', () => {
     expect(decideAction(status({ nearCat: true, demandedMe: true }), ctx)).toMatchObject({
       kind: 'giveBugeo',
@@ -405,7 +419,7 @@ describe('reduceCatMessage', () => {
 describe('포털 버튼', () => {
   const ctx = { bugeo: 2, chasePatReady: false };
 
-  it('포털 앞이면 그 맵으로 가는 버튼, 씅질이가 곁이면 씅질이가 먼저', () => {
+  it('포털 앞이면 그 맵으로 가는 버튼', () => {
     expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({
       kind: 'portal',
       map: 'dong101',
@@ -415,7 +429,6 @@ describe('포털 버튼', () => {
     expect(decideAction(status({ portal: 'parkseung' }), ctx)).toMatchObject({
       label: '박승마을로',
     });
-    expect(decideAction(status({ portal: 'dong101', nearCat: true }), ctx)?.kind).toBe('catMenu');
   });
 
   it('쫓기는 중이면 포털을 막는다', () => {

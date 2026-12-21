@@ -146,9 +146,10 @@ const giveBugeoAction = (bugeo: number): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 씅질이 메뉴 > 포털 > 미니게임 입구
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 미니게임 입구
  * (포털과 입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
+ * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
   s: SceneStatus,
@@ -159,11 +160,7 @@ export function decideAction(
       ? { kind: 'patMash', label: '궁디팡팡!', disabled: false, hint: null }
       : giveBugeoAction(ctx.bugeo);
   }
-  if (!s.chased && s.nearCat) {
-    return s.demandedMe
-      ? giveBugeoAction(ctx.bugeo)
-      : { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
-  }
+  if (!s.chased && s.nearCat && s.demandedMe) return giveBugeoAction(ctx.bugeo);
   if (s.portal) {
     return {
       kind: 'portal',
@@ -172,6 +169,9 @@ export function decideAction(
       disabled: s.chased,
       hint: s.chased ? CHASED_PORTAL_HINT : null,
     };
+  }
+  if (!s.chased && s.nearCat) {
+    return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
   if (!s.entrance) return null;
   return {
