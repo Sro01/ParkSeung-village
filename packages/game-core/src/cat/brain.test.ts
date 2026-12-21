@@ -31,6 +31,7 @@ function findDay(pred: (p: CatDayPlan) => boolean, m: MapDef = map, skip = 0): s
 const streetDay = findDay((p) => p.homeSpot === 'streetMid');
 const grumpyStreetDay = findDay((p) => p.homeSpot === 'streetMid' && p.mood === 'grumpy');
 const goodStreetDay = findDay((p) => p.homeSpot === 'streetMid' && p.mood === 'good');
+const normalStreetDay = findDay((p) => p.homeSpot === 'streetMid' && p.mood === 'normal');
 
 const always = (): number => 0;
 const never = (): number => 0.99;
@@ -115,16 +116,180 @@ describe('CatBrain 기본', () => {
     expect(brain.targetId).toBeNull();
   });
 
-  test('평소엔 집 자리 주변을 맴돈다', () => {
+  test('쉬는 동안엔 집 자리나 산책 간 다른 씅질이 자리 근처에 있다', () => {
     const brain = new CatBrain(map, streetDay, createRng('home'));
     const sim = new Sim(brain, () => []);
-    const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
-    let far = 0;
-    for (let i = 0; i < 3000; i++) {
+    const spots = Object.values(map.catSpots);
+    const nearSpot = (p: Vec2) => Math.min(...spots.map((s) => dist(p, s)));
+    let rested = 0;
+    for (let i = 0; i < 6000; i++) {
       sim.step();
-      far = Math.max(far, dist(brain.pos, home));
+      if (brain.state === 'wander' || brain.state === 'goHome') continue;
+      rested++;
+      expect(nearSpot(brain.pos)).toBeLessThan(CAT_TUNING.homeRadius + 1);
     }
-    expect(far).toBeLessThan(CAT_TUNING.homeRadius + 1);
+    expect(rested).toBeGreaterThan(1000);
+  });
+});
+
+describe('산책·덜 가만히 있기', () => {
+  /** 사람 없이 ms 동안 돌리며 틱마다 위치·상태를 모은다 */
+  function timeline(m: MapDef, day: string, seed: string | number, ms: number) {
+    const sim = new Sim(new CatBrain(m, day, createRng(seed)), () => []);
+    const out: { pos: Vec2; state: string }[] = [];
+    const end = sim.now + ms;
+    while (sim.now < end) {
+      sim.step();
+      out.push({ pos: sim.brain.pos, state: sim.brain.state });
+    }
+    return out;
+  }
+
+  /** 집에서 homeRadius보다 먼 다른 자리 중 1.5m 안까지 가 본 곳 */
+  function visitedFarSpots(m: MapDef, day: string, seed: string | number): string[] {
+    const plan = dailyCatPlan(day, m);
+    const home = m.catSpots[plan.homeSpot] ?? m.spawn;
+    const t = timeline(m, day, seed, 600_000);
+    return Object.entries(m.catSpots)
+      .filter(([k, s]) => k !== plan.homeSpot && dist(s, home) > CAT_TUNING.homeRadius)
+      .filter(([, s]) => t.some((x) => dist(x.pos, s) <= 1.5))
+      .map(([k]) => k);
+  }
+
+  /** 시드 5개로 10분씩 돌린 걷는 시간(wander·goHome) 비율의 평균 */
+  const movingShare = (day: string): number => {
+    let sum = 0;
+    for (let seed = 1; seed <= 5; seed++) {
+      const t = timeline(map, day, seed, 600_000);
+      sum += t.filter((x) => x.state === 'wander' || x.state === 'goHome').length / t.length;
+    }
+    return sum / 5;
+  };
+
+  test('(a) 기분 좋은 날 10분이면 집에서 먼 다른 자리로 한 번 이상 산책 간다', () => {
+    expect(visitedFarSpots(map, goodStreetDay, 1).length).toBeGreaterThan(0);
+  });
+
+  test('(b) 걷는 시간 비율(시드 5개 평균): 기분 좋은 날 40% 이상, 보통 날 35% 이상', () => {
+    expect(movingShare(goodStreetDay)).toBeGreaterThanOrEqual(0.4);
+    expect(movingShare(normalStreetDay)).toBeGreaterThanOrEqual(0.35);
+  });
+
+  test('(c) 기분 나쁜 날은 30% 이하만 걷는다(시드 5개 평균)', () => {
+    expect(movingShare(grumpyStreetDay)).toBeLessThanOrEqual(0.3);
+  });
+
+  test('(d) 101동에서도 다른 자리로 산책 간다', () => {
+    const m = MAPS.dong101;
+    expect(
+      visitedFarSpots(
+        m,
+        findDay((p) => p.mood === 'good', m),
+        1,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ['parkseung', MAPS.parkseung],
+    ['dong101', MAPS.dong101],
+  ])('냄새 맡기: 근처 소품 옆까지 걸어가 그쪽을 보고 잠깐 선다 (%s)', (_, m) => {
+    // 어떤 종류를 맡는지는 brain이 정한다: 여기서는 무슨 소품이든 그 곁에서 그쪽을 보는지만 본다
+    const props = m.props.map((p) => p.at);
+    const sim = new Sim(
+      new CatBrain(
+        m,
+        findDay((p) => p.mood === 'normal', m),
+        createRng(1),
+      ),
+      () => [],
+    );
+    let sniffs = 0;
+    let prev = sim.brain.state as string;
+    for (let i = 0; i < 6000; i++) {
+      sim.step();
+      const { pos, facing, state } = sim.brain;
+      if (prev === 'wander' && state === 'idle') {
+        const facingProp = props.some((p) => {
+          if (dist(pos, p) > 2) return false;
+          const want = Math.atan2(p.x - pos.x, p.z - pos.z);
+          return Math.abs(Math.atan2(Math.sin(want - facing), Math.cos(want - facing))) < 0.05;
+        });
+        if (facingProp) sniffs++;
+      }
+      prev = state;
+    }
+    expect(sniffs).toBeGreaterThan(0);
+  });
+
+  /** 집에서 homeRadius+1보다 멀리 걸어 나갈 때까지(=산책 중) 돌린다 */
+  function toPatrol(sim: Sim, home: Vec2): void {
+    const end = sim.now + 600_000;
+    while (sim.now < end) {
+      sim.step();
+      if (sim.brain.state === 'wander' && dist(sim.brain.pos, home) > CAT_TUNING.homeRadius + 1) {
+        return;
+      }
+    }
+    throw new Error('산책을 나가지 않음');
+  }
+
+  /** 끼어든 활동이 끝난 뒤 다음으로 걷는 상태가 goHome이고 집에 닿는다 */
+  function expectGoesHome(sim: Sim, home: Vec2): void {
+    sim.players = () => [];
+    const end = sim.now + 30_000;
+    while (sim.now < end && sim.brain.state !== 'wander' && sim.brain.state !== 'goHome') {
+      sim.step();
+    }
+    expect(sim.brain.state).toBe('goHome');
+    const back = sim.now + 120_000;
+    while (sim.now < back && dist(sim.brain.pos, home) > 0.5) sim.step();
+    expect(dist(sim.brain.pos, home)).toBeLessThanOrEqual(0.5);
+  }
+
+  test('(e) 산책 중 마중이 끼어들면 그쪽이 먼저이고, 끝나면 산책을 버리고 집으로', () => {
+    const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
+    const sim = new Sim(new CatBrain(map, goodStreetDay, createRng(1)), () => []);
+    toPatrol(sim, home);
+    const a = beside(sim.brain, 3);
+    sim.players = () => [pv('a', a, { level: 7 })];
+    sim.brain.greet('a', sim.now);
+    sim.step();
+    expect(sim.brain.state).toBe('approach');
+    expect(sim.runUntil((e) => e.type === 'meow', 10_000)).toEqual({ type: 'meow' });
+    expectGoesHome(sim, home);
+  });
+
+  test('(e) 산책 중 곁의 주민에게 요구가 끼어들면 요구가 먼저이고, 끝나면 집으로', () => {
+    const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
+    const sim = new Sim(new CatBrain(map, normalStreetDay, createRng(2)), () => []);
+    toPatrol(sim, home);
+    // 걸어가는 씅질이 곁에 붙어 다닌다
+    sim.players = () => [pv('a', beside(sim.brain, 1))];
+    expect(sim.runUntil((e) => e.type === 'demand', 180_000)).toEqual({
+      type: 'demand',
+      playerId: 'a',
+    });
+    expect(sim.brain.state).toBe('demand');
+    // 산책 길이나 산책 간 자리에서 요구했다
+    expect(dist(sim.brain.pos, home)).toBeGreaterThan(CAT_TUNING.homeRadius);
+    sim.brain.receiveBugeo('a', sim.now);
+    expect(sim.brain.state).toBe('eat');
+    expectGoesHome(sim, home);
+  });
+
+  test('(e) 산책 중에도 독점 요청을 바로 받는다', () => {
+    const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
+    const sim = new Sim(new CatBrain(map, goodStreetDay, createRng(3)), () => []);
+    toPatrol(sim, home);
+    sim.players = () => [pv('a', beside(sim.brain, 1), { level: 5 })];
+    expect(sim.brain.requestExclusive('a', 'hold', sim.now)).toBe(true);
+    expect(sim.step()).toContainEqual({
+      type: 'exclusiveStart',
+      playerId: 'a',
+      interaction: 'hold',
+    });
+    expect(sim.brain.state).toBe('held');
   });
 });
 
@@ -678,10 +843,11 @@ describe('대기 변주(코 핥기·배 보이기)', () => {
       const sim = new Sim(brain, () => [pv('a', home)]);
       let prev = brain.state as string;
       for (let i = 0; i < 18_000; i++) {
-        for (const e of sim.step()) if (e.type === 'demand') brain.ignoreDemand('a', sim.now);
-        const next = brain.state;
-        if (prev === 'lickNose' || prev === 'bellyUp') expect(next).not.toBe('chase');
-        prev = next;
+        const ev = sim.step();
+        // 틱이 내놓은 상태를 본 뒤에 무시한다(같은 틱에 다가가 요구한 직후의 무시는 요구를 거친 것)
+        if (prev === 'lickNose' || prev === 'bellyUp') expect(brain.state).not.toBe('chase');
+        for (const e of ev) if (e.type === 'demand') brain.ignoreDemand('a', sim.now);
+        prev = brain.state;
       }
     }
   });
@@ -698,10 +864,11 @@ describe('하루 바뀜', () => {
     brain.setDay(d2);
     expect(brain.homeSpot).toBe('plaza');
     expect(brain.mood).toBe(dailyCatPlan(d2, map).mood);
-    sim.runFor(120_000);
-    expect(dist(brain.pos, map.catSpots.plaza ?? { x: 0, z: 0 })).toBeLessThan(
-      CAT_TUNING.homeRadius + 1,
-    );
+    // 그 뒤 산책을 떠날 수 있으니 2분 안에 한 번 닿는지 본다
+    const plaza = map.catSpots.plaza ?? { x: 0, z: 0 };
+    const end = sim.now + 120_000;
+    while (sim.now < end && dist(brain.pos, plaza) > 0.5) sim.step();
+    expect(dist(brain.pos, plaza)).toBeLessThanOrEqual(0.5);
   });
 
   test('setDay는 진행 중인 독점을 끊지 않는다', () => {

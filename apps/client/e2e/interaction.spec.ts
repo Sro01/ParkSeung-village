@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { INTERACT_RANGE } from '@psv/shared';
 
 // 실제 서버에 붙어 씅질이에게 걸어가 메뉴 → 북어 드리기 → 궁디팡팡 연타까지 화면 조작으로 한다.
 // 씅질이가 돌아다니므로 개발 서버의 탐침(window.__psvSandbox)으로 위치를 읽어 키보드로 따라간다.
@@ -136,8 +137,12 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
   await expect(page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
   await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
   await expect.poll(() => probe(page).then((p) => p?.cat ?? null)).not.toBeNull();
-  // 처음엔 씅질이가 멀다(광장): 행동 버튼에 "씅질이"가 없다
-  await expect(page.getByRole('button', { name: '씅질이', exact: true })).toHaveCount(0);
+  // 씅질이가 상호작용 거리보다 넉넉히 멀면 행동 버튼에 "씅질이"가 없다(그날 자리가 스폰 곁이면 건너뛴다)
+  const first = await probe(page);
+  const gap = first?.cat ? Math.hypot(first.cat.x - first.x, first.cat.z - first.z) : 0;
+  if (gap > INTERACT_RANGE + 2) {
+    await expect(page.getByRole('button', { name: '씅질이', exact: true })).toHaveCount(0);
+  }
 
   const catButton = page.getByRole('button', { name: '씅질이', exact: true });
   const demandButton = page.getByRole('button', { name: '북어 드리기', exact: true });

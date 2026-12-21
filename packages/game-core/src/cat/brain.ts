@@ -15,6 +15,7 @@ import type {
   ExclusiveInteractionId,
   InteractionId,
   MapDef,
+  PropKind,
   Vec2,
 } from '@psv/shared';
 import { biteChance, pickBitePart } from '../biting';
@@ -56,8 +57,8 @@ export const CAT_TUNING = {
   caughtUpDist: 1.5,
   /** 따라가거나 다가갈 때 대상과 남기는 거리 */
   stopDist: 0.9,
-  homeRadius: 6,
-  wanderRadius: 5,
+  homeRadius: 12,
+  wanderRadius: 10,
   demandRadius: 4,
   demandRollMs: 3_000,
   demandChance: { good: 0.08, normal: 0.12, grumpy: 0.18 },
@@ -74,7 +75,7 @@ export const CAT_TUNING = {
   /** 북어를 드리거나 팡팡이 받아들여진 뒤 팡팡 결과(patResult)를 받는 시간 */
   patWindowMs: 8_000,
   hissChanceGrumpy: 0.4,
-  zoomiesChance: { good: 0.25, normal: 0.12, grumpy: 0.05 },
+  zoomiesChance: { good: 0.3, normal: 0.16, grumpy: 0.06 },
   eatMs: INTERACTIONS.giveBugeo.durationMs,
   reactMs: INTERACTIONS.petHead.durationMs,
   biteMs: 800,
@@ -86,45 +87,61 @@ export const CAT_TUNING = {
 } as const;
 
 type RestState = 'idle' | 'nap' | 'groom' | 'loaf' | 'lickNose' | 'bellyUp';
-type FreeState = RestState | 'wander' | 'goHome';
+/** patrol: 집이 아닌 다른 자리로 산책, sniff: 근처 소품 옆에 가서 냄새 맡기 */
+type FreeChoice = RestState | 'wander' | 'patrol' | 'sniff';
+type FreeState = FreeChoice | 'goHome';
+
+interface FreeMode {
+  state: FreeState;
+  until: number;
+  run: boolean;
+  /** 산책·냄새 맡기로 걸어가는 곳. 도착하면 없어진다 */
+  dest?: Vec2;
+  /** 냄새 맡을 소품 자리(도착하면 이쪽을 본다) */
+  sniffAt?: Vec2;
+}
 
 // grumpy인 날은 혼자 있으려고 덜 돌아다니고 오래 눕고, 배를 보이지 않는다.
-const FREE_WEIGHTS: Readonly<
-  Record<CatMood, readonly (readonly [RestState | 'wander', number])[]>
-> = {
+const FREE_WEIGHTS: Readonly<Record<CatMood, readonly (readonly [FreeChoice, number])[]>> = {
   good: [
     ['wander', 4],
-    ['idle', 2],
-    ['groom', 2],
-    ['loaf', 2],
-    ['nap', 1],
+    ['patrol', 1.2],
+    ['sniff', 2],
+    ['idle', 1],
+    ['groom', 1],
+    ['loaf', 1],
+    ['nap', 0.5],
     ['lickNose', 1],
     ['bellyUp', 1],
   ],
   normal: [
     ['wander', 3],
-    ['idle', 3],
-    ['groom', 2],
-    ['loaf', 2],
-    ['nap', 2],
+    ['patrol', 1],
+    ['sniff', 2],
+    ['idle', 2],
+    ['groom', 1.5],
+    ['loaf', 1.5],
+    ['nap', 1],
     ['lickNose', 1],
     ['bellyUp', 0.5],
   ],
   grumpy: [
     ['loaf', 3],
-    ['nap', 3],
+    ['nap', 2],
     ['groom', 2],
     ['idle', 2],
     ['wander', 1],
+    ['patrol', 0.25],
+    ['sniff', 0.5],
     ['lickNose', 1],
   ],
 };
 
 const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
-  idle: [3_000, 7_000],
-  groom: [4_000, 8_000],
-  loaf: [8_000, 20_000],
-  nap: [20_000, 45_000],
+  idle: [2_000, 4_000],
+  groom: [3_000, 6_000],
+  loaf: [5_000, 10_000],
+  nap: [10_000, 20_000],
   // 클립(2초) 한 번에 교차 시간만 더한다
   lickNose: [2_300, 2_600],
   bellyUp: [5_000, 14_000],
@@ -132,8 +149,25 @@ const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
 
 const VARIANTS: ReadonlySet<FreeState> = new Set(['lickNose', 'bellyUp']);
 
+/** 산책 간 자리를 집 대신 기준으로 삼는 시간 */
+const PATROL_STAY_MS: readonly [number, number] = [20_000, 40_000];
+const SNIFF_MS: readonly [number, number] = [2_000, 4_000];
+const SNIFF_KINDS: ReadonlySet<PropKind> = new Set([
+  'bench',
+  'lamp',
+  'tree',
+  'pine',
+  'flowerbed',
+  'flowerbed_pink',
+  'hedge',
+  'planter_blue',
+]);
+/** 이만큼 안이면 산책·냄새 맡기 목적지에 닿은 것으로 본다 */
+const ARRIVE_DIST = 0.5;
+
 const WANDER_MAX_MS = 30_000;
-const GO_HOME_MAX_MS = 120_000;
+/** 집으로 돌아가거나 다른 자리로 산책 가는 길의 상한 */
+const TRAVEL_MAX_MS = 120_000;
 const AFTER_ACTIVITY_IDLE_MS = 1_500;
 
 type Activity =
@@ -165,11 +199,10 @@ export class CatBrain {
   private _facing = 0;
   private _speed = 0;
   private activity: Activity = { kind: 'free' };
-  private free: { state: FreeState; until: number; run: boolean } = {
-    state: 'idle',
-    until: 0,
-    run: false,
-  };
+  private free: FreeMode = { state: 'idle', until: 0, run: false };
+  /** 산책 간 자리: until까지 집 대신 이 자리 주변에서 지낸다 */
+  private patrolStay: { at: Vec2; until: number } | null = null;
+  private readonly sniffProps: readonly Vec2[];
   private reaction: Reaction | null = null;
   private path: Vec2[] = [];
   private pathGoal: Vec2 | null = null;
@@ -192,14 +225,20 @@ export class CatBrain {
     this.rand = rand;
     this.plan = dailyCatPlan(dayKey, map);
     this._pos = this.homePos();
+    this.sniffProps = map.props.filter((p) => SNIFF_KINDS.has(p.kind)).map((p) => p.at);
   }
 
   get state(): CatStateName {
     if (this.reaction) return this.reaction.state;
     const a = this.activity;
     switch (a.kind) {
-      case 'free':
-        return this.free.state;
+      case 'free': {
+        const f = this.free;
+        if (f.state === 'patrol') return 'wander';
+        // 냄새 맡기는 걸어가는 동안 걷기, 소품 앞에 서면 idle 클립
+        if (f.state === 'sniff') return f.dest ? 'wander' : 'idle';
+        return f.state;
+      }
       case 'approach':
         return 'approach';
       case 'demand':
@@ -304,6 +343,7 @@ export class CatBrain {
     this.plan = dailyCatPlan(dayKey, this.map);
     if (this.activity.kind === 'free') {
       this.free = { state: 'idle', until: 0, run: false };
+      this.patrolStay = null;
       this.path = [];
     }
   }
@@ -454,6 +494,8 @@ export class CatBrain {
   private toFree(nowMs: number): void {
     this.activity = { kind: 'free' };
     this.free = { state: 'idle', until: nowMs + AFTER_ACTIVITY_IDLE_MS, run: false };
+    // 다른 활동이 끼어들면 산책은 버리고 집 쪽으로 돌아간다
+    this.patrolStay = null;
     this.path = [];
     this.pathGoal = null;
     this.running = false;
@@ -610,8 +652,31 @@ export class CatBrain {
         }
       }
     }
-    const moving = this.free.state === 'wander' || this.free.state === 'goHome';
-    if (nowMs >= this.free.until || (moving && this.path.length === 0)) this.chooseFree(nowMs);
+    if (this.free.dest && this.path.length === 0) this.arriveFree(nowMs);
+    if (nowMs >= this.free.until || (this.walking() && this.path.length === 0)) {
+      this.chooseFree(nowMs);
+    }
+  }
+
+  private walking(): boolean {
+    const s = this.free.state;
+    return s === 'wander' || s === 'goHome' || this.free.dest !== undefined;
+  }
+
+  /** 산책 자리에 닿으면 그 자리를 기준점으로, 소품 옆에 닿으면 그쪽을 보고 선다. 길이 끊겨 못 닿았으면 그대로 접힌다 */
+  private arriveFree(nowMs: number): void {
+    const { state, dest, sniffAt } = this.free;
+    if (!dest || dist(this._pos, dest) > ARRIVE_DIST) return;
+    if (state === 'patrol') {
+      this.patrolStay = { at: dest, until: nowMs + this.between(PATROL_STAY_MS) };
+      return;
+    }
+    if (sniffAt) this._facing = Math.atan2(sniffAt.x - this._pos.x, sniffAt.z - this._pos.z);
+    this.free = { state: 'sniff', until: nowMs + this.between(SNIFF_MS), run: false };
+  }
+
+  private between([lo, hi]: readonly [number, number]): number {
+    return lo + (hi - lo) * this.rand();
   }
 
   private startApproach(
@@ -631,22 +696,26 @@ export class CatBrain {
   }
 
   private chooseFree(nowMs: number): void {
-    const home = this.homePos();
+    if (this.patrolStay && nowMs >= this.patrolStay.until) this.patrolStay = null;
+    const base = this.patrolStay?.at ?? this.homePos();
     this.path = [];
     this.pathGoal = null;
-    if (dist(this._pos, home) > CAT_TUNING.homeRadius) {
-      const path = findPath(this.map, this._pos, home);
+    if (dist(this._pos, base) > CAT_TUNING.homeRadius) {
+      const path = findPath(this.map, this._pos, base);
       if (path) {
         this.path = path;
-        this.free = { state: 'goHome', until: nowMs + GO_HOME_MAX_MS, run: false };
+        this.free = { state: 'goHome', until: nowMs + TRAVEL_MAX_MS, run: false };
         return;
       }
     }
     const picked = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
     // 대기 변주가 연달아 뽑히면 클라이언트에선 상태가 그대로라 한 번만 재생되고 길게 늘어진다
     const next = VARIANTS.has(picked) && picked === this.free.state ? 'idle' : picked;
-    if (next === 'wander') {
-      const target = this.pickWanderTarget(home);
+    // 산책 간 자리에서는 또 산책을 떠나지 않고 그 주변을 걷는다
+    if (next === 'patrol' && !this.patrolStay && this.startPatrol(nowMs)) return;
+    if (next === 'sniff' && this.startSniff(base, nowMs)) return;
+    if (next === 'wander' || next === 'patrol' || next === 'sniff') {
+      const target = this.pickWanderTarget(base);
       const path = target ? findPath(this.map, this._pos, target) : null;
       if (path) {
         this.path = path;
@@ -657,8 +726,54 @@ export class CatBrain {
       this.free = { state: 'idle', until: nowMs + REST_MS.idle[0], run: false };
       return;
     }
-    const [lo, hi] = REST_MS[next];
-    this.free = { state: next, until: nowMs + lo + (hi - lo) * this.rand(), run: false };
+    this.free = { state: next, until: nowMs + this.between(REST_MS[next]), run: false };
+  }
+
+  /** 집에서 homeRadius 넘게 떨어진 다른 자리 하나로 길을 찾아 떠난다 */
+  private startPatrol(nowMs: number): boolean {
+    const home = this.homePos();
+    const spots = Object.values(this.map.catSpots).filter(
+      (s) => dist(s, home) > CAT_TUNING.homeRadius,
+    );
+    const spot = this.avoidsPeople()
+      ? this.farthestFromPlayers(spots)
+      : spots[Math.floor(this.rand() * spots.length)];
+    const dest = spot && nearestWalkable(this.map, spot);
+    const path = dest && findPath(this.map, this._pos, dest);
+    if (!dest || !path) return false;
+    this.path = path;
+    this.free = { state: 'patrol', until: nowMs + TRAVEL_MAX_MS, run: false, dest };
+    return true;
+  }
+
+  /** 기준점 wanderRadius 안의 소품 하나 옆 통행 칸으로 간다 */
+  private startSniff(base: Vec2, nowMs: number): boolean {
+    const near = this.sniffProps.filter((p) => dist(p, base) <= CAT_TUNING.wanderRadius);
+    const prop = near[Math.floor(this.rand() * near.length)];
+    const dest = prop && nearestWalkable(this.map, prop);
+    const path = dest && findPath(this.map, this._pos, dest);
+    if (!prop || !dest || !path) return false;
+    this.path = path;
+    this.free = { state: 'sniff', until: nowMs + WANDER_MAX_MS, run: false, dest, sniffAt: prop };
+    return true;
+  }
+
+  private avoidsPeople(): boolean {
+    return this.plan.mood === 'grumpy' && this.players.size > 0;
+  }
+
+  private farthestFromPlayers(candidates: readonly Vec2[]): Vec2 | null {
+    let best: Vec2 | null = null;
+    let bestD = -1;
+    for (const c of candidates) {
+      let nearest = Infinity;
+      for (const p of this.players.values()) nearest = Math.min(nearest, dist(c, p.pos));
+      if (nearest > bestD) {
+        bestD = nearest;
+        best = c;
+      }
+    }
+    return best;
   }
 
   private pickWeighted<T>(table: readonly (readonly [T, number])[]): T {
@@ -674,29 +789,18 @@ export class CatBrain {
     return last[0];
   }
 
-  private pickWanderTarget(home: Vec2): Vec2 | null {
+  private pickWanderTarget(base: Vec2): Vec2 | null {
     const grumpy = this.plan.mood === 'grumpy';
     const candidates: Vec2[] = [];
     for (let i = 0; i < 6; i++) {
       const angle = this.rand() * 2 * Math.PI;
       const r = 1.5 + this.rand() * (CAT_TUNING.wanderRadius - 1.5);
-      const p = { x: home.x + Math.sin(angle) * r, z: home.z + Math.cos(angle) * r };
+      const p = { x: base.x + Math.sin(angle) * r, z: base.z + Math.cos(angle) * r };
       if (isWalkable(this.map, p)) candidates.push(p);
       if (!grumpy && candidates.length > 0) break;
     }
-    if (!grumpy || this.players.size === 0) return candidates[0] ?? null;
     // 기분 나쁜 날은 사람에게서 가장 먼 쪽으로 간다
-    let best: Vec2 | null = null;
-    let bestD = -1;
-    for (const c of candidates) {
-      let nearest = Infinity;
-      for (const p of this.players.values()) nearest = Math.min(nearest, dist(c, p.pos));
-      if (nearest > bestD) {
-        bestD = nearest;
-        best = c;
-      }
-    }
-    return best;
+    return this.avoidsPeople() ? this.farthestFromPlayers(candidates) : (candidates[0] ?? null);
   }
 
   private move(dt: number, nowMs: number, events: CatEvent[]): void {
@@ -724,9 +828,7 @@ export class CatBrain {
     const T = CAT_TUNING;
     switch (a.kind) {
       case 'free':
-        if (this.free.state === 'wander' || this.free.state === 'goHome') {
-          this.advance((this.free.run ? T.runSpeed : T.walkSpeed) * dt, 0);
-        }
+        if (this.walking()) this.advance((this.free.run ? T.runSpeed : T.walkSpeed) * dt, 0);
         return;
       case 'exclusive': {
         const p = this.players.get(a.playerId);
