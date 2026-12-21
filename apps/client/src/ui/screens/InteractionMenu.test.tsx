@@ -84,6 +84,16 @@ describe('InteractionMenu', () => {
     expect(screen.queryByText('오늘 0/60')).toBeNull();
   });
 
+  test('버튼마다 받는 친밀도를 "친밀도 +N"으로 보이고, 오늘 못 받으면 "친밀도는 내일"이 대신한다', () => {
+    const { pat, giveBugeo } = INTERACTIONS;
+    seed({ affinityDay: { dayKey: dayKey(Date.now()), gained: 5, perInteraction: { pat: pat.dailyLimit } } });
+    render(<InteractionMenu />);
+    expect(button(/^북어 드리기/).textContent).toContain(`친밀도 +${giveBugeo.affinity}`);
+    const patButton = button(/^궁디팡팡/);
+    expect(patButton.textContent).toContain('친밀도는 내일');
+    expect(patButton.textContent).not.toContain('친밀도 +');
+  });
+
   test('북어가 없으면 막고 보유 수 0을 보인다', () => {
     seed({ bugeo: 0 });
     render(<InteractionMenu />);

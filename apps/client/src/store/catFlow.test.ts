@@ -15,7 +15,6 @@ import {
   revealDecision,
   reduceCatMessage,
   sameAction,
-  todayGained,
   type CatMessage,
   type FlowContext,
   type MenuContext,
@@ -76,6 +75,32 @@ describe('interactionMenu', () => {
     expect(item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: old }) })), 'pat')).toMatchObject(
       { enabled: true, note: null },
     );
+  });
+
+  it('받으면 오르는 친밀도(gain): 정의 값, 오늘 상한이 모자라면 남은 만큼, 다 쓰면 0 + "친밀도는 내일"', () => {
+    const fresh = interactionMenu(DEFS, menuCtx());
+    expect(item(fresh, 'pat')).toMatchObject({ gain: INTERACTIONS.pat.affinity, note: null });
+    expect(item(fresh, 'giveBugeo').gain).toBe(INTERACTIONS.giveBugeo.affinity);
+    const nearCap = { dayKey: dayKey(NOW), gained: 58, perInteraction: {} };
+    expect(
+      item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: nearCap }) })), 'pat'),
+    ).toMatchObject({ gain: 2, note: null });
+    const full = { ...nearCap, gained: 60 };
+    expect(
+      item(interactionMenu(DEFS, menuCtx({ progress: progress({ affinityDay: full }) })), 'pat'),
+    ).toMatchObject({ gain: 0, enabled: true, note: '친밀도는 내일' });
+  });
+
+  it('gain은 잠긴 것·그만하기·쫓기는 중에는 0이고 "친밀도는 내일"도 붙지 않는다', () => {
+    const items = interactionMenu(DEFS, menuCtx());
+    expect(item(items, 'walk')).toMatchObject({ gain: 0, note: '캔따개부터' });
+    const ending = interactionMenu(
+      DEFS,
+      menuCtx({ progress: progress({ affinityPoints: 400 }), myExclusive: 'walk' }),
+    );
+    expect(item(ending, 'walk')).toMatchObject({ gain: 0, note: null });
+    const chased = interactionMenu(DEFS, menuCtx({ chased: true }));
+    expect(item(chased, 'giveBugeo')).toMatchObject({ gain: 0, note: null });
   });
 
   it('내가 데려간 독점은 "그만하기"로 바뀐다', () => {
@@ -250,13 +275,6 @@ describe('reduceCatMessage', () => {
     });
     expect(r.progress.bugeo).toBe(3);
     expect(r.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, bugeo: 0 });
-  });
-
-  it('todayGained: 저장된 날이 오늘이 아니면 0', () => {
-    const now = Date.UTC(2026, 11, 15, 3, 0);
-    const day = { dayKey: dayKey(now), gained: 17, perInteraction: {} };
-    expect(todayGained({ affinityDay: day }, now)).toBe(17);
-    expect(todayGained({ affinityDay: { ...day, dayKey: '2026-12-14' } }, now)).toBe(0);
   });
 
   it('쫓기는 중의 affinityGrant는 반영하지 않는다(방어)', () => {

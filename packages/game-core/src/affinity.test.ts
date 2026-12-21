@@ -9,7 +9,9 @@ import {
 } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
 import {
+  affinityGain,
   affinityProgress,
+  todayAffinityGained,
   applyAffinity,
   applyChaseGiveUpPenalty,
   levelForPoints,
@@ -83,6 +85,52 @@ describe('levelUpBugeo', () => {
   test('올라간 단계 수만큼', () => {
     expect(levelUpBugeo(4)).toBe(4);
     expect(levelUpBugeo(2)).toBe(2);
+  });
+});
+
+describe('todayAffinityGained', () => {
+  const day = (dayKey: string, gained: number): PlayerProgress => ({
+    ...fresh(),
+    affinityDay: { dayKey, gained, perInteraction: {} },
+  });
+
+  test('같은 날은 그 값, 옛 날은 0', () => {
+    expect(todayAffinityGained(day('2026-12-15', 17), KST_DEC15_NOON)).toBe(17);
+    expect(todayAffinityGained(day('2026-12-14', 17), KST_DEC15_NOON)).toBe(0);
+  });
+
+  test('저장된 날이 미래(시계 되돌림)면 그 날을 오늘로 보고 affinityGain과 같은 기준', () => {
+    const future = day('2026-12-20', DAILY_AFFINITY_CAP);
+    expect(todayAffinityGained(future, KST_DEC15_NOON)).toBe(DAILY_AFFINITY_CAP);
+    expect(affinityGain(future, 'pat', KST_DEC15_NOON)).toBe(0);
+  });
+});
+
+describe('affinityGain', () => {
+  test('정의 값 그대로, 하루 횟수를 다 쓰면 0, 상한이 모자라면 남은 만큼', () => {
+    expect(affinityGain(fresh(), 'pat', KST_DEC15_NOON)).toBe(INTERACTIONS.pat.affinity);
+    const used = applyAffinity(fresh(), 'dailyGreeting', KST_DEC15_NOON).progress;
+    expect(affinityGain(used, 'dailyGreeting', KST_DEC15_NOON)).toBe(0);
+    const nearCap = {
+      ...fresh(),
+      affinityDay: { dayKey: '2026-12-15', gained: DAILY_AFFINITY_CAP - 2, perInteraction: {} },
+    };
+    expect(affinityGain(nearCap, 'pat', KST_DEC15_NOON)).toBe(2);
+    expect(affinityGain(nearCap, 'pat', KST_DEC16_0000)).toBe(INTERACTIONS.pat.affinity);
+  });
+
+  test('applyAffinity가 실제로 올린 양과 항상 같다', () => {
+    let p = fresh();
+    for (const source of [
+      ...Array<AffinitySource>(8).fill('pat'),
+      'walk',
+      'giveBugeo',
+    ] as AffinitySource[]) {
+      const expected = affinityGain(p, source, KST_DEC15_NOON);
+      const r = applyAffinity(p, source, KST_DEC15_NOON);
+      expect(r.gained).toBe(expected);
+      p = r.progress;
+    }
   });
 });
 

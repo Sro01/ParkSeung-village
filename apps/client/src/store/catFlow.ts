@@ -1,4 +1,4 @@
-import { applyAffinity, applyChaseGiveUpPenalty, dayKey, levelForPoints } from '@psv/game-core';
+import { affinityGain, applyAffinity, applyChaseGiveUpPenalty, levelForPoints } from '@psv/game-core';
 import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import {
   AFFINITY_LEVELS,
@@ -35,21 +35,6 @@ const ITEM_NAMES = { bugeo: '북어', churu: '츄르' } as const;
 
 const levelName = (level: number) => AFFINITY_LEVELS.find((l) => l.level === level)?.name ?? '';
 
-/** 저장된 날이 오늘(KST)이 아니면 받은 것이 없다고 본다 */
-function todayDay(p: Pick<PlayerProgress, 'affinityDay'>, nowMs: number): PlayerProgress['affinityDay'] | null {
-  return p.affinityDay.dayKey === dayKey(nowMs) ? p.affinityDay : null;
-}
-
-/** 오늘(KST) 그 출처로 친밀도를 받은 횟수. 저장된 날이 오늘이 아니면 0 */
-export function todayCount(p: PlayerProgress, source: AffinitySource, nowMs: number): number {
-  return todayDay(p, nowMs)?.perInteraction[source] ?? 0;
-}
-
-/** 오늘(KST) 얻은 친밀도 합. 저장된 날이 오늘이 아니면 0 */
-export function todayGained(p: Pick<PlayerProgress, 'affinityDay'>, nowMs: number): number {
-  return todayDay(p, nowMs)?.gained ?? 0;
-}
-
 // ---- 상호작용 메뉴 ----
 
 export interface MenuContext {
@@ -72,6 +57,8 @@ export interface MenuItem {
   locked: boolean;
   /** 막힌 이유·상태 한 줄 */
   note: string | null;
+  /** 지금 받으면 실제로 오르는 친밀도(오늘 횟수·상한 반영). 잠김·그만하기·오늘 더 못 받으면 0 */
+  gain: number;
   /** 아이템이 필요한 상호작용의 보유 수 */
   count: number | null;
   needsItem: InteractionDef['needsItem'];
@@ -91,8 +78,11 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     const locked = level < def.minLevel;
     if (locked) block = `${levelName(def.minLevel)}부터`;
     else if (!ending && count === 0 && def.needsItem) block = `${ITEM_NAMES[def.needsItem]}가 없어요`;
-    // 하루 횟수를 다 써도 할 수 있다. 친밀도만 더 오르지 않는다는 것을 알린다.
-    const spent = !ending && todayCount(p, def.id, ctx.nowMs) >= def.dailyLimit;
+    // 하루 횟수나 하루 상한을 다 써도 할 수 있다. 친밀도만 더 오르지 않는다는 것을 알린다.
+    // 쫓기는 중에는 친밀도가 오르지 않으니(서버도 주지 않는다) 안내하지 않는다
+    const counted = !ending && !locked && !chased;
+    const gain = counted ? affinityGain(p, def.id, ctx.nowMs) : 0;
+    const spent = counted && gain === 0;
     let note = block ?? (spent ? '친밀도는 내일' : null);
     if (pending) note = pending === def.id ? '요청 중…' : note;
     items.push({
@@ -102,6 +92,7 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
       enabled: pending === null && (ending || block === null),
       locked,
       note,
+      gain,
       count,
       needsItem: def.needsItem,
     });

@@ -102,7 +102,13 @@ export function InteractionMenu({
                     </span>
                   )}
                 </span>
-                {item.note && <span className="text-caption font-medium opacity-80">{item.note}</span>}
+                {item.note ? (
+                  <span className="text-caption font-medium opacity-80">{item.note}</span>
+                ) : (
+                  item.gain > 0 && (
+                    <span className="text-caption font-medium text-accent">친밀도 +{item.gain}</span>
+                  )
+                )}
               </GameButton>
             </li>
           ))}
