@@ -121,7 +121,10 @@ export function Lobby() {
       </header>
 
       <div className="grid min-h-0 flex-1 grid-cols-[1.1fr_1fr] gap-3 max-[740px]:grid-cols-2 [@media(min-height:560px)]:content-center [@media(min-height:560px)]:items-start">
-        <Panel title="공개 채널" className="max-h-full min-h-0 min-w-0 justify-center p-4 max-[740px]:p-3">
+        <Panel
+          title="공개 채널"
+          className="max-h-full min-h-0 min-w-0 justify-center p-4 max-[740px]:p-3"
+        >
           <p className="text-body font-medium text-fg-dim break-keep">
             누구나 함께 노는 곳. 정해진 말과 이모티콘으로 이야기해요.
           </p>

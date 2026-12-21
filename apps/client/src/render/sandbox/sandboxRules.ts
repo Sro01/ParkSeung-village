@@ -174,7 +174,13 @@ const OVERHEAD_BANDS: Partial<Record<PropKind, [number, number]>> = {
 };
 /** 발자국보다 위가 넓은 소품(수관)은 둘레 한 칸까지 막는다 */
 const CANOPY: Partial<Record<PropKind, number>> = { tree: 1.6, pine: 2 };
-const IGNORED: ReadonlySet<PropKind> = new Set<PropKind>(['sandbox', 'stairs', 'fence', 'flowerbed', 'planter_blue']);
+const IGNORED: ReadonlySet<PropKind> = new Set<PropKind>([
+  'sandbox',
+  'stairs',
+  'fence',
+  'flowerbed',
+  'planter_blue',
+]);
 const SAMPLE_STEP = 0.25;
 const WALL_GAP = 0.35;
 const MIN_CAMERA_DIST = 0.8;
@@ -214,7 +220,8 @@ export function createCameraOccluder(map: MapDef): CameraOccluder {
     if (canopy !== undefined) {
       const c = { cx: Math.floor(p.at.x / map.cellSize), cz: Math.floor(p.at.z / map.cellSize) };
       for (let dz = -1; dz <= 1; dz++)
-        for (let dx = -1; dx <= 1; dx++) mark(c.cx + dx, c.cz + dz, dx === 0 && dz === 0 ? lo : base + canopy, hi);
+        for (let dx = -1; dx <= 1; dx++)
+          mark(c.cx + dx, c.cz + dz, dx === 0 && dz === 0 ? lo : base + canopy, hi);
       continue;
     }
     // 발자국 사각형(90도 단위 회전)이 걸치는 칸
@@ -223,8 +230,16 @@ export function createCameraOccluder(map: MapDef): CameraOccluder {
     const hw = (sideways ? fp.d : fp.w) / 2;
     const hd = (sideways ? fp.w : fp.d) / 2;
     const s = map.cellSize;
-    for (let cz = Math.floor((p.at.z - hd) / s + 1e-6); cz < Math.ceil((p.at.z + hd) / s - 1e-6); cz++)
-      for (let cx = Math.floor((p.at.x - hw) / s + 1e-6); cx < Math.ceil((p.at.x + hw) / s - 1e-6); cx++)
+    for (
+      let cz = Math.floor((p.at.z - hd) / s + 1e-6);
+      cz < Math.ceil((p.at.z + hd) / s - 1e-6);
+      cz++
+    )
+      for (
+        let cx = Math.floor((p.at.x - hw) / s + 1e-6);
+        cx < Math.ceil((p.at.x + hw) / s - 1e-6);
+        cx++
+      )
         mark(cx, cz, lo, hi);
   }
 

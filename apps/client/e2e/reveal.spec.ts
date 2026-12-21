@@ -95,7 +95,14 @@ async function fillPlays(page: Page, request: APIRequestContext, code: string) {
   for (const playerId of ids) {
     for (let i = 0; i < 3; i++) {
       const res = await request.post(`${SERVER}/api/scores`, {
-        data: { playerId, nickname: '도우미', game: 'patChallenge', score: 30, durationMs: 10_000, villageCode: code },
+        data: {
+          playerId,
+          nickname: '도우미',
+          game: 'patChallenge',
+          score: 30,
+          durationMs: 10_000,
+          villageCode: code,
+        },
       });
       const body = (await res.json()) as { village?: { plays: number } };
       plays = body.village?.plays ?? plays;
@@ -132,7 +139,11 @@ async function patTen(target: ReturnType<Page['getByTestId']>) {
   await target.evaluate(async (el) => {
     for (let i = 0; i < 12; i++) {
       el.dispatchEvent(
-        new PointerEvent('pointerdown', { bubbles: true, pointerId: 300 + i, pointerType: 'touch' }),
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 300 + i,
+          pointerType: 'touch',
+        }),
       );
       await new Promise((r) => setTimeout(r, 60));
     }
@@ -250,7 +261,11 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
   await pat.evaluate(async (el) => {
     for (let i = 0; i < 15; i++) {
       el.dispatchEvent(
-        new PointerEvent('pointerdown', { bubbles: true, pointerId: 200 + i, pointerType: 'touch' }),
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 200 + i,
+          pointerType: 'touch',
+        }),
       );
       await new Promise((r) => setTimeout(r, 120));
     }
@@ -266,7 +281,9 @@ test('9판 마을에서 10판째 → A·B 동시 반전 연출 → 101동에 갔
   await expect(a.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
   await expect(b.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
   const seen = await a.page.evaluate(
-    () => (JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}') as { revealSeen: string[] }).revealSeen,
+    () =>
+      (JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}') as { revealSeen: string[] })
+        .revealSeen,
   );
   expect(seen).toContain(code);
 

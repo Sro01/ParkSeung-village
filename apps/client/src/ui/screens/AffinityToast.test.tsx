@@ -12,7 +12,15 @@ describe('AffinityToast', () => {
   });
 
   test('새 단계 이름과 새로 열린 상호작용을 보이고, 확인하면 닫힌다', async () => {
-    useCatStore.setState({ levelUp: { key: 1, level: 2, name: '츄르 셔틀', unlocked: ['츄르 주기', '머리 쓰다듬기'], bugeo: 2 } });
+    useCatStore.setState({
+      levelUp: {
+        key: 1,
+        level: 2,
+        name: '츄르 셔틀',
+        unlocked: ['츄르 주기', '머리 쓰다듬기'],
+        bugeo: 2,
+      },
+    });
     render(<AffinityToast />);
     const card = screen.getByRole('alertdialog');
     expect(card.textContent).toContain('2단계 · 츄르 셔틀');
@@ -23,14 +31,18 @@ describe('AffinityToast', () => {
   });
 
   test('보너스가 없으면 북어 줄을 보이지 않는다', () => {
-    useCatStore.setState({ levelUp: { key: 1, level: 2, name: '츄르 셔틀', unlocked: [], bugeo: 0 } });
+    useCatStore.setState({
+      levelUp: { key: 1, level: 2, name: '츄르 셔틀', unlocked: [], bugeo: 0 },
+    });
     render(<AffinityToast />);
     expect(screen.getByRole('alertdialog').textContent).not.toContain('북어 +');
   });
 
   test('6초 뒤 저절로 닫힌다', () => {
     vi.useFakeTimers();
-    useCatStore.setState({ levelUp: { key: 1, level: 3, name: '북어 셔틀', unlocked: [], bugeo: 3 } });
+    useCatStore.setState({
+      levelUp: { key: 1, level: 3, name: '북어 셔틀', unlocked: [], bugeo: 3 },
+    });
     render(<AffinityToast />);
     act(() => void vi.advanceTimersByTime(6000));
     expect(useCatStore.getState().levelUp).toBeNull();

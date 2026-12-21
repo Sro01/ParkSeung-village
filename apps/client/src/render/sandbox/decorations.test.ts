@@ -1,6 +1,11 @@
 import { Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
-import { APPEAR_MS, appearScale, createDecorationTracker, createDecorationAppear } from './decorations';
+import {
+  APPEAR_MS,
+  appearScale,
+  createDecorationTracker,
+  createDecorationAppear,
+} from './decorations';
 
 describe('createDecorationTracker', () => {
   it('처음 받은 목록은 새 장식이 아니다(입장 때 이미 있던 것은 바로 보인다)', () => {
@@ -23,7 +28,9 @@ describe('appearScale', () => {
     expect(appearScale(0)).toBe(0);
     expect(appearScale(APPEAR_MS)).toBe(1);
     expect(appearScale(APPEAR_MS * 2)).toBe(1);
-    const peak = Math.max(...Array.from({ length: 50 }, (_, i) => appearScale((APPEAR_MS * i) / 50)));
+    const peak = Math.max(
+      ...Array.from({ length: 50 }, (_, i) => appearScale((APPEAR_MS * i) / 50)),
+    );
     expect(peak).toBeGreaterThan(1.05);
     expect(peak).toBeLessThan(1.4);
   });

@@ -31,7 +31,9 @@ describe('RevealOverlay', () => {
     expect(screen.getByRole('status').textContent).toBe('사실 마을도 아님.');
     useSandboxHud.setState({ reveal: { phase: 'subtitle', canSkip: true } });
     rerender(<RevealOverlay />);
-    expect(screen.getByRole('status').textContent).toBe('사실 마을도 아님.아파트 101동 앞마당이었다');
+    expect(screen.getByRole('status').textContent).toBe(
+      '사실 마을도 아님.아파트 101동 앞마당이었다',
+    );
   });
 
   test('건너뛰기는 3초 뒤(canSkip)부터', async () => {

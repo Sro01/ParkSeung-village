@@ -54,7 +54,9 @@ export function SheetContent({
         )}
         {...props}
       >
-        <SheetPrimitive.Title className={side === 'right' ? 'px-2 pt-1 pr-12 text-title font-extrabold' : 'sr-only'}>
+        <SheetPrimitive.Title
+          className={side === 'right' ? 'px-2 pt-1 pr-12 text-title font-extrabold' : 'sr-only'}
+        >
           {title}
         </SheetPrimitive.Title>
         {children}

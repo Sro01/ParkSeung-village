@@ -11,13 +11,21 @@ const FULL_GAIN_DIST = 4;
 const SILENT_DIST = 30;
 
 /** 주소 ?mute=1, 자동화 브라우저, 빌드 변수 VITE_MUTE=1 중 하나면 소리를 아예 내지 않는다(저장된 설정과 별개). */
-export function isForceMuted(search: string, webdriver: boolean, envFlag: string | undefined): boolean {
+export function isForceMuted(
+  search: string,
+  webdriver: boolean,
+  envFlag: string | undefined,
+): boolean {
   return webdriver || envFlag === '1' || new URLSearchParams(search).get('mute') === '1';
 }
 
 function forceMuted(): boolean {
   if (typeof window === 'undefined') return false;
-  return isForceMuted(window.location.search, navigator.webdriver === true, import.meta.env.VITE_MUTE);
+  return isForceMuted(
+    window.location.search,
+    navigator.webdriver === true,
+    import.meta.env.VITE_MUTE,
+  );
 }
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
@@ -58,7 +66,10 @@ export function getAudioSettings(): AudioSettings {
     const r = raw as Record<string, unknown>;
     return {
       muted: typeof r.muted === 'boolean' ? r.muted : DEFAULTS.muted,
-      volume: typeof r.volume === 'number' && Number.isFinite(r.volume) ? clamp01(r.volume) : DEFAULTS.volume,
+      volume:
+        typeof r.volume === 'number' && Number.isFinite(r.volume)
+          ? clamp01(r.volume)
+          : DEFAULTS.volume,
     };
   } catch {
     return { ...DEFAULTS };
@@ -68,7 +79,8 @@ export function getAudioSettings(): AudioSettings {
 export function setAudioSettings(patch: Partial<AudioSettings>): void {
   const next = getAudioSettings();
   if (patch.muted !== undefined) next.muted = patch.muted;
-  if (patch.volume !== undefined && Number.isFinite(patch.volume)) next.volume = clamp01(patch.volume);
+  if (patch.volume !== undefined && Number.isFinite(patch.volume))
+    next.volume = clamp01(patch.volume);
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
   } catch {
@@ -96,7 +108,8 @@ function getCtx(): AudioContext | null {
   if (ctx) return ctx;
   if (typeof window === 'undefined' || forceMuted()) return null;
   const Ctor =
-    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return null;
   try {
     ctx = new Ctor();

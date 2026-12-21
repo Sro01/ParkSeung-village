@@ -84,7 +84,10 @@ export function InteractionMenu({
       )}
       <div className="flex items-center gap-1">
         {/* 오른쪽 끝을 흐리게 해 더 있다는 단서를 준다. 끝까지 밀면 여백이 흐림 자리로 들어와 마지막 항목은 선명하다 */}
-        <ul ref={rowRef} className="relative flex min-w-0 flex-1 touch-pan-x gap-2 overflow-x-auto overscroll-contain pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]">
+        <ul
+          ref={rowRef}
+          className="relative flex min-w-0 flex-1 touch-pan-x gap-2 overflow-x-auto overscroll-contain pr-6 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]"
+        >
           {available.map((item, i) => (
             <li key={`${item.id}-${i}`} className="shrink-0">
               <GameButton
@@ -106,7 +109,9 @@ export function InteractionMenu({
                   <span className="text-caption font-medium opacity-80">{item.note}</span>
                 ) : (
                   item.gain > 0 && (
-                    <span className="text-caption font-medium text-accent">친밀도 +{item.gain}</span>
+                    <span className="text-caption font-medium text-accent">
+                      친밀도 +{item.gain}
+                    </span>
                   )
                 )}
               </GameButton>
@@ -114,7 +119,11 @@ export function InteractionMenu({
           ))}
           {showLocked &&
             locked.map((item, i) => (
-              <li key={`locked-${item.id}-${i}`} data-locked-first={i === 0 ? '' : undefined} className="shrink-0">
+              <li
+                key={`locked-${item.id}-${i}`}
+                data-locked-first={i === 0 ? '' : undefined}
+                className="shrink-0"
+              >
                 <button
                   type="button"
                   disabled

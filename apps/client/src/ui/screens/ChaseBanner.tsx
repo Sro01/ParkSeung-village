@@ -13,7 +13,13 @@ export function chaseDay(elapsedMs: number): number {
  * 씅질이 배너: 쫓기는 중이면 "이장님에게 쫓기는 중… N일째"(날수는 ref로 바로 갱신),
  * 아니고 나에게 북어를 요구하시면 "이장님이 북어를 달라신다!".
  */
-export function ChaseBanner({ now = Date.now, className }: { now?: () => number; className?: string }) {
+export function ChaseBanner({
+  now = Date.now,
+  className,
+}: {
+  now?: () => number;
+  className?: string;
+}) {
   const chasedSince = useCatStore((s) => s.chasedSince);
   const demanded = useCatStore((s) => s.status.demandedMe && !s.status.chased);
   const patReady = useCatStore((s) => s.chasePatReady);

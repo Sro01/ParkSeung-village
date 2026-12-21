@@ -59,7 +59,10 @@ describe('PatMash', () => {
     advance(APPEASE_PAT_WINDOW_MS);
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onFail).toHaveBeenCalledTimes(1);
-    expect(onFail.mock.calls[0]?.[0]).toEqual({ taps: APPEASE_PAT_TAPS - 1, windowMs: APPEASE_PAT_WINDOW_MS });
+    expect(onFail.mock.calls[0]?.[0]).toEqual({
+      taps: APPEASE_PAT_TAPS - 1,
+      windowMs: APPEASE_PAT_WINDOW_MS,
+    });
   });
 
   test('3초 창은 첫 탭부터 센다: 늦게 시작해도 3초 안이면 성공', () => {

@@ -121,7 +121,8 @@ function ProfileSettings() {
   const progress = useProgressStore((s) => s.progress);
   const update = useProgressStore((s) => s.update);
   const [nickname, setNickname] = useState(progress?.nickname ?? '');
-  if (!progress) return <p className="text-body font-medium text-fg-dim">아직 주민 등록 전이에요.</p>;
+  if (!progress)
+    return <p className="text-body font-medium text-fg-dim">아직 주민 등록 전이에요.</p>;
 
   const trimmed = nickname.trim();
   const canRename = trimmed !== progress.nickname && checkNickname(trimmed) === null;

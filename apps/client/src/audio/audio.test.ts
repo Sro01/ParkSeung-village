@@ -38,7 +38,9 @@ describe('meowParams', () => {
   });
 
   it('나머지는 1개이고, small이 가장 작고 높다', () => {
-    const [w, d, s] = (['welcome', 'demand', 'small'] as const).map((k) => meowParams(k, () => 0.5));
+    const [w, d, s] = (['welcome', 'demand', 'small'] as const).map((k) =>
+      meowParams(k, () => 0.5),
+    );
     expect(w).toHaveLength(1);
     expect(d).toHaveLength(1);
     expect(s?.[0]?.gain).toBeLessThan(w?.[0]?.gain ?? 0);
@@ -78,12 +80,18 @@ describe('오디오 설정', () => {
     setAudioSettings({ muted: true });
     setAudioSettings({ volume: 0.3 });
     expect(getAudioSettings()).toEqual({ muted: true, volume: 0.3 });
-    expect(JSON.parse(localStorage.getItem('psv.audio.v1') ?? '{}')).toEqual({ muted: true, volume: 0.3 });
+    expect(JSON.parse(localStorage.getItem('psv.audio.v1') ?? '{}')).toEqual({
+      muted: true,
+      volume: 0.3,
+    });
   });
-  it.each(['not json', '[]', '{"muted":"yes","volume":"loud"}', 'null'])('손상값 %s는 기본값', (raw) => {
-    localStorage.setItem('psv.audio.v1', raw);
-    expect(getAudioSettings()).toEqual({ muted: false, volume: 0.7 });
-  });
+  it.each(['not json', '[]', '{"muted":"yes","volume":"loud"}', 'null'])(
+    '손상값 %s는 기본값',
+    (raw) => {
+      localStorage.setItem('psv.audio.v1', raw);
+      expect(getAudioSettings()).toEqual({ muted: false, volume: 0.7 });
+    },
+  );
   it('범위 밖 음량은 0..1로 자른다', () => {
     setAudioSettings({ volume: 5 });
     expect(getAudioSettings().volume).toBe(1);

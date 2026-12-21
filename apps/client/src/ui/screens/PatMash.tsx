@@ -52,8 +52,10 @@ export function PatMash({
     const draw = (left: number) => {
       if (gaugeRef.current)
         gaugeRef.current.style.transform = `scaleX(${Math.min(1, taps / APPEASE_PAT_TAPS)})`;
-      if (countRef.current) countRef.current.textContent = `${Math.min(taps, APPEASE_PAT_TAPS)}/${APPEASE_PAT_TAPS}`;
-      if (timeRef.current) timeRef.current.textContent = `${(Math.max(0, left) / 1000).toFixed(1)}초`;
+      if (countRef.current)
+        countRef.current.textContent = `${Math.min(taps, APPEASE_PAT_TAPS)}/${APPEASE_PAT_TAPS}`;
+      if (timeRef.current)
+        timeRef.current.textContent = `${(Math.max(0, left) / 1000).toFixed(1)}초`;
     };
 
     const finish = (success: boolean) => {
@@ -61,7 +63,8 @@ export function PatMash({
       done = true;
       if (deadline) clearTimeout(deadline);
       clearInterval(ticker);
-      const elapsed = start === null ? 0 : Math.min(APPEASE_PAT_WINDOW_MS, handlers.current.now() - start);
+      const elapsed =
+        start === null ? 0 : Math.min(APPEASE_PAT_WINDOW_MS, handlers.current.now() - start);
       const windowMs = Math.max(1, Math.round(Math.max(elapsed, taps * MIN_MS_PER_TAP)));
       const result = { taps, windowMs };
       if (success) handlers.current.onSuccess(result);

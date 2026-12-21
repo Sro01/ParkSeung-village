@@ -240,7 +240,10 @@ function PlayerMenuSlot() {
   );
 }
 
-const TRAVEL_TEXT = { dong101: '101동 앞마당으로 가는 중…', parkseung: '박승마을로 가는 중…' } as const;
+const TRAVEL_TEXT = {
+  dong101: '101동 앞마당으로 가는 중…',
+  parkseung: '박승마을로 가는 중…',
+} as const;
 
 function SceneNotice() {
   const scene = useSandboxHud((s) => s.scene);

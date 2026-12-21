@@ -1,4 +1,9 @@
-import { affinityGain, applyAffinity, applyChaseGiveUpPenalty, levelForPoints } from '@psv/game-core';
+import {
+  affinityGain,
+  applyAffinity,
+  applyChaseGiveUpPenalty,
+  levelForPoints,
+} from '@psv/game-core';
 import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import { josaIGa } from '@/text/josa';
 import {
@@ -78,7 +83,8 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     let block: string | null = null;
     const locked = level < def.minLevel;
     if (locked) block = `${levelName(def.minLevel)}부터`;
-    else if (!ending && count === 0 && def.needsItem) block = `${ITEM_NAMES[def.needsItem]}가 없어요`;
+    else if (!ending && count === 0 && def.needsItem)
+      block = `${ITEM_NAMES[def.needsItem]}가 없어요`;
     // 하루 횟수나 하루 상한을 다 써도 할 수 있다. 친밀도만 더 오르지 않는다는 것을 알린다.
     // 쫓기는 중에는 친밀도가 오르지 않으니(서버도 주지 않는다) 안내하지 않는다
     const counted = !ending && !locked && !chased;
@@ -88,7 +94,9 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     if (pending) note = pending === def.id ? '요청 중…' : note;
     items.push({
       id: def.id,
-      label: ending ? `${def.label.replace(/^같이 /, '').replace(/하기$/, '')} 그만하기` : def.label,
+      label: ending
+        ? `${def.label.replace(/^같이 /, '').replace(/하기$/, '')} 그만하기`
+        : def.label,
       kind: ending ? 'end' : def.exclusive ? 'request' : 'interact',
       enabled: pending === null && (ending || block === null),
       locked,
@@ -107,9 +115,20 @@ export { EMPTY_STATUS };
 export type { SceneStatus };
 
 export type SandboxAction =
-  | { kind: 'minigame'; minigame: MinigameId; label: string; disabled: boolean; hint: string | null }
+  | {
+      kind: 'minigame';
+      minigame: MinigameId;
+      label: string;
+      disabled: boolean;
+      hint: string | null;
+    }
   | { kind: 'portal'; map: MapId; label: string; disabled: boolean; hint: string | null }
-  | { kind: 'catMenu' | 'giveBugeo' | 'patMash'; label: string; disabled: boolean; hint: string | null };
+  | {
+      kind: 'catMenu' | 'giveBugeo' | 'patMash';
+      label: string;
+      disabled: boolean;
+      hint: string | null;
+    };
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
 const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
@@ -212,7 +231,12 @@ export function revealDecision(c: RevealContext): boolean {
 // ---- 서버 메시지 → 내 진행·알림 ----
 
 export type CatMessage =
-  | { type: 'interactResult'; interaction: InteractionId; ok: boolean; reason?: InteractRejectReason }
+  | {
+      type: 'interactResult';
+      interaction: InteractionId;
+      ok: boolean;
+      reason?: InteractRejectReason;
+    }
   | { type: 'affinityGrant'; source: AffinitySource }
   | { type: 'catEvent'; event: CatEventMessage }
   | { type: 'toast'; toast: ToastMessage };
@@ -233,15 +257,16 @@ export interface FlowContext {
   nameOf(id: string): string;
 }
 
-const REJECT_TEXT: Readonly<Record<InteractRejectReason, ((id: InteractionId) => string) | null>> = {
-  level: (id) => `${levelName(INTERACTIONS[id].minLevel)}가 되면 할 수 있어요`,
-  distance: () => '조금 더 가까이 가 보자',
-  chased: () => '쫓기는 중엔 북어만 드릴 수 있어요',
-  busy: () => '이장님이 지금 바쁘시다',
-  // 물림·하악질은 catEvent가 따로 알린다
-  bitten: null,
-  hissed: null,
-};
+const REJECT_TEXT: Readonly<Record<InteractRejectReason, ((id: InteractionId) => string) | null>> =
+  {
+    level: (id) => `${levelName(INTERACTIONS[id].minLevel)}가 되면 할 수 있어요`,
+    distance: () => '조금 더 가까이 가 보자',
+    chased: () => '쫓기는 중엔 북어만 드릴 수 있어요',
+    busy: () => '이장님이 지금 바쁘시다',
+    // 물림·하악질은 catEvent가 따로 알린다
+    bitten: null,
+    hissed: null,
+  };
 
 const EXCLUSIVE_NAMES = { walk: '산책', hold: '안기' } as const;
 
@@ -300,7 +325,10 @@ export function reduceCatMessage(
           return { progress: p, notices };
         }
         toast(`새 자국! (${part})`);
-        return { progress: { ...p, biteMarks: [...p.biteMarks, e.part], updatedAt: ctx.nowMs }, notices };
+        return {
+          progress: { ...p, biteMarks: [...p.biteMarks, e.part], updatedAt: ctx.nowMs },
+          notices,
+        };
       }
       if (e.type === 'hiss') toast('오늘은 기분이 별로인가 봐');
       else if (e.type === 'exclusiveStart')
@@ -313,7 +341,9 @@ export function reduceCatMessage(
     case 'toast': {
       const t = msg.toast;
       if (t.kind === 'rescued') {
-        toast(`${ctx.nameOf(t.params.rescuer)}님이 ${ctx.nameOf(t.params.rescued)}님을 구해 줬다! (367일째의 기적)`);
+        toast(
+          `${ctx.nameOf(t.params.rescuer)}님이 ${ctx.nameOf(t.params.rescued)}님을 구해 줬다! (367일째의 기적)`,
+        );
         return { progress: p, notices };
       }
       if (t.kind === 'chaseReleased') {

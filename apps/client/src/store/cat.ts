@@ -101,7 +101,8 @@ export function setSceneStatus(status: SceneStatus): void {
     if (prev.patMash?.reason === 'chase') patch.patMash = null;
   }
   // 씅질이가 멀어지거나 북어를 요구하시면 메뉴를 닫는다(버튼이 "북어 드리기"로 바뀐다)
-  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased)) patch.menuOpen = false;
+  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased))
+    patch.menuOpen = false;
   useCatStore.setState(patch);
   refreshAction();
 }
@@ -120,7 +121,11 @@ function handleMessage(msg: CatMessage): void {
   });
   if (r.progress !== p) useProgressStore.getState().update(() => r.progress);
   if (msg.type === 'interactResult') setPending(null);
-  if (msg.type === 'catEvent' && msg.event.type === 'chaseEnd' && msg.event.playerId === h.sessionId) {
+  if (
+    msg.type === 'catEvent' &&
+    msg.event.type === 'chaseEnd' &&
+    msg.event.playerId === h.sessionId
+  ) {
     useCatStore.setState({ chasePatReady: false });
   }
   for (const n of r.notices) {

@@ -56,7 +56,9 @@ const travel = vi.fn();
 let unbind: () => void;
 
 beforeEach(() => {
-  useProgressStore.setState({ progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 2 } });
+  useProgressStore.setState({
+    progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 2 },
+  });
   useSandboxHud.setState({ action: null });
   net = fakeHandle();
   travel.mockClear();
@@ -77,7 +79,9 @@ describe('씅질이 흐름 저장소', () => {
   });
 
   test('입구 버튼은 미니게임을 시작한다', () => {
-    const start = vi.spyOn(useSessionStore.getState(), 'startMinigame').mockImplementation(() => undefined);
+    const start = vi
+      .spyOn(useSessionStore.getState(), 'startMinigame')
+      .mockImplementation(() => undefined);
     useSessionStore.setState({ startMinigame: start });
     setSceneStatus({ ...EMPTY_STATUS, entrance: 'flee366' });
     pressSandboxAction();

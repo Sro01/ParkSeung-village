@@ -62,8 +62,8 @@ export function PwaHint() {
           <DialogTitle>홈 화면에 추가하면 더 넓게!</DialogTitle>
           <DialogDescription>
             사파리 아래쪽 <b className="font-extrabold text-fg">공유</b> 버튼 →{' '}
-            <b className="font-extrabold text-fg">홈 화면에 추가</b>를 누르면 주소창 없이 전체 화면으로
-            즐길 수 있어요.
+            <b className="font-extrabold text-fg">홈 화면에 추가</b>를 누르면 주소창 없이 전체
+            화면으로 즐길 수 있어요.
           </DialogDescription>
         </DialogHeader>
         <p className="rounded-ui border border-line bg-fg/8 px-3 py-2 text-caption font-medium text-fg-dim">

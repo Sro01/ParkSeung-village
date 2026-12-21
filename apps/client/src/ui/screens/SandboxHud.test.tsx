@@ -24,7 +24,11 @@ describe('SandboxHud', () => {
     press.mockClear();
     useCatStore.setState({ chasedSince: null, patMash: null });
     useProgressStore.setState({
-      progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 7, affinityPoints: 130 },
+      progress: {
+        ...createProgress('p1', '고양이집사', 'female', 1),
+        bugeo: 7,
+        affinityPoints: 130,
+      },
     });
     useRoomStore.setState({
       status: 'connected',
@@ -128,7 +132,13 @@ describe('SandboxHud', () => {
     expect(screen.queryByRole('button', { name: /시작$/ })).toBeNull();
     act(() =>
       useSandboxHud.setState({
-        action: { kind: 'minigame', minigame: 'patChallenge', label: '궁디팡팡 챌린지 시작', disabled: false, hint: null },
+        action: {
+          kind: 'minigame',
+          minigame: 'patChallenge',
+          label: '궁디팡팡 챌린지 시작',
+          disabled: false,
+          hint: null,
+        },
       }),
     );
     await user.click(screen.getByRole('button', { name: '궁디팡팡 챌린지 시작' }));
@@ -146,7 +156,9 @@ describe('SandboxHud', () => {
       },
     });
     render(<SandboxHud />);
-    expect((screen.getByRole('button', { name: '366일 도망 시작' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: '366일 도망 시작' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(screen.getByText('이장님이 따라와서 못 들어가요')).toBeTruthy();
   });
 

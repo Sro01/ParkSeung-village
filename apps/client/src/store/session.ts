@@ -167,7 +167,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   openCollection: () => openCloset('collection'),
   closeWardrobe: () => set({ screen: get().closetFrom }),
   closeCollection: () => set({ screen: get().closetFrom }),
-
 }));
 
 function openCloset(target: 'wardrobe' | 'collection'): void {

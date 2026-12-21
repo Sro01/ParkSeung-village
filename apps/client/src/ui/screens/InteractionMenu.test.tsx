@@ -1,5 +1,10 @@
 import { dayKey } from '@psv/game-core';
-import { INTERACTIONS, createProgress, type InteractionDef, type PlayerProgress } from '@psv/shared';
+import {
+  INTERACTIONS,
+  createProgress,
+  type InteractionDef,
+  type PlayerProgress,
+} from '@psv/shared';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -16,7 +21,9 @@ vi.mock('@/store/cat', async (importOriginal) => ({
 }));
 
 function seed(patch: Partial<PlayerProgress> = {}) {
-  useProgressStore.setState({ progress: { ...createProgress('p1', '집사', 'female', 1), ...patch } });
+  useProgressStore.setState({
+    progress: { ...createProgress('p1', '집사', 'female', 1), ...patch },
+  });
 }
 
 const button = (name: RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
@@ -53,8 +60,10 @@ describe('InteractionMenu', () => {
     render(<InteractionMenu />);
     const user = userEvent.setup();
     expect(screen.getByText('북어 셔틀')).toBeTruthy();
-    expect(screen.getByText("다음 ‘캔따개’까지 110")).toBeTruthy();
-    expect(screen.getByRole('progressbar', { name: '친밀도 진행' }).getAttribute('aria-valuenow')).toBe('8');
+    expect(screen.getByText('다음 ‘캔따개’까지 110')).toBeTruthy();
+    expect(
+      screen.getByRole('progressbar', { name: '친밀도 진행' }).getAttribute('aria-valuenow'),
+    ).toBe('8');
     expect(screen.queryByText('오늘 0/60')).toBeNull();
     await user.click(button(/북어 셔틀/));
     expect(screen.getByText('오늘 0/60')).toBeTruthy();
@@ -86,7 +95,13 @@ describe('InteractionMenu', () => {
 
   test('버튼마다 받는 친밀도를 "친밀도 +N"으로 보이고, 오늘 못 받으면 "친밀도는 내일"이 대신한다', () => {
     const { pat, giveBugeo } = INTERACTIONS;
-    seed({ affinityDay: { dayKey: dayKey(Date.now()), gained: 5, perInteraction: { pat: pat.dailyLimit } } });
+    seed({
+      affinityDay: {
+        dayKey: dayKey(Date.now()),
+        gained: 5,
+        perInteraction: { pat: pat.dailyLimit },
+      },
+    });
     render(<InteractionMenu />);
     expect(button(/^북어 드리기/).textContent).toContain(`친밀도 +${giveBugeo.affinity}`);
     const patButton = button(/^궁디팡팡/);

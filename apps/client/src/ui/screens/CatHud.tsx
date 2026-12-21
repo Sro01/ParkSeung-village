@@ -28,11 +28,7 @@ export function CatHud() {
   }, [menuOpen]);
   return (
     <>
-      {levelUp ? (
-        <AffinityToast className={SECOND_ROW} />
-      ) : (
-        <ChaseBanner className={SECOND_ROW} />
-      )}
+      {levelUp ? <AffinityToast className={SECOND_ROW} /> : <ChaseBanner className={SECOND_ROW} />}
       <GainPop className="absolute top-[38%] left-1/2 -translate-x-1/2" />
       <InteractionMenu className="absolute right-[calc(var(--safe-right)+var(--edge)+var(--cluster-w))] bottom-[calc(var(--safe-bottom)+var(--edge))] left-[calc(var(--safe-left)+var(--edge))]" />
       <PatMashSlot />

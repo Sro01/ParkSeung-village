@@ -95,7 +95,8 @@ export function revealCameraPose(
 export function revealFov(tMs: number, fromFov: number): number {
   const wide = REVEAL_STAGE.fov;
   if (tMs <= PULL_FROM || tMs >= RETURN_TO) return fromFov;
-  if (tMs < PULL_TO) return fromFov + (wide - fromFov) * easeInOut((tMs - PULL_FROM) / (PULL_TO - PULL_FROM));
+  if (tMs < PULL_TO)
+    return fromFov + (wide - fromFov) * easeInOut((tMs - PULL_FROM) / (PULL_TO - PULL_FROM));
   if (tMs < RETURN_FROM) return wide;
   return wide + (fromFov - wide) * easeInOut((tMs - RETURN_FROM) / (RETURN_TO - RETURN_FROM));
 }

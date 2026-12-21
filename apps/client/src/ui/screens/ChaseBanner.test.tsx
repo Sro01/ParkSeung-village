@@ -35,7 +35,9 @@ describe('ChaseBanner', () => {
   });
 
   test('북어가 없으면 길에서 찾으라고, 요구 중이면 요구 배너', () => {
-    useProgressStore.setState({ progress: { ...createProgress('p1', '집사', 'female', 1), bugeo: 0 } });
+    useProgressStore.setState({
+      progress: { ...createProgress('p1', '집사', 'female', 1), bugeo: 0 },
+    });
     useCatStore.setState({ chasedSince: 1, status: { ...EMPTY_STATUS, chased: true } });
     const { unmount } = render(<ChaseBanner now={() => 1} />);
     expect(screen.getByRole('status').textContent).toContain('길에 떨어진 북어를 찾아보자');

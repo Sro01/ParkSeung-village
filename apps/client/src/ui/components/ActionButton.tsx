@@ -55,7 +55,10 @@ export function ActionButton({
             </span>
           )}
           {keyHint && (
-            <kbd aria-hidden className="absolute -top-1 -left-1 hidden min-w-5 rounded-chip bg-panel px-1 text-center text-caption font-semibold text-fg [@media(pointer:fine)]:block">
+            <kbd
+              aria-hidden
+              className="absolute -top-1 -left-1 hidden min-w-5 rounded-chip bg-panel px-1 text-center text-caption font-semibold text-fg [@media(pointer:fine)]:block"
+            >
               {keyHint}
             </kbd>
           )}

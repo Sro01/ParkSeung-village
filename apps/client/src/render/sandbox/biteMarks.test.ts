@@ -51,12 +51,20 @@ describe('createBiteMarkLayer', () => {
     const b = fakeView();
     layer.sync(a, new Set<BodyPart>(['leftArm']));
     layer.sync(b, new Set<BodyPart>(['leftArm']));
-    const da = a.nodes.get('leftArm')?.children[0] as unknown as { geometry: { uuid: string }; material: { uuid: string } };
-    const db = b.nodes.get('leftArm')?.children[0] as unknown as { geometry: { uuid: string }; material: { uuid: string } };
+    const da = a.nodes.get('leftArm')?.children[0] as unknown as {
+      geometry: { uuid: string };
+      material: { uuid: string };
+    };
+    const db = b.nodes.get('leftArm')?.children[0] as unknown as {
+      geometry: { uuid: string };
+      material: { uuid: string };
+    };
     expect(da.geometry).toBe(db.geometry);
     expect(da.material).toBe(db.material);
     let disposed = 0;
-    (da.geometry as unknown as { addEventListener(t: string, f: () => void): void }).addEventListener('dispose', () => disposed++);
+    (
+      da.geometry as unknown as { addEventListener(t: string, f: () => void): void }
+    ).addEventListener('dispose', () => disposed++);
     disposeObject(a.root);
     expect(disposed).toBe(0);
     layer.dispose();
