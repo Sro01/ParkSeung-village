@@ -1,6 +1,13 @@
+import { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_WALK_SPEED } from '@psv/shared';
-import { animationTier, emoteClipToPlay, exclusiveOf, residentClipFor } from './avatars';
+import {
+  animationTier,
+  composeHoldWalk,
+  emoteClipToPlay,
+  exclusiveOf,
+  residentClipFor,
+} from './avatars';
 import { outfitLook, visibleParts } from './residentModel';
 
 describe('outfitLook / visibleParts', () => {
@@ -86,9 +93,13 @@ describe('residentClipFor', () => {
     expect(residentClipFor({ speed: PLAYER_WALK_SPEED + 2, exclusive: '' }).clip).toBe('run');
   });
 
-  it('독점: 안기는 hold, 산책은 walkWithCat(멈추면 idle)', () => {
+  it('독점: 안기는 멈추면 hold, 가면 holdWalk, 산책은 walkWithCat(멈추면 idle)', () => {
     expect(residentClipFor({ speed: 0, exclusive: 'hold' }).clip).toBe('hold');
-    expect(residentClipFor({ speed: 2, exclusive: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 0.2, exclusive: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 3, exclusive: 'hold' }).clip).toBe('holdWalk');
+    const fast = residentClipFor({ speed: PLAYER_WALK_SPEED + 2, exclusive: 'hold' });
+    expect(fast.clip).toBe('holdWalk');
+    expect(fast.timeScale).toBe(1.8);
     expect(residentClipFor({ speed: 1.1, exclusive: 'walk' }).clip).toBe('walkWithCat');
     expect(residentClipFor({ speed: 0, exclusive: 'walk' }).clip).toBe('idle');
   });
@@ -101,6 +112,84 @@ describe('residentClipFor', () => {
         expect(r.timeScale).toBeLessThanOrEqual(1.8);
       }
     }
+  });
+});
+
+describe('composeHoldWalk', () => {
+  const walk = new AnimationClip('walk', 0.5, [
+    new VectorKeyframeTrack('B_Root.position', [0, 0.5], [0, 0, 0, 0, 0, 0]),
+    new VectorKeyframeTrack(
+      'B_Hips.position',
+      [0, 0.25, 0.5],
+      [0, 0.78, 0, 0, 0.77, 0, 0, 0.78, 0],
+    ),
+    new QuaternionKeyframeTrack(
+      'B_LegL.quaternion',
+      [0, 0.25, 0.5],
+      [0.3, 0, 0, 0.95, -0.3, 0, 0, 0.95, 0.3, 0, 0, 0.95],
+    ),
+    new QuaternionKeyframeTrack('B_FootR.quaternion', [0, 0.5], [0.1, 0, 0, 0.99, 0.1, 0, 0, 0.99]),
+    new QuaternionKeyframeTrack('B_ArmL.quaternion', [0, 0.5], [0.5, 0, 0, 0.86, -0.5, 0, 0, 0.86]),
+    new QuaternionKeyframeTrack('B_Spine.quaternion', [0, 0.5], [0.03, 0, 0, 1, 0.03, 0.02, 0, 1]),
+  ]);
+  const hold = new AnimationClip('hold', 3, [
+    new VectorKeyframeTrack('B_Hips.position', [0, 1.5, 3], [0, 0.78, 0, 0, 0.778, 0, 0, 0.78, 0]),
+    new QuaternionKeyframeTrack('B_LegL.quaternion', [0, 3], [0, 0, 0, 1, 0, 0, 0, 1]),
+    new QuaternionKeyframeTrack(
+      'B_ArmL.quaternion',
+      [0, 1.5, 3],
+      [0.7, 0, 0, 0.71, 0.6, 0, 0, 0.8, 0.7, 0, 0, 0.71],
+    ),
+    new QuaternionKeyframeTrack(
+      'B_Spine.quaternion',
+      [0, 1.5, 3],
+      [-0.026, 0, 0, 1, -0.025, 0.005, 0, 1, -0.026, 0, 0, 1],
+    ),
+    new QuaternionKeyframeTrack('B_Head.quaternion', [0, 3], [0, 0.1, 0, 0.99, 0, 0.2, 0, 0.98]),
+  ]);
+  const clip = composeHoldWalk(walk, hold);
+  const track = (name: string) => clip.tracks.find((t) => t.name === name);
+
+  it('이름은 holdWalk, 길이는 walk와 같다', () => {
+    expect(clip.name).toBe('holdWalk');
+    expect(clip.duration).toBeCloseTo(0.5);
+  });
+
+  it('다리·엉덩이·루트 트랙은 walk 값 그대로', () => {
+    for (const name of [
+      'B_Root.position',
+      'B_Hips.position',
+      'B_LegL.quaternion',
+      'B_FootR.quaternion',
+    ]) {
+      const src = walk.tracks.find((t) => t.name === name);
+      expect(Array.from(track(name)?.values ?? [])).toEqual(Array.from(src?.values ?? []));
+      expect(Array.from(track(name)?.times ?? [])).toEqual(Array.from(src?.times ?? []));
+    }
+  });
+
+  it('팔·척추·머리는 hold 첫 프레임 값으로 굳는다(walk 값이 섞이지 않는다)', () => {
+    const arm = track('B_ArmL.quaternion');
+    expect(Array.from(arm?.times ?? [])).toEqual([0, 0.5]);
+    expect(Array.from(arm?.values ?? [])).toEqual(
+      [0.7, 0, 0, 0.71, 0.7, 0, 0, 0.71].map(Math.fround),
+    );
+    const spine = track('B_Spine.quaternion');
+    expect(Array.from(spine?.values ?? [])).toEqual(
+      [-0.026, 0, 0, 1, -0.026, 0, 0, 1].map(Math.fround),
+    );
+    expect(track('B_Head.quaternion')?.getValueSize()).toBe(4);
+  });
+
+  it('뼈마다 트랙이 하나씩만 있다', () => {
+    const names = clip.tracks.map((t) => t.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toHaveLength(7);
+  });
+
+  it('원본 클립은 건드리지 않는다', () => {
+    expect(hold.tracks.find((t) => t.name === 'B_ArmL.quaternion')?.times).toHaveLength(3);
+    expect(walk.duration).toBe(0.5);
   });
 });
 

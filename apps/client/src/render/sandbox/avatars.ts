@@ -1,4 +1,5 @@
 import {
+  AnimationClip,
   AnimationMixer,
   Bone,
   Frustum,
@@ -14,7 +15,6 @@ import {
   Sphere,
   Vector3,
   type AnimationAction,
-  type AnimationClip,
   type Camera,
 } from 'three';
 import {
@@ -47,6 +47,7 @@ export type ResidentClip =
   | 'run'
   | 'walkWithCat'
   | 'hold'
+  | 'holdWalk'
   | 'sit'
   | 'cheer'
   | 'give'
@@ -73,7 +74,7 @@ const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 
 const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'pat', 'pet']);
 // 이름표를 붙이는 높이(모자 포함 머리 위)
 export const RESIDENT_LABEL_HEIGHT = 2.2;
-// 씅질이를 붙이는 자리: hold 받침·sit 무릎
+// 씅질이를 붙이는 자리(루트 기준): hold 받침·sit 무릎. hold 받침은 만들 때 엉덩이 뼈 기준으로 환산해 B_Hips에 붙인다
 const ANCHORS: Record<
   Gender,
   { held: [number, number, number]; lapSit: [number, number, number] }
@@ -89,6 +90,9 @@ const MARK_NODES: Readonly<Record<BodyPart, string>> = {
   neck: 'Mark_neck',
 };
 
+// holdWalk에서 walk 값을 쓰는 뼈(다리·엉덩이·루트). 나머지(상체)는 hold 자세로 굳힌다
+const HOLD_WALK_LOWER_BONE = /^B_(Root|Hips|Leg|Shin|Foot)/;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** 이동 속도·독점 상태 → 기본 클립과 재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
@@ -97,12 +101,53 @@ export function residentClipFor(s: { speed: number; exclusive: ExclusiveKind }):
   timeScale: number;
 } {
   const scale = (natural: number) => clamp(s.speed / natural, MIN_TIME_SCALE, MAX_TIME_SCALE);
-  if (s.exclusive === 'hold') return { clip: 'hold', timeScale: 1 };
+  if (s.exclusive === 'hold')
+    return s.speed < MOVE_MIN_SPEED
+      ? { clip: 'hold', timeScale: 1 }
+      : { clip: 'holdWalk', timeScale: scale(NATURAL_SPEED.walk) };
   if (s.speed < MOVE_MIN_SPEED) return { clip: 'idle', timeScale: 1 };
   if (s.exclusive === 'walk' && s.speed <= WALK_WITH_CAT_MAX_SPEED)
     return { clip: 'walkWithCat', timeScale: scale(NATURAL_SPEED.walkWithCat) };
   if (s.speed >= RUN_MIN_SPEED) return { clip: 'run', timeScale: scale(NATURAL_SPEED.run) };
   return { clip: 'walk', timeScale: scale(NATURAL_SPEED.walk) };
+}
+
+/** 안고 걷는 클립: 다리·엉덩이는 walk 트랙, 상체는 hold 첫 프레임으로 고정하고 길이는 walk와 같다 */
+export function composeHoldWalk(walk: AnimationClip, hold: AnimationClip): AnimationClip {
+  const tracks = walk.tracks.filter((t) => HOLD_WALK_LOWER_BONE.test(t.name)).map((t) => t.clone());
+  for (const t of hold.tracks) {
+    if (HOLD_WALK_LOWER_BONE.test(t.name)) continue;
+    const size = t.getValueSize();
+    const first = t.values.slice(0, size);
+    const pinned = t.clone();
+    pinned.times = new Float32Array([0, walk.duration]);
+    pinned.values = new Float32Array([...first, ...first]);
+    tracks.push(pinned);
+  }
+  return new AnimationClip('holdWalk', walk.duration, tracks);
+}
+
+/** 루트 기준 받침 위치 → hold 자세의 엉덩이 뼈 기준(엉덩이 회전은 항등이라 위치 차만 뺀다) */
+export function heldOffsetFromHips(
+  rootOffset: readonly [number, number, number],
+  hold: AnimationClip,
+): [number, number, number] | null {
+  const hips = hold.tracks.find((t) => t.name === 'B_Hips.position');
+  if (!hips) return null;
+  const [hx = 0, hy = 0, hz = 0] = hips.values;
+  return [rootOffset[0] - hx, rootOffset[1] - hy, rootOffset[2] - hz];
+}
+
+// 합성 클립은 glb(걷기 클립 객체)마다 한 번만 만들어 모든 주민이 나눠 쓴다
+const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
+
+function holdWalkClip(walk: AnimationClip, hold: AnimationClip): AnimationClip {
+  let clip = holdWalkCache.get(walk);
+  if (!clip) {
+    clip = composeHoldWalk(walk, hold);
+    holdWalkCache.set(walk, clip);
+  }
+  return clip;
 }
 
 /** emoteAt이 바뀌었고 동작이 있는 이모트면 그 클립. 처음 보는 주민(prevAt=null)의 지난 이모트는 재생하지 않는다 */
@@ -135,7 +180,7 @@ export interface ResidentView {
   readonly root: Group;
   readonly gender: Gender;
   setOutfit(outfit: Outfit): void;
-  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 독점 상태 → idle/walk/run/walkWithCat/hold */
+  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 독점 상태 → idle/walk/run/walkWithCat/hold(안고 걸으면 holdWalk) */
   setLocomotion(speed: number, exclusive?: ExclusiveKind): void;
   /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다 */
   play(clip: ResidentClip, opts?: PlayOptions): void;
@@ -155,6 +200,9 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   const gltf = await loadGltf(residentUrl(gender));
   const template = residentTemplate(gltf);
   const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
+  const walkClip = clips.get('walk');
+  const holdClip = clips.get('hold');
+  if (walkClip && holdClip) clips.set('holdWalk', holdWalkClip(walkClip, holdClip));
 
   const root = new Group();
   root.name = `Resident_${gender}`;
@@ -180,9 +228,18 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   };
   anchors.held.name = 'AnchorHeld';
   anchors.lapSit.name = 'AnchorLap';
-  anchors.held.position.set(...ANCHORS[gender].held);
   anchors.lapSit.position.set(...ANCHORS[gender].lapSit);
-  root.add(anchors.held, anchors.lapSit);
+  root.add(anchors.lapSit);
+  // 걸을 때 엉덩이가 들썩이는 만큼 팔도 움직이므로 받침도 엉덩이를 따라가야 씅질이가 팔 위에 붙어 있다
+  const hipsBone = rig.getObjectByName('B_Hips');
+  const heldInHips = holdClip ? heldOffsetFromHips(ANCHORS[gender].held, holdClip) : null;
+  if (hipsBone && heldInHips) {
+    anchors.held.position.set(...heldInHips);
+    hipsBone.add(anchors.held);
+  } else {
+    anchors.held.position.set(...ANCHORS[gender].held);
+    root.add(anchors.held);
+  }
 
   const mixer = new AnimationMixer(rig);
   const actions = new Map<string, AnimationAction>();
