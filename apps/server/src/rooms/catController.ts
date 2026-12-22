@@ -55,11 +55,17 @@ export class CatController {
   /** 지금 독점이 시작된 시각·종류(끝났을 때 친밀도를 줄지 정하려고) */
   #exclusiveStart: { kind: ExclusiveInteractionId; at: number } | null = null;
 
-  constructor(port: CatRoomPort, map: MapDef, rand: () => number, nowMs: number) {
+  constructor(
+    port: CatRoomPort,
+    map: MapDef,
+    rand: () => number,
+    nowMs: number,
+    seatedMaxMs?: number,
+  ) {
     this.#port = port;
     this.#day = dayKey(nowMs);
     this.#lastTickAt = nowMs;
-    this.brain = new CatBrain(map, this.#day, rand);
+    this.brain = new CatBrain(map, this.#day, rand, seatedMaxMs);
     this.sync();
   }
 

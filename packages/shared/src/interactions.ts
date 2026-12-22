@@ -142,7 +142,7 @@ const DEFS = {
     label: '무릎에 앉히기',
     minLevel: 6,
     exclusive: false,
-    // 앉은 주민이 움직일 때까지
+    // 앉은 주민이 움직일 때까지(공개 채널은 PUBLIC_SEATED_MAX_MS까지)
     durationMs: Infinity,
     affinity: 8,
     dailyLimit: 1,
@@ -155,7 +155,7 @@ const DEFS = {
     label: '같이 낮잠 자기',
     minLevel: 6,
     exclusive: false,
-    // 누운 주민이 움직일 때까지
+    // 누운 주민이 움직일 때까지(공개 채널은 PUBLIC_SEATED_MAX_MS까지)
     durationMs: Infinity,
     affinity: 10,
     dailyLimit: 1,

@@ -747,8 +747,8 @@ describe('만지기·반응·마중', () => {
   });
 
   describe('무릎에 앉히기·같이 낮잠', () => {
-    function seated(kind: 'lapSit' | 'napTogether') {
-      const brain = new CatBrain(map, goodStreetDay, never);
+    function seated(kind: 'lapSit' | 'napTogether', maxMs?: number) {
+      const brain = new CatBrain(map, goodStreetDay, never, maxMs);
       const at = { ...beside(brain) };
       const sim = new Sim(brain, () => [pv('a', at, { level: 6 }), pv('b', beside(brain, 1))]);
       sim.step();
@@ -799,6 +799,94 @@ describe('만지기·반응·마중', () => {
       expect(brain.state).toBe('lapSit');
       expect(brain.react('napTogether', 'a', sim.now).accepted).toBe(true);
       expect(brain.state).toBe('bellyNap');
+    });
+
+    describe('최대 시간이 있을 때', () => {
+      const MAX = 180_000;
+
+      test('그 시각에 일어나 평소로 돌아가고, 다른 주민의 상호작용을 받는다', () => {
+        const { brain, sim } = seated('lapSit', MAX);
+        sim.runFor(MAX - 100);
+        expect(brain.state).toBe('lapSit');
+        sim.step();
+        expect(FREE_STATES).toContain(brain.state);
+        expect(brain.targetId).toBeNull();
+        expect(isWalkable(map, brain.pos)).toBe(true);
+        expect(brain.react('petHead', 'b', sim.now).accepted).toBe(true);
+      });
+
+      test('무릎과 낮잠을 바꿔도 처음 앉힌 때부터 이어서 센다', () => {
+        const { brain, sim } = seated('lapSit', MAX);
+        sim.runFor(100_000);
+        expect(brain.react('napTogether', 'a', sim.now).accepted).toBe(true);
+        sim.runFor(60_000);
+        expect(brain.react('lapSit', 'a', sim.now).accepted).toBe(true);
+        sim.runFor(MAX - 160_000 - 100);
+        expect(brain.state).toBe('lapSit');
+        sim.step();
+        expect(FREE_STATES).toContain(brain.state);
+      });
+
+      test('끝난 뒤 같은 주민이 다시 청하면 새로 센다', () => {
+        const { brain, sim } = seated('napTogether', MAX);
+        sim.runFor(MAX);
+        expect(FREE_STATES).toContain(brain.state);
+        expect(brain.react('napTogether', 'a', sim.now).accepted).toBe(true);
+        sim.runFor(MAX - 100);
+        expect(brain.state).toBe('bellyNap');
+        sim.step();
+        expect(FREE_STATES).toContain(brain.state);
+      });
+
+      test('끝난 뒤 앉아 있던 주민이 움직이거나 나가도 씅질이는 하던 대로다', () => {
+        const { brain, at, sim } = seated('lapSit', MAX);
+        sim.runFor(MAX);
+        const before = brain.state;
+        at.x += 0.4;
+        sim.step();
+        expect(brain.state).toBe(before);
+        expect(brain.playerLeft('a', sim.now)).toEqual([]);
+        expect(brain.state).toBe(before);
+        expect(brain.targetId).toBeNull();
+      });
+
+      test.each(['parkseung', 'dong101'] as const)(
+        '%s: 주민이 가만히 있어도 5초 안에 곁에서 걸어 나간다',
+        (mapId) => {
+          const m = MAPS[mapId];
+          let checked = 0;
+          const stuck: number[] = [];
+          for (let seed = 0; seed < 100; seed++) {
+            const day = dayKey(T0 + seed * DAY_MS);
+            const brain = new CatBrain(m, day, createRng(`seat:${seed}`), 1_000);
+            let players: CatPlayerView[] = [];
+            const sim = new Sim(brain, () => players);
+            // 혼자 돌아다니게 두어 앉는 자리를 흩뜨린다
+            sim.runFor(seed * 500);
+            const at = brain.pos;
+            players = [pv('a', at, { level: 6 })];
+            sim.step();
+            expect(brain.react(seed % 2 ? 'lapSit' : 'napTogether', 'a', sim.now).accepted).toBe(
+              true,
+            );
+            sim.runFor(900);
+            expect(brain.targetId).toBe('a');
+            let far = false;
+            let demanded = false;
+            for (let t = 0; t < 5_000 && !far && !demanded; t += 100) {
+              sim.step();
+              demanded = brain.targetId === 'a';
+              far = dist(brain.pos, at) >= 0.8;
+            }
+            // 북어 요구가 끼어들면 곁에 머무는 것이 맞다
+            if (demanded) continue;
+            checked++;
+            if (!far) stuck.push(seed);
+          }
+          expect(stuck).toEqual([]);
+          expect(checked).toBeGreaterThan(50);
+        },
+      );
     });
   });
 

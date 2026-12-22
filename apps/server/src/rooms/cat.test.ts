@@ -11,6 +11,7 @@ import {
   isWalkable,
   MAPS,
   PLAYER_WALK_SPEED,
+  PUBLIC_SEATED_MAX_MS,
   VILLAGE_ROOM,
   type CatMood,
   type JoinOptions,
@@ -18,6 +19,7 @@ import {
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
+import { createVillage } from '../db/villages';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
@@ -116,7 +118,7 @@ function placeNearCat(room: VillageRoom, id: string, dist = 1.2): Vec2 {
         x: cat.x + Math.cos((a / 16) * 2 * Math.PI) * r,
         z: cat.z + Math.sin((a / 16) * 2 * Math.PI) * r,
       };
-      if (isWalkable(MAPS.parkseung, p)) {
+      if (isWalkable(MAPS[room.mapId], p)) {
         const s = room.state.players.get(id)!;
         s.x = p.x;
         s.z = p.z;
@@ -496,6 +498,46 @@ describe('독점', () => {
     expect(room.state.players.get(winner.id)?.exclusive).toBe('');
     await sleep(100);
     expect(grants(winner)).not.toContain('walk');
+  });
+});
+
+describe('무릎 앉히기·같이 낮잠의 최대 시간', () => {
+  async function seat(patch: Partial<JoinOptions>) {
+    const a = await join({ level: 6, ...patch });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    clock.tick();
+    placeNearCat(room, a.id);
+    expect(await interact(a, room, 'lapSit')).toMatchObject({ ok: true });
+    clock.tick();
+    expect(room.state.cat).toMatchObject({ state: 'lapSit', targetId: a.id });
+    return { a, room, clock };
+  }
+
+  test.each(['parkseung', 'dong101'] as const)(
+    '공개 채널(%s)은 3분이 지나면 씅질이가 일어나고 친밀도는 그대로다',
+    async (map) => {
+      const { a, room, clock } = await seat({ map });
+      clock.tick(PUBLIC_SEATED_MAX_MS - 200);
+      expect(room.state.cat.state).toBe('lapSit');
+      clock.tick(100);
+      expect(room.state.cat.state).not.toBe('lapSit');
+      await waitFor(() => (grants(a).includes('lapSit') ? true : undefined));
+      await sleep(100);
+      expect(grants(a).filter((g) => g === 'lapSit')).toHaveLength(1);
+    },
+  );
+
+  test('친구 마을은 주민이 움직일 때까지 이어진다', async () => {
+    const { a, room, clock } = await seat({
+      kind: 'friend',
+      code: createVillage(db, 'owner', Date.now(), Math.random),
+    });
+    clock.tick(PUBLIC_SEATED_MAX_MS * 5);
+    expect(room.state.cat.state).toBe('lapSit');
+    room.state.players.get(a.id)!.x += 0.4;
+    clock.tick();
+    expect(room.state.cat.state).not.toBe('lapSit');
   });
 });
 

@@ -215,6 +215,7 @@ const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 export class CatBrain {
   private readonly map: MapDef;
   private readonly rand: () => number;
+  private readonly seatedMaxMs: number;
   private plan: CatDayPlan;
   private _pos: Vec2;
   private _facing = 0;
@@ -242,9 +243,11 @@ export class CatBrain {
   /** 추격 밖에서 팡팡 결과를 받아 줄 주민 → 마감 시각(한 번 쓰면 닫힌다) */
   private readonly patWindows = new Map<string, number>();
 
-  constructor(map: MapDef, dayKey: string, rand: () => number) {
+  /** seatedMaxMs: 한 주민이 무릎·배 위에 씅질이를 올려 둘 수 있는 최대 시간 */
+  constructor(map: MapDef, dayKey: string, rand: () => number, seatedMaxMs = Infinity) {
     this.map = map;
     this.rand = rand;
+    this.seatedMaxMs = seatedMaxMs;
     this.plan = dailyCatPlan(dayKey, map);
     this._pos = this.homePos();
     this.sniffProps = map.props.filter((p) => SNIFF_KINDS.has(p.kind)).map((p) => p.at);
@@ -390,8 +393,9 @@ export class CatBrain {
       return { events: this.flush([]), accepted };
     }
     // 이미 앉힌 주민은 무릎과 낮잠을 바로 바꿀 수 있다
-    const reseat = SEATED_STATES.has(def.catReaction) && this.seatedWith() === playerId;
-    if (this.busy() && !reseat) return { events: this.flush([]), accepted: false };
+    const seat =
+      SEATED_STATES.has(def.catReaction) && this.seatedWith() === playerId ? this.reaction : null;
+    if (this.busy() && !seat) return { events: this.flush([]), accepted: false };
     if (def.touches) {
       const events = this.touchAs(def.catReaction, def.durationMs, playerId, nowMs);
       const accepted = events.length === 0;
@@ -401,6 +405,10 @@ export class CatBrain {
     if (SEATED_STATES.has(def.catReaction)) {
       if (!this.players.has(playerId)) return { events: this.flush([]), accepted: false };
       this.cancelSoft(nowMs);
+      // 자세만 바꾸면 처음 앉힌 때 정한 끝 시각을 이어 쓴다
+      const ms = seat ? seat.until - nowMs : Math.min(def.durationMs, this.seatedMaxMs);
+      this.setReaction(def.catReaction, ms, playerId, nowMs);
+      return { events: this.flush([]), accepted: true };
     }
     this.setReaction(def.catReaction, def.durationMs, playerId, nowMs);
     return { events: this.flush([]), accepted: true };
@@ -493,8 +501,13 @@ export class CatBrain {
     const left = this.partnerLeft(r, seated, nowMs);
     if (nowMs < r.until && !left) return;
     this.reaction = null;
-    if (seated) this.toFree(nowMs);
-    else if (r.state === 'rub') this.endVisitRub(left, nowMs);
+    if (seated) {
+      this.toFree(nowMs);
+      if (left || !r.partner) return;
+      // 주민이 그대로 있으면 몸이 겹친 자리라, 쉬거나 곧장 비비러 붙지 않고 먼저 걸어 나간다
+      this.rubVisitAt.set(r.partner.id, nowMs + CAT_TUNING.rubVisitCooldownMs);
+      this.startWander(this._pos, nowMs);
+    } else if (r.state === 'rub') this.endVisitRub(left, nowMs);
   }
 
   /** 마중 나온 비비기의 끝: 상대가 피했으면 다시 따라가고, 끝까지 비볐으면 마무리한다 */
@@ -798,18 +811,22 @@ export class CatBrain {
     if (next === 'patrol' && !this.patrolStay && this.startPatrol(nowMs)) return;
     if (next === 'sniff' && this.startSniff(base, nowMs)) return;
     if (next === 'wander' || next === 'patrol' || next === 'sniff') {
-      const target = this.pickWanderTarget(base);
-      const path = target ? findPath(this.map, this._pos, target) : null;
-      if (path) {
-        this.path = path;
-        const run = this.rand() < CAT_TUNING.zoomiesChance[this.plan.mood];
-        this.free = { state: 'wander', until: nowMs + WANDER_MAX_MS, run };
-        return;
-      }
+      if (this.startWander(base, nowMs)) return;
       this.free = { state: 'idle', until: nowMs + REST_MS.idle[0], run: false };
       return;
     }
     this.free = { state: next, until: nowMs + this.between(REST_MS[next]), run: false };
+  }
+
+  /** 기준점 wanderRadius 안의 한 곳으로 걷거나 우다다 */
+  private startWander(base: Vec2, nowMs: number): boolean {
+    const target = this.pickWanderTarget(base);
+    const path = target ? findPath(this.map, this._pos, target) : null;
+    if (!path) return false;
+    this.path = path;
+    const run = this.rand() < CAT_TUNING.zoomiesChance[this.plan.mood];
+    this.free = { state: 'wander', until: nowMs + WANDER_MAX_MS, run };
+    return true;
   }
 
   /** 집에서 homeRadius 넘게 떨어진 다른 자리 하나로 길을 찾아 떠난다 */

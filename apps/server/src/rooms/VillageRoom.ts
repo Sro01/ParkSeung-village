@@ -21,6 +21,7 @@ import {
   normalizeCode,
   outfitFitsGender,
   PLAYER_WALK_SPEED,
+  PUBLIC_SEATED_MAX_MS,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
@@ -228,7 +229,13 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.maxMessagesPerSecond = MAX_MESSAGES_PER_SEC;
     this.setPatchRate(PATCH_RATE_MS);
     // 방마다 다른 씨앗: 같은 날이라도 방마다 씅질이의 자잘한 움직임은 다르다
-    this.cat = new CatController(this.catPort(), MAPS[o.map], createRng(this.roomId), this.now());
+    this.cat = new CatController(
+      this.catPort(),
+      MAPS[o.map],
+      createRng(this.roomId),
+      this.now(),
+      o.kind === 'public' ? PUBLIC_SEATED_MAX_MS : undefined,
+    );
 
     const mapLabel = MAP_LABELS[o.map];
     if (this.code === null) {

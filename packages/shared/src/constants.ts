@@ -3,6 +3,8 @@ export const FRIEND_CAPACITY = 20;
 export const VILLAGE_REVEAL_PLAYS = 10;
 export const EXCLUSIVE_MAX_MS = 150_000;
 export const EXCLUSIVE_COOLDOWN_MS = 20_000;
+/** 공개 채널에서 한 주민이 무릎 앉히기·같이 낮잠으로 씅질이를 차지하는 최대 시간. 친구 마을은 제한이 없다 */
+export const PUBLIC_SEATED_MAX_MS = 180_000;
 export const CHASE_SPEED_FACTOR = 0.6;
 /** 주민 기본 걷기 속도(m/s). 추격 중엔 × CHASE_SPEED_FACTOR */
 export const PLAYER_WALK_SPEED = 6;

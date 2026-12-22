@@ -91,6 +91,24 @@ describe.each(['male', 'female'] as const)('앉기·눕기 (%s)', (gender) => {
     view.dispose();
   });
 
+  it.each(['lapSit', 'bellyNap'] as const)(
+    '%s: 씅질이가 먼저 일어나면 가만히 있어도 선 자세로 돌아온다',
+    async (rest) => {
+      const view = await createResidentView(gender, OUTFIT);
+      view.setLocomotion(0, '');
+      run(view, 1000);
+      const standing = worldOf(view, 'B_Hips').y;
+      view.setLocomotion(0, rest);
+      run(view, 1000);
+      expect(worldOf(view, 'B_Hips').y).toBeLessThan(standing - 0.2);
+      view.setLocomotion(0, '');
+      run(view, 1000);
+      expect(view.resting).toBe(false);
+      expect(Math.abs(worldOf(view, 'B_Hips').y - standing)).toBeLessThan(0.05);
+      view.dispose();
+    },
+  );
+
   it('낮잠은 땅에 완전히 눕고, 배 위 씅질이는 머리 쪽을 본다', async () => {
     const view = await createResidentView(gender, OUTFIT);
     view.setLocomotion(0, 'bellyNap');
