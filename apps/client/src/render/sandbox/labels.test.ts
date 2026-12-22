@@ -114,6 +114,34 @@ describe('createLabelLayer', () => {
     layer.dispose();
   });
 
+  it('가까이 확대해 머리가 화면 위로 나가도 내 이름표와 말풍선은 남고, 먼 주민 것은 숨긴다', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layer = createLabelLayer(container, camera());
+    layer.upsert('me', { nickname: '나', level: 2 });
+    layer.upsert('near', { nickname: '옆', level: 2 });
+    layer.upsert('far', { nickname: '멀리', level: 2 });
+    layer.say('me', '안녕', 'phrase', 0);
+    const at: Record<string, Vector3> = {
+      me: new Vector3(0, 4, 9),
+      near: new Vector3(0, 4, 8),
+      far: new Vector3(0, 9, 0),
+    };
+    const show = () => {
+      layer.update((id, out) => (out.copy(at[id]!), true), 100, { width: 844, height: 390 }, 'me');
+      return [...container.querySelectorAll<HTMLElement>('[data-label]')].map(
+        (e) => e.style.display !== 'none',
+      );
+    };
+    expect(show()).toEqual([true, true, false]);
+    expect(container.querySelector<HTMLElement>('[data-bubble]')?.style.display).toBe('block');
+    // 바짝 당겨 내려다보면 머리가 카메라 뒤로 넘어간다: 내 것만 남는다
+    at.me!.z = 10.5;
+    at.near!.z = 10.5;
+    expect(show()).toEqual([true, false, false]);
+    layer.dispose();
+  });
+
   it('badge를 주면 이름표 아래에 한 줄 붙고, 빼면 사라진다', () => {
     const container = document.createElement('div');
     document.body.append(container);

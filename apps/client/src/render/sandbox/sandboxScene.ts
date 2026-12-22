@@ -579,7 +579,7 @@ export async function createSandbox(
     cat.update(dt);
     mapView.update(dt);
     decoAppear.update(dt);
-    labels.update(labelPosition, now);
+    labels.update(labelPosition, now, undefined, selfId);
 
     // 땅의 북어(내 화면에만): 지나가면 줍는다
     if (hooks.isActive()) {

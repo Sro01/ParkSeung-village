@@ -25,6 +25,8 @@ export interface LabelLayer {
     positionOf: (id: string, out: Vector3) => boolean,
     nowMs?: number,
     size?: { width: number; height: number },
+    /** 내 id: 머리가 화면 위로 벗어나도 이름표·말풍선을 화면 위쪽에 붙여 계속 보여 준다 */
+    selfId?: string | null,
   ): void;
   /** 층 전체 표시 여부(다른 화면이 위에 떠 update가 멈춘 동안 숨긴다) */
   setVisible(visible: boolean): void;
@@ -37,6 +39,9 @@ const NEAR_DIST = 12;
 const FAR_DIST = 30;
 const FAR_SCALE = 0.6;
 const SCREEN_MARGIN = 1.15;
+// 카메라에서 이 거리(m) 안의 이름표는 머리가 화면 위로 잘려도 위쪽 끝에 붙여 둔다(가까이 확대했을 때)
+const PIN_DIST = 4;
+const PIN_TOP_PX = 8;
 const BUBBLE_MS: Readonly<Record<BubbleKind, number>> = { emote: 3000, phrase: 4000, chat: 5000 };
 
 const clip = new Vector4();
@@ -60,6 +65,28 @@ export function projectToScreen(
   if (Math.abs(nx) > SCREEN_MARGIN || Math.abs(ny) > SCREEN_MARGIN) return false;
   out.x = ((nx + 1) / 2) * width;
   out.y = ((1 - ny) / 2) * height;
+  out.distance = world.distanceTo(cameraPos);
+  return true;
+}
+
+/**
+ * projectToScreen이 숨긴 점이 화면 위쪽으로 벗어난 것이면 위쪽 끝 좌표를 out에 넣고 true.
+ * self면 카메라 뒤로 넘어가도(바짝 당겨 내려다볼 때) 가운데 위에 붙인다.
+ */
+function pinAbove(
+  world: Vector3,
+  viewProj: Matrix4,
+  cameraPos: Vector3,
+  width: number,
+  self: boolean,
+  out: { x: number; y: number; distance: number },
+): boolean {
+  clip.set(world.x, world.y, world.z, 1).applyMatrix4(viewProj);
+  const front = clip.w > 1e-6;
+  const nx = front ? clip.x / clip.w : 0;
+  if (!self && (!front || clip.y <= 0 || Math.abs(nx) > 1)) return false;
+  out.x = ((Math.max(-1, Math.min(1, nx)) + 1) / 2) * width;
+  out.y = 0;
   out.distance = world.distanceTo(cameraPos);
   return true;
 }
@@ -199,15 +226,19 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
       l.bubble.style.boxShadow = kind === 'emote' ? 'none' : '0 1px 3px rgb(0 0 0 / 0.3)';
       l.bubbleUntil = nowMs + BUBBLE_MS[kind];
     },
-    update(positionOf, nowMs = performance.now(), size) {
+    update(positionOf, nowMs = performance.now(), size, selfId) {
       const width = size?.width ?? container.clientWidth;
       const height = size?.height ?? container.clientHeight;
       camera.updateMatrixWorld();
       viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       camera.getWorldPosition(camPos);
       for (const [id, l] of labels) {
-        let visible =
-          positionOf(id, world) && projectToScreen(world, viewProj, camPos, width, height, screen);
+        const self = id === selfId;
+        let visible = positionOf(id, world);
+        const pinned = visible && (self || world.distanceTo(camPos) <= PIN_DIST);
+        visible &&=
+          projectToScreen(world, viewProj, camPos, width, height, screen) ||
+          (pinned && pinAbove(world, viewProj, camPos, width, self, screen));
         const scale = visible ? labelScale(screen.distance) : 0;
         visible &&= scale > 0;
         if (visible !== l.shown) {
@@ -220,7 +251,9 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
           l.bubbleShown = bubbleOn;
         }
         if (!visible) continue;
-        const transform = `translate3d(${Math.round(screen.x)}px,${Math.round(screen.y)}px,0) translate(-50%,-100%) scale(${scale.toFixed(2)})`;
+        const y = `${Math.round(screen.y)}px - 100%`;
+        const top = pinned ? `max(${PIN_TOP_PX}px, ${y})` : `calc(${y})`;
+        const transform = `translate3d(${Math.round(screen.x)}px,0,0) translate(-50%,${top}) scale(${scale.toFixed(2)})`;
         if (transform !== l.transform) {
           l.el.style.transform = transform;
           l.transform = transform;
