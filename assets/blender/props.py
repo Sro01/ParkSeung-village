@@ -474,6 +474,91 @@ def build_arrow_sign(k, face_name, face_mat, board, tip_dir):
     k.face(face_name, face_mat, [rect((bx, -0.095, 1.85), 0.9, 0.36)])
 
 
+# ---------- 씅질이 석상 ----------
+
+def build_seungjil_statue(k):
+    """앉은 씅질이 돌 석상(앞 -Y). 큰 뾰족 귀·갸름한 얼굴·초록 눈·흰 수염이 알아보는 단서다."""
+    p = k.body
+    coat, soft, deep = "#2a2a33", "#373742", "#1c1c23"
+    eye, whisker = "#c3dd62", "#f4f2ec"
+
+    p.box((1.5, 1.5, 0.16), (0, 0, 0.08), "stone_dark", bevel=0.02)
+    p.box((1.24, 1.2, 0.56), (0, 0, 0.44), "stone", bevel=0.05)
+    p.box((1.36, 1.32, 0.1), (0, 0, 0.77), "concrete", bevel=0.02)
+    # 명판: 북어를 주는 석상이라는 표시
+    p.box((0.86, 0.05, 0.36), (0, -0.61, 0.44), "gold")
+    p.box((0.76, 0.04, 0.28), (0, -0.63, 0.44), "wood_dark")
+    p.sphere(0.1, (-0.08, -0.655, 0.44), "#e8bc6c", subdiv=2, scale=(2.5, 0.35, 0.8))
+    p.poly([(0.12, -0.66, 0.44), (0.3, -0.66, 0.54), (0.3, -0.66, 0.34)], [(0, 2, 1)], "#e8bc6c")
+    p.box((0.035, 0.02, 0.035), (-0.24, -0.695, 0.46), deep)
+
+    base = 0.82
+    # 뒷다리(엉덩이)와 뒷발
+    for x in (-0.25, 0.25):
+        p.sphere(0.27, (x, 0.16, base + 0.27), coat, subdiv=2, scale=(0.85, 1.2, 1.0), smooth=True)
+        p.sphere(0.1, (x * 1.55, -0.12, base + 0.06), coat, subdiv=2, scale=(0.9, 1.6, 0.65), smooth=True)
+    # 몸통: 뒤에서 가슴으로 서는 곡선
+    p.sphere(0.3, (0, 0.1, base + 0.46), coat, subdiv=2, scale=(0.98, 1.0, 1.4), rot=(20, 0, 0), smooth=True)
+    p.sphere(0.24, (0, -0.07, base + 0.66), coat, subdiv=2, scale=(1.08, 0.95, 1.28), rot=(12, 0, 0), smooth=True)
+    p.cyl(0.22, 0.28, (0, -0.08, base + 0.76), coat, seg=10, r2=0.18)
+    # 곧게 뻗은 가는 앞다리
+    for x in (-0.13, 0.13):
+        p.beam((x, -0.13, base + 0.7), (x * 1.08, -0.35, base + 0.08), 0.145, soft, depth=0.16, bevel=0.045)
+        p.sphere(0.1, (x * 1.1, -0.39, base + 0.065), soft, subdiv=2, scale=(0.95, 1.25, 0.65), smooth=True)
+    # 발치를 감은 꼬리
+    p.tube([(0.2, 0.4, base + 0.09), (0.46, 0.28, base + 0.08), (0.55, -0.02, base + 0.075),
+            (0.49, -0.3, base + 0.07), (0.3, -0.46, base + 0.065)], 0.07, coat, seg=8)
+    p.sphere(0.075, (0.3, -0.46, base + 0.065), coat, subdiv=2, smooth=True)
+
+    # 머리: 턱이 좁고 눈 높이가 가장 넓은 갸름한 단면을 쌓는다 (높이, 반너비, 앞, 뒤)
+    # 멀리서도 읽히게 머리는 만든 뒤 조금 키운다
+    hz, head_start = 1.8, len(p.bm.verts)
+    profile = [(0.0, 0.07, -0.29, -0.08), (0.07, 0.17, -0.37, 0.06), (0.17, 0.255, -0.39, 0.12),
+               (0.28, 0.29, -0.375, 0.13), (0.39, 0.265, -0.34, 0.11), (0.46, 0.17, -0.27, 0.06)]
+    rings = []
+    for z, w, front, rear in profile:
+        mid, half = (front + rear) / 2, (rear - front) / 2
+        rings.append([V((w * sx, mid + half * sy, hz + z)) for sx, sy in
+                      ((0.45, -1.0), (0.88, -0.72), (1.0, 0.0), (0.82, 0.75), (0.36, 1.0),
+                       (-0.36, 1.0), (-0.82, 0.75), (-1.0, 0.0), (-0.88, -0.72), (-0.45, -1.0))])
+    verts, faces = C.loft(rings)
+    p.poly(verts, faces, coat)
+    # 주둥이·콧등·코
+    p.sphere(0.1, (0, -0.375, hz + 0.1), soft, subdiv=2, scale=(1.2, 0.75, 0.75), smooth=True)
+    p.beam((0, -0.395, hz + 0.29), (0, -0.445, hz + 0.135), 0.075, soft, depth=0.05, bevel=0.015)
+    p.poly([(-0.05, -0.466, hz + 0.145), (0.05, -0.466, hz + 0.145), (0.0, -0.47, hz + 0.09)],
+           [(0, 2, 1)], "#0e0e12")
+
+    # 크고 뾰족한 귀(바깥으로 살짝 벌어짐) + 안쪽 면
+    for s in (-1, 1):
+        a, b = (s * 0.045, -0.2, hz + 0.43), (s * 0.3, -0.14, hz + 0.29)
+        c, tip = (s * 0.19, 0.07, hz + 0.37), (s * 0.335, -0.11, hz + 0.74)
+        tris = [(0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1)]
+        if s < 0:
+            tris = [tuple(reversed(t)) for t in tris]
+        p.poly([a, b, c, tip], tris, coat)
+        inner = [(s * 0.1, -0.215, hz + 0.45), (s * 0.268, -0.18, hz + 0.37), (s * 0.31, -0.135, hz + 0.66)]
+        p.poly(inner, [(0, 1, 2) if s > 0 else (2, 1, 0)], "#6e5f63")
+
+    # 눈: 눈꼬리가 올라간 반쯤 감은 초록 눈 + 세로 동공
+    for s in (-1, 1):
+        shape = [(0.055, 0.232), (0.105, 0.205), (0.185, 0.228), (0.205, 0.268), (0.13, 0.268)]
+        pts = [(s * x, -0.425 + max(0.0, x - 0.1) * 0.35, hz + z) for x, z in shape]
+        order = tuple(range(len(pts))) if s > 0 else tuple(reversed(range(len(pts))))
+        p.poly(pts, [order], eye)
+        p.box((0.02, 0.012, 0.052), (s * 0.128, -0.431, hz + 0.238), "#0e0e12")
+
+    # 흰 수염
+    for s in (-1, 1):
+        for dz, tip_z in ((0.12, 0.17), (0.09, 0.08), (0.06, -0.01)):
+            p.beam((s * 0.075, -0.45, hz + dz), (s * 0.5, -0.37, hz + tip_z), 0.012, whisker)
+
+    p.bm.verts.ensure_lookup_table()
+    pivot = V((0, -0.12, hz))
+    grow = Matrix.Translation(pivot) @ Matrix.Scale(1.1, 4) @ Matrix.Translation(-pivot)
+    bmesh.ops.transform(p.bm, matrix=grow, verts=p.bm.verts[head_start:])
+
+
 def build_decos(mats):
     nodes = []
 
@@ -593,24 +678,28 @@ def build_decos(mats):
     p.box((0.06, 0.5, 0.05), (-1.24, 0, 1.52), "#8a5a26")  # 입
     nodes.append(k.finish())
 
-    # 9 씅질이 동상: 돌 받침 + 검은 고양이(앞 -Y)
+    # 9 캣타워: 밧줄 감은 기둥 + 층층 방석 + 숨숨집 + 매달린 공
     k = Kind("deco_9", mats)
     p = k.body
-    cat, eye = "#1d1d24", "#b6d64a"
-    p.box((1.5, 1.5, 0.2), (0, 0, 0.1), "stone_dark")
-    p.box((1.2, 1.2, 0.9), (0, 0, 0.65), "stone", bevel=0.04)
-    p.box((0.7, 0.04, 0.24), (0, -0.62, 0.7), "gold")
-    p.box((0.62, 0.75, 0.85), (0, 0.12, 1.52), cat, taper=(0.8, 0.75), bevel=0.06)
-    for x in (-0.16, 0.16):
-        p.box((0.14, 0.16, 0.75), (x, -0.25, 1.48), cat)
-        p.box((0.17, 0.22, 0.08), (x, -0.3, 1.14), cat)
-    p.box((0.56, 0.48, 0.46), (0, -0.12, 2.15), cat, bevel=0.05)
-    p.box((0.22, 0.16, 0.14), (0, -0.4, 2.04), cat)
-    for x in (-0.17, 0.17):
-        p.cyl(0.13, 0.34, (x, -0.1, 2.36), cat, seg=4, r2=0.0, rot=(0, 0, 45), smooth=False)
-        p.box((0.11, 0.04, 0.07), (x * 0.75, -0.37, 2.2), eye)
-    p.beam((0, 0.48, 1.18), (0.35, 0.6, 1.2), 0.1, cat)
-    p.beam((0.35, 0.6, 1.2), (0.42, 0.3, 1.5), 0.1, cat)
+    p.box((1.5, 1.2, 0.14), (0, 0, 0.07), "wood", bevel=0.03)
+    for x, h in ((-0.45, 2.62), (0.45, 1.75)):
+        p.cyl(0.11, h - 0.14, (x, 0.15, 0.14), "wood_light", seg=8, smooth=False)
+        z = 0.32
+        while z < h - 0.2:
+            p.cyl(0.13, 0.05, (x, 0.15, z), "#d8b98a", seg=8, smooth=False)
+            z += 0.2
+    # 숨숨집(앞 -Y에 둥근 입구)
+    p.box((0.75, 0.7, 0.62), (0.3, -0.12, 0.45), "teal", bevel=0.09)
+    p.cyl(0.2, 0.05, (0.3, -0.45, 0.45), "black", seg=10, rot=(90, 0, 0), smooth=False)
+    for x, z, w, color in ((-0.4, 1.3, 0.8, "pink"), (0.45, 1.83, 0.7, "yellow")):
+        p.box((w, 0.7, 0.1), (x, 0.05, z), "wood", bevel=0.02)
+        p.box((w - 0.12, 0.58, 0.07), (x, 0.05, z + 0.08), color, bevel=0.03)
+    # 꼭대기 바구니 침대
+    p.cyl(0.36, 0.1, (-0.45, 0.15, 2.62), "wood", seg=10, smooth=False)
+    p.cyl(0.4, 0.2, (-0.45, 0.15, 2.72), "pink_dark", seg=10, r2=0.44, smooth=False)
+    p.cyl(0.33, 0.05, (-0.45, 0.15, 2.9), "offwhite", seg=10, smooth=False)
+    p.beam((0.72, 0.05, 1.8), (0.72, 0.05, 1.25), 0.018, "white")
+    p.sphere(0.11, (0.72, 0.05, 1.16), "red", subdiv=1)
     nodes.append(k.finish())
     return nodes
 
@@ -621,7 +710,8 @@ def build_parkseung(mats):
                      ("sign_bugeo", build_sign_bugeo), ("house_a", build_house_a),
                      ("house_b", build_house_b), ("house_c", build_house_c), ("tree", build_tree),
                      ("lamp", build_lamp_box), ("bench", build_bench_pink), ("flowerbed", build_flowerbed),
-                     ("fence", build_fence), ("minigame_gate", build_minigame_gate)]:
+                     ("fence", build_fence), ("minigame_gate", build_minigame_gate),
+                     ("seungjil_statue", build_seungjil_statue)]:
         k = Kind(name, mats)
         fn(k)
         nodes.append(k.finish())
@@ -1158,6 +1248,8 @@ def render_all(map_id, nodes, maps_data, out_dir):
                       ["tree", "lamp", "bench", "flowerbed", "fence", "minigame_gate", "sign_bugeo",
                        "sign_dong101"], gap=0.8, az=24, el=14)
         lineup_render(out("deco"), nodes, by_name, [f"deco_{i}" for i in range(10)], gap=0.8, az=24, el=16)
+        for view, az in (("statue", 0), ("statue-side", 40)):
+            lineup_render(out(view), nodes, by_name, ["seungjil_statue"], az=az, el=10, res=(700, 900))
     else:
         lineup_render(out("apt"), nodes, by_name, ["apt_101"], az=20, el=8, res=(1000, 760), extra=1.35)
         lineup_render(out("playground"), nodes, by_name,
