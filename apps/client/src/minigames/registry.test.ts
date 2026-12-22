@@ -28,7 +28,14 @@ vi.mock('@/render/sandbox/avatars', () => ({
 // 씅질이 찾기가 쓰는 맵은 소품 glb가 있어야 만들어져 빈 맵으로 바꾼다
 vi.mock('@/render/sandbox/mapBuilder', () => ({
   buildMap: vi.fn(() =>
-    Promise.resolve({ root: new Group(), background: null, fog: null, update() {}, dispose() {} }),
+    Promise.resolve({
+      root: new Group(),
+      background: null,
+      fog: null,
+      fader: { ghostCount: 0, update() {}, dispose() {} },
+      update() {},
+      dispose() {},
+    }),
   ),
 }));
 vi.mock('@/audio/audio', () => ({
