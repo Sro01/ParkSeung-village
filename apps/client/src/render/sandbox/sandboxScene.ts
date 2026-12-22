@@ -25,6 +25,7 @@ import {
   createResidentView,
   exclusiveOf,
   residentUrl,
+  restKindOf,
   type ResidentSnapshot,
 } from './avatars';
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
@@ -125,7 +126,7 @@ export async function preloadSandbox(mapId: MapId): Promise<void> {
   ]).catch(() => undefined);
 }
 
-const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p });
+const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p, rest: null });
 
 /**
  * 샌드박스 씬 하나(방 하나). 무대에 뷰로 올리고, 매 프레임 내 이동·원격 주민·씅질이·이름표·소리·행동 버튼을 갱신한다.
@@ -465,6 +466,12 @@ export async function createSandbox(
     hooks.setStatus(status);
   };
 
+  /** 씅질이를 무릎·배에 올린 주민의 자세(나와 원격 주민이 같은 서버 상태를 본다) */
+  const restOf = (id: string | null) => {
+    const info = handle.state.cat;
+    return info && id !== null && info.targetId === id ? restKindOf(info.state) : null;
+  };
+
   const sampleRemote = (snap: ResidentSnapshot, id: string) => {
     if (id === selfId) return;
     const p = handle.sample(id, now);
@@ -472,6 +479,7 @@ export async function createSandbox(
     snap.x = p.x;
     snap.z = p.z;
     snap.ry = p.ry;
+    snap.rest = restOf(id);
     remote.push(snap);
   };
 
@@ -511,7 +519,7 @@ export async function createSandbox(
       pos.z = next.z;
     } else speed = 0;
     const y = ground(pos);
-    me.setLocomotion(speed, self?.exclusive ?? '');
+    me.setLocomotion(speed, restOf(selfId) ?? self?.exclusive ?? '');
     me.root.position.set(pos.x, y, pos.z);
     me.root.rotation.y = ry;
     me.update(dt);
@@ -561,15 +569,16 @@ export async function createSandbox(
       catPos.z = cp.z;
       cat.setPose(catPos, ground(catPos), cp.ry);
       cat.setState(info.state);
-      const holdsCat = info.state === 'held' || info.state === 'lapSit';
+      const spot = info.state === 'held' ? 'held' : restKindOf(info.state);
       const target =
-        holdsCat && info.targetId
+        spot && info.targetId
           ? info.targetId === selfId
             ? me
             : avatars.get(info.targetId)
           : undefined;
+      // 앉거나 누운 주민이 일어나면 서버 상태가 바뀌기 전이라도 바로 내려온다
       cat.attachTo(
-        target && holdsCat ? target.anchor(info.state === 'held' ? 'held' : 'lapSit') : null,
+        target && spot && (spot === 'held' || target.resting) ? target.anchor(spot) : null,
       );
       if (info.state === 'chase' && clock >= nextWailAt) {
         meow('wail', catPos);

@@ -77,37 +77,44 @@ describe('outfitLook / visibleParts', () => {
 
 describe('residentClipFor', () => {
   it('멈춤 → idle, 걷기 속도 → walk(자연 속도에 맞춘 재생 속도)', () => {
-    expect(residentClipFor({ speed: 0, exclusive: '' }).clip).toBe('idle');
-    const walk = residentClipFor({ speed: PLAYER_WALK_SPEED, exclusive: '' });
+    expect(residentClipFor({ speed: 0, activity: '' }).clip).toBe('idle');
+    const walk = residentClipFor({ speed: PLAYER_WALK_SPEED, activity: '' });
     expect(walk.clip).toBe('walk');
     expect(walk.timeScale).toBeCloseTo(PLAYER_WALK_SPEED / 3.9, 2);
   });
 
   it('추격 중 느린 걸음은 walk를 느리게', () => {
-    const r = residentClipFor({ speed: PLAYER_WALK_SPEED * 0.6, exclusive: '' });
+    const r = residentClipFor({ speed: PLAYER_WALK_SPEED * 0.6, activity: '' });
     expect(r.clip).toBe('walk');
     expect(r.timeScale).toBeCloseTo((PLAYER_WALK_SPEED * 0.6) / 3.9, 2);
   });
 
   it('빠르면 run', () => {
-    expect(residentClipFor({ speed: PLAYER_WALK_SPEED + 2, exclusive: '' }).clip).toBe('run');
+    expect(residentClipFor({ speed: PLAYER_WALK_SPEED + 2, activity: '' }).clip).toBe('run');
   });
 
   it('독점: 안기는 멈추면 hold, 가면 holdWalk, 산책은 walkWithCat(멈추면 idle)', () => {
-    expect(residentClipFor({ speed: 0, exclusive: 'hold' }).clip).toBe('hold');
-    expect(residentClipFor({ speed: 0.2, exclusive: 'hold' }).clip).toBe('hold');
-    expect(residentClipFor({ speed: 3, exclusive: 'hold' }).clip).toBe('holdWalk');
-    const fast = residentClipFor({ speed: PLAYER_WALK_SPEED + 2, exclusive: 'hold' });
+    expect(residentClipFor({ speed: 0, activity: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 0.2, activity: 'hold' }).clip).toBe('hold');
+    expect(residentClipFor({ speed: 3, activity: 'hold' }).clip).toBe('holdWalk');
+    const fast = residentClipFor({ speed: PLAYER_WALK_SPEED + 2, activity: 'hold' });
     expect(fast.clip).toBe('holdWalk');
     expect(fast.timeScale).toBe(1.8);
-    expect(residentClipFor({ speed: 1.1, exclusive: 'walk' }).clip).toBe('walkWithCat');
-    expect(residentClipFor({ speed: 0, exclusive: 'walk' }).clip).toBe('idle');
+    expect(residentClipFor({ speed: 1.1, activity: 'walk' }).clip).toBe('walkWithCat');
+    expect(residentClipFor({ speed: 0, activity: 'walk' }).clip).toBe('idle');
+  });
+
+  it('무릎·낮잠: 가만히 있으면 sit·lie, 움직이면 걷기', () => {
+    expect(residentClipFor({ speed: 0, activity: 'lapSit' }).clip).toBe('sit');
+    expect(residentClipFor({ speed: 0, activity: 'bellyNap' }).clip).toBe('lie');
+    expect(residentClipFor({ speed: 3, activity: 'lapSit' }).clip).toBe('walk');
+    expect(residentClipFor({ speed: 3, activity: 'bellyNap' }).clip).toBe('walk');
   });
 
   it('재생 속도는 0.6~1.8 안', () => {
     for (const speed of [0.2, 0.5, 1, 3, 5, 9]) {
-      for (const exclusive of ['', 'walk', 'hold'] as const) {
-        const r = residentClipFor({ speed, exclusive });
+      for (const activity of ['', 'walk', 'hold', 'lapSit', 'bellyNap'] as const) {
+        const r = residentClipFor({ speed, activity });
         expect(r.timeScale).toBeGreaterThanOrEqual(0.6);
         expect(r.timeScale).toBeLessThanOrEqual(1.8);
       }

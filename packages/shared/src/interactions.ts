@@ -142,7 +142,8 @@ const DEFS = {
     label: '무릎에 앉히기',
     minLevel: 6,
     exclusive: false,
-    durationMs: 15_000,
+    // 앉은 주민이 움직일 때까지
+    durationMs: Infinity,
     affinity: 8,
     dailyLimit: 1,
     needsItem: null,
@@ -154,11 +155,12 @@ const DEFS = {
     label: '같이 낮잠 자기',
     minLevel: 6,
     exclusive: false,
-    durationMs: 20_000,
+    // 누운 주민이 움직일 때까지
+    durationMs: Infinity,
     affinity: 10,
     dailyLimit: 1,
     needsItem: null,
-    catReaction: 'lapSit',
+    catReaction: 'bellyNap',
     touches: false,
   },
 } satisfies { [K in InteractionId]: InteractionDef & { id: K } };

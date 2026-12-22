@@ -672,7 +672,7 @@ describe('만지기·반응·마중', () => {
     expect(brain.state).not.toBe('reactPet');
   });
 
-  test('react: 상호작용마다 반응 상태, 무릎에 앉기는 대상 위치에', () => {
+  test('react: 상호작용마다 반응 상태', () => {
     const brain = new CatBrain(map, goodStreetDay, never);
     const a = beside(brain);
     const sim = new Sim(brain, () => [pv('a', a)]);
@@ -683,13 +683,6 @@ describe('만지기·반응·마중', () => {
     brain.react('rubLegs', 'a', sim.now);
     expect(brain.state).toBe('rub');
     sim.runFor(3_000);
-    brain.react('lapSit', 'a', sim.now);
-    sim.step();
-    expect(brain.state).toBe('lapSit');
-    expect(brain.pos).toEqual(a);
-    expect(brain.targetId).toBe('a');
-    sim.runFor(15_000);
-    expect(brain.state).not.toBe('lapSit');
     brain.react('giveChuru', 'a', sim.now);
     expect(brain.state).toBe('eat');
   });
@@ -738,6 +731,96 @@ describe('만지기·반응·마중', () => {
     s2.runFor(1_000);
     brain.patResult('a', 10, 3_000, s2.now);
     expect(brain.state).not.toBe('reactPat');
+  });
+
+  describe('무릎에 앉히기·같이 낮잠', () => {
+    function seated(kind: 'lapSit' | 'napTogether') {
+      const brain = new CatBrain(map, goodStreetDay, never);
+      const at = { ...beside(brain) };
+      const sim = new Sim(brain, () => [pv('a', at, { level: 6 }), pv('b', beside(brain, 1))]);
+      sim.step();
+      expect(brain.react(kind, 'a', sim.now).accepted).toBe(true);
+      return { brain, at, sim };
+    }
+
+    test.each([
+      ['lapSit', 'lapSit'],
+      ['napTogether', 'bellyNap'],
+    ] as const)('%s: 움직이지 않으면 계속 그 자리에 있는다', (kind, state) => {
+      const { brain, at, sim } = seated(kind);
+      sim.runFor(10 * 60_000);
+      expect(brain.state).toBe(state);
+      expect(brain.targetId).toBe('a');
+      expect(brain.pos).toEqual(at);
+    });
+
+    test('주민이 움직이면 바로 일어나고 따라 끌려가지 않는다', () => {
+      const { brain, at, sim } = seated('lapSit');
+      sim.runFor(5_000);
+      const seat = { ...at };
+      at.x += 0.4;
+      sim.step();
+      expect(brain.state).not.toBe('lapSit');
+      expect(brain.targetId).toBeNull();
+      expect(dist(brain.pos, seat)).toBeLessThan(0.05);
+    });
+
+    test('앉기 직전에 보낸 이동이 늦게 와도 일어나지 않고 자리만 맞춘다', () => {
+      const { brain, at, sim } = seated('lapSit');
+      at.x += 0.3;
+      sim.runFor(5_000);
+      expect(brain.state).toBe('lapSit');
+      expect(brain.pos).toEqual(at);
+    });
+
+    test('주민이 나가면 일어난다', () => {
+      const { brain, sim } = seated('napTogether');
+      brain.playerLeft('a', sim.now);
+      expect(brain.state).not.toBe('bellyNap');
+    });
+
+    test('앉아 있는 동안 만지기·북어·독점은 받지 않고, 앉힌 주민만 자세를 바꾼다', () => {
+      const { brain, sim } = seated('lapSit');
+      for (const kind of ['petHead', 'giveBugeo', 'giveChuru', 'hold', 'napTogether'] as const)
+        expect(brain.react(kind, 'b', sim.now).accepted).toBe(false);
+      expect(brain.state).toBe('lapSit');
+      expect(brain.react('napTogether', 'a', sim.now).accepted).toBe(true);
+      expect(brain.state).toBe('bellyNap');
+    });
+  });
+
+  test('비비는 중에 상대가 피하면 허공에 비비지 않고 멈춘다', () => {
+    const brain = new CatBrain(map, goodStreetDay, never);
+    const at = { ...beside(brain) };
+    const sim = new Sim(brain, () => [pv('a', at)]);
+    sim.step();
+    brain.react('rubLegs', 'a', sim.now);
+    sim.runFor(500);
+    expect(brain.state).toBe('rub');
+    at.x += 1;
+    sim.step();
+    expect(brain.state).not.toBe('rub');
+  });
+
+  test('마중 나온 뒤 피한 주민을 따라가는 동안은 걷는 상태(approach)다', () => {
+    const brain = new CatBrain(map, goodStreetDay, never);
+    const home = { ...brain.pos };
+    const at = { ...beside(brain, 3) };
+    const sim = new Sim(brain, () => [pv('a', at, { level: 7, holdingBugeo: true })]);
+    const end = sim.now + 10_000;
+    while (sim.now < end && brain.state !== 'rub') sim.step();
+    expect(brain.state).toBe('rub');
+    Object.assign(at, home);
+    let moved = 0;
+    for (let t = 0; t < 60; t++) {
+      const before = brain.pos;
+      sim.step();
+      if (dist(before, brain.pos) < 1e-6) continue;
+      moved++;
+      expect(brain.state).toBe('approach');
+    }
+    expect(moved).toBeGreaterThan(5);
+    expect(brain.state).toBe('idle');
   });
 
   test('greet: 집사 주민에게 다가가 meow', () => {

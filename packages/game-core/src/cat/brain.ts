@@ -81,6 +81,12 @@ export const CAT_TUNING = {
   biteMs: 800,
   hissMs: 1_200,
   rubMs: INTERACTIONS.rubLegs.durationMs,
+  /** 비비는 상대가 시작한 자리에서 이만큼 벗어나면 비비기를 멈춘다 */
+  rubLeaveDist: 0.5,
+  /** 앉거나 누운 주민이 이만큼 움직이면 일어난 것으로 본다 */
+  standUpDist: 0.1,
+  /** 앉기 직전에 보낸 이동이 늦게 도착할 수 있어 이동안은 앉은 자리를 따라 옮긴다 */
+  seatSettleMs: 500,
   repathDist: 1,
   repathMinMs: 300,
   maxDtMs: 1_000,
@@ -181,12 +187,14 @@ type Activity =
 interface Reaction {
   state: CatStateName;
   until: number;
-  /** 있으면 반응하는 동안 그 주민 위치에 붙는다(무릎에 앉기) */
-  anchorId: string | null;
+  /** 있으면 이 주민이 떠나거나 from에서 벗어나는 순간 반응이 끝난다(비비기·무릎·배 위) */
+  partner: { id: string; from: Vec2; settleUntil: number } | null;
 }
 
-/** 주민 위치에 붙어 있는 상태(안기기·무릎에 앉기) */
-const ANCHORED_STATES: ReadonlySet<CatStateName> = new Set(['held', 'lapSit']);
+/** 앉거나 누운 주민 위에 올라가 있는 상태 */
+const SEATED_STATES: ReadonlySet<CatStateName> = new Set(['lapSit', 'bellyNap']);
+/** 주민 위치에 붙어 있는 상태(안기기·무릎·배 위) */
+const ANCHORED_STATES: ReadonlySet<CatStateName> = new Set(['held', ...SEATED_STATES]);
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -244,7 +252,8 @@ export class CatBrain {
       case 'demand':
         return 'demand';
       case 'welcome':
-        return 'idle';
+        // 자리를 옮긴 주민을 따라갈 때는 걷고, 곁에 서면 기다린다
+        return this._speed > 0 ? 'approach' : 'idle';
       case 'chase':
         return 'chase';
       case 'exclusive':
@@ -269,7 +278,7 @@ export class CatBrain {
     const a = this.activity;
     switch (a.kind) {
       case 'free':
-        return this.reaction?.anchorId ?? null;
+        return this.seatedWith();
       case 'chase':
         return a.chase.targetId;
       default:
@@ -294,7 +303,7 @@ export class CatBrain {
     }
     this.resolveExclusive(nowMs, events);
     this.updateActivity(nowMs, events);
-    if (this.reaction && nowMs >= this.reaction.until) this.reaction = null;
+    this.updateReaction(nowMs);
     if (this.activity.kind === 'free' && !this.reaction) this.updateFree(nowMs);
     this.move(Math.min(Math.max(dtMs, 0), CAT_TUNING.maxDtMs) / 1000, nowMs, events);
     this.prune(nowMs);
@@ -361,27 +370,27 @@ export class CatBrain {
   react(kind: InteractionId, playerId: string, nowMs: number): ReactResult {
     const def = INTERACTIONS[kind];
     if (def.needsItem === 'bugeo') {
-      const accepted = this.activity.kind !== 'exclusive';
+      const accepted = this.activity.kind !== 'exclusive' && this.seatedWith() === null;
       return { events: this.receiveBugeo(playerId, nowMs), accepted };
     }
     if (isExclusiveInteraction(kind)) {
       const accepted = this.requestExclusive(playerId, kind, nowMs);
       return { events: this.flush([]), accepted };
     }
-    if (this.busy()) return { events: this.flush([]), accepted: false };
+    // 이미 앉힌 주민은 무릎과 낮잠을 바로 바꿀 수 있다
+    const reseat = SEATED_STATES.has(def.catReaction) && this.seatedWith() === playerId;
+    if (this.busy() && !reseat) return { events: this.flush([]), accepted: false };
     if (def.touches) {
       const events = this.touchAs(def.catReaction, def.durationMs, playerId, nowMs);
       const accepted = events.length === 0;
       if (accepted && def.catReaction === 'reactPat') this.openPatWindow(playerId, nowMs);
       return { events: this.flush(events), accepted };
     }
-    if (ANCHORED_STATES.has(def.catReaction)) {
+    if (SEATED_STATES.has(def.catReaction)) {
       if (!this.players.has(playerId)) return { events: this.flush([]), accepted: false };
       this.cancelSoft(nowMs);
-      this.setReaction(def.catReaction, def.durationMs, playerId, nowMs);
-    } else {
-      this.setReaction(def.catReaction, def.durationMs, null, nowMs);
     }
+    this.setReaction(def.catReaction, def.durationMs, playerId, nowMs);
     return { events: this.flush([]), accepted: true };
   }
 
@@ -401,7 +410,7 @@ export class CatBrain {
 
   private feed(fromId: string, nowMs: number): CatEvent[] {
     const a = this.activity;
-    if (a.kind === 'exclusive') return [];
+    if (a.kind === 'exclusive' || this.seatedWith() !== null) return [];
     this.openPatWindow(fromId, nowMs);
     if (a.kind === 'chase') {
       if (a.chase.targetId === fromId) {
@@ -423,7 +432,7 @@ export class CatBrain {
 
   private pats(playerId: string, taps: number, windowMs: number, nowMs: number): CatEvent[] {
     const a = this.activity;
-    if (a.kind === 'exclusive') return [];
+    if (a.kind === 'exclusive' || this.seatedWith() !== null) return [];
     if (a.kind === 'chase') {
       // 북어를 먼저 드려야 팡팡이 통한다
       if (a.chase.targetId !== playerId || !a.fed) return [];
@@ -451,7 +460,39 @@ export class CatBrain {
   }
 
   private busy(): boolean {
-    return this.activity.kind === 'chase' || this.activity.kind === 'exclusive';
+    return (
+      this.activity.kind === 'chase' ||
+      this.activity.kind === 'exclusive' ||
+      this.seatedWith() !== null
+    );
+  }
+
+  /** 지금 씅질이를 무릎이나 배에 올린 주민 */
+  private seatedWith(): string | null {
+    const r = this.reaction;
+    return r && SEATED_STATES.has(r.state) ? (r.partner?.id ?? null) : null;
+  }
+
+  /** 시간이 다 됐거나 상대가 자리를 뜨면 반응을 끝낸다 */
+  private updateReaction(nowMs: number): void {
+    const r = this.reaction;
+    if (!r) return;
+    const seated = this.seatedWith() !== null;
+    if (nowMs < r.until && !this.partnerLeft(r, seated, nowMs)) return;
+    this.reaction = null;
+    if (seated) this.toFree(nowMs);
+  }
+
+  private partnerLeft({ partner }: Reaction, seated: boolean, nowMs: number): boolean {
+    if (!partner) return false;
+    const p = this.players.get(partner.id);
+    if (!p) return true;
+    if (seated && nowMs < partner.settleUntil) {
+      partner.from = { x: p.pos.x, z: p.pos.z };
+      return false;
+    }
+    const leash = seated ? CAT_TUNING.standUpDist : CAT_TUNING.rubLeaveDist;
+    return dist(p.pos, partner.from) > leash;
   }
 
   private canStartExclusive(nowMs: number): boolean {
@@ -472,7 +513,7 @@ export class CatBrain {
     this.greets = this.greets.filter((g) => g.playerId !== playerId);
     this.demandRollAt.delete(playerId);
     this.patWindows.delete(playerId);
-    if (this.reaction?.anchorId === playerId) this.reaction = null;
+    if (this.reaction?.partner?.id === playerId) this.reaction = null;
     const a = this.activity;
     if (a.kind === 'chase' && a.chase.targetId === playerId) {
       this.endChase(nowMs);
@@ -540,10 +581,25 @@ export class CatBrain {
   private setReaction(
     state: CatStateName,
     ms: number,
-    anchorId: string | null,
+    playerId: string | null,
     nowMs: number,
   ): void {
-    this.reaction = { state, until: nowMs + ms, anchorId };
+    // 몸이 닿아 있는 반응만 상대에게 묶는다. 나머지는 상대가 떠나도 하던 동작을 마친다
+    const p =
+      playerId !== null && (state === 'rub' || SEATED_STATES.has(state))
+        ? this.players.get(playerId)
+        : undefined;
+    this.reaction = {
+      state,
+      until: nowMs + ms,
+      partner: p
+        ? {
+            id: p.id,
+            from: { x: p.pos.x, z: p.pos.z },
+            settleUntil: nowMs + CAT_TUNING.seatSettleMs,
+          }
+        : null,
+    };
     this.path = [];
   }
 
@@ -561,7 +617,7 @@ export class CatBrain {
       this.setReaction('hiss', CAT_TUNING.hissMs, null, nowMs);
       return [{ type: 'hiss', playerId }];
     }
-    this.setReaction(state, ms, null, nowMs);
+    this.setReaction(state, ms, playerId, nowMs);
     return [];
   }
 
@@ -820,8 +876,8 @@ export class CatBrain {
   private step(dt: number, nowMs: number, events: CatEvent[]): void {
     const r = this.reaction;
     if (r) {
-      const p = r.anchorId === null ? undefined : this.players.get(r.anchorId);
-      if (p) this._pos = { x: p.pos.x, z: p.pos.z };
+      if (r.partner && SEATED_STATES.has(r.state))
+        this._pos = { x: r.partner.from.x, z: r.partner.from.z };
       return;
     }
     const a = this.activity;
@@ -884,11 +940,11 @@ export class CatBrain {
           playerId: a.playerId,
           until: nowMs + CAT_TUNING.welcomeWaitMs,
         };
-        this.setReaction('rub', CAT_TUNING.rubMs, null, nowMs);
+        this.setReaction('rub', CAT_TUNING.rubMs, a.playerId, nowMs);
         return;
       case 'greet':
         this.toFree(nowMs);
-        this.setReaction('rub', CAT_TUNING.rubMs, null, nowMs);
+        this.setReaction('rub', CAT_TUNING.rubMs, a.playerId, nowMs);
         events.push({ type: 'meow' });
         return;
     }

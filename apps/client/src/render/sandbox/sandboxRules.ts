@@ -136,7 +136,7 @@ export function sameStatus(a: SceneStatus, b: SceneStatus): boolean {
 
 /**
  * 상호작용이 받아들여졌을 때 내 캐릭터가 하는 동작. 상호작용 정의에 주민 클립 칸이 없어 여기 한 곳에 둔다
- * (새 상호작용을 더하면 여기가 타입 오류로 알려 준다). 독점(산책·안기)은 이동 클립(walkWithCat·hold)이 대신한다.
+ * (새 상호작용을 더하면 여기가 타입 오류로 알려 준다). 독점(산책·안기)과 무릎·낮잠은 상태가 이어지는 동안 이동 클립(walkWithCat·hold·sit·lie)이 대신한다.
  */
 export const INTERACTION_CLIPS: Readonly<Record<InteractionId, ResidentClip | null>> = {
   giveBugeo: 'give',
@@ -147,8 +147,8 @@ export const INTERACTION_CLIPS: Readonly<Record<InteractionId, ResidentClip | nu
   scratchBack: 'pet',
   scratchCrown: 'pet',
   rubLegs: 'pet',
-  lapSit: 'sit',
-  napTogether: 'sit',
+  lapSit: null,
+  napTogether: null,
   walk: null,
   hold: null,
 };

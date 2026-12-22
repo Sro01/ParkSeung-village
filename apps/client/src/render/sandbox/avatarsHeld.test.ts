@@ -70,3 +70,41 @@ describe.each(['male', 'female'] as const)('안은 받침 위치 (%s)', (gender)
     view.dispose();
   });
 });
+
+describe.each(['male', 'female'] as const)('앉기·눕기 (%s)', (gender) => {
+  const run = (view: Awaited<ReturnType<typeof createResidentView>>, ms: number) => {
+    for (let t = 0; t < ms; t += 50) view.update(50);
+  };
+
+  it('움직이기 전까지 계속 앉아 있고, 이모트에도 일어나지 않는다', async () => {
+    const view = await createResidentView(gender, OUTFIT);
+    view.setLocomotion(0, 'lapSit');
+    run(view, 1000);
+    const hips = worldOf(view, 'B_Hips').y;
+    expect(hips).toBeLessThan(0.5);
+    view.play('wave');
+    run(view, 20_000);
+    expect(view.resting).toBe(true);
+    expect(Math.abs(worldOf(view, 'B_Hips').y - hips)).toBeLessThan(0.05);
+    view.setLocomotion(3, 'lapSit');
+    expect(view.resting).toBe(false);
+    view.dispose();
+  });
+
+  it('낮잠은 땅에 완전히 눕고, 배 위 씅질이는 머리 쪽을 본다', async () => {
+    const view = await createResidentView(gender, OUTFIT);
+    view.setLocomotion(0, 'bellyNap');
+    run(view, 1000);
+    const head = worldOf(view, 'B_Head');
+    const foot = worldOf(view, 'B_FootL');
+    expect(head.y).toBeLessThan(0.35);
+    expect(foot.y).toBeLessThan(0.35);
+    const anchor = view.anchor('bellyNap');
+    const at = new Vector3().setFromMatrixPosition(anchor.matrixWorld);
+    const facing = anchor.getWorldDirection(new Vector3());
+    const toHead = head.clone().sub(at).setY(0);
+    expect(toHead.length()).toBeGreaterThan(0.4);
+    expect(facing.dot(toHead.normalize())).toBeGreaterThan(0.99);
+    view.dispose();
+  });
+});

@@ -6,6 +6,7 @@ import {
   LoopRepeat,
   Mesh,
   MeshStandardMaterial,
+  Vector3,
   type AnimationAction,
   type Object3D,
 } from 'three';
@@ -68,6 +69,8 @@ export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loo
   bite: { clip: 'bite', loop: false },
   lickNose: { clip: 'lickNose', loop: false },
   bellyUp: { clip: 'bellyUp', loop: true },
+  // 고개를 든 식빵 자세라야 누운 주민의 얼굴을 마주 본다
+  bellyNap: { clip: 'loaf', loop: true },
 };
 
 /** 게임 안 씅질이 배율. 원본(등 높이 0.45m)은 주민(1.8m) 옆에서 너무 작아 화면에서 찾기 어렵다 */
@@ -183,7 +186,7 @@ export interface CatView {
   setState(state: CatStateName, opts?: { speed?: number }): void;
   /** 서버 위치·방향(틱마다). 프레임 사이는 부드럽게 따라간다. 5m 넘게 뛰면 바로 옮긴다 */
   setPose(pos: Vec2, y: number, facing: number): void;
-  /** held·lapSit 때 주민의 받침 노드(ResidentView.anchor)에 붙인다. null이면 떼어 제자리로 */
+  /** held·lapSit·bellyNap 때 주민의 받침 노드(ResidentView.anchor)에 붙인다. null이면 떼어 제자리로 */
   attachTo(anchor: Object3D | null): void;
   /** 상태가 바뀔 때(소리는 조립 쪽이 이 콜백에서 낸다). 반환값은 해제 */
   onStateChange(cb: (next: CatStateName, prev: CatStateName) => void): () => void;
@@ -263,6 +266,8 @@ export async function createCatView(): Promise<CatView> {
   let lastMoveAt = 0;
   let speed = 0;
   let attached: Object3D | null = null;
+  const worldPos = new Vector3();
+  const worldDir = new Vector3();
   let disposed = false;
 
   const play = (clip: CatClip, loop: boolean, timeScale: number) => {
@@ -348,9 +353,12 @@ export async function createCatView(): Promise<CatView> {
         body.scale.setScalar(CAT_HELD_SCALE);
         blob.visible = false;
       } else {
+        // 붙어 있던 높이·방향에서 땅으로 부드럽게 내려온다
+        body.getWorldPosition(worldPos);
+        body.getWorldDirection(worldDir);
+        Object.assign(cur, worldPos, { facing: Math.atan2(worldDir.x, worldDir.z) });
         root.add(body);
         body.scale.setScalar(CAT_VIEW_SCALE);
-        Object.assign(cur, target);
         blob.visible = true;
         applyPose();
       }
