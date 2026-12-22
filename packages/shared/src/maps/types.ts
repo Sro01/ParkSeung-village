@@ -20,6 +20,7 @@ export const PARKSEUNG_PROP_KINDS = [
   'fence',
   'minigame_gate',
   'sign_dong101',
+  'seungjil_statue',
 ] as const;
 export type ParkseungPropKind = (typeof PARKSEUNG_PROP_KINDS)[number];
 
@@ -115,6 +116,13 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
     h: 2.2,
     walkable: false,
     label: '"101동 →" 이동 표지판(포털이 열려 있을 때만 보임)',
+  },
+  seungjil_statue: {
+    w: 1.5,
+    d: 1.5,
+    h: 2.6,
+    walkable: false,
+    label: '씅질이 석상(받침대 + 앉은 검은 고양이). 하루 북어를 주는 자리',
   },
   apt_101: {
     w: 40,
@@ -226,7 +234,8 @@ export interface MapDef {
   hideSpots: readonly Vec2[];
   /** 인덱스 = 장식 slot(VILLAGE_DECORATIONS). 장식은 충돌이 없다 */
   decorationSlots: readonly Vec2[];
-  groundBugeoSpots: readonly Vec2[];
+  /** 하루 북어를 주는 씅질이 석상 자리. 없는 맵은 null */
+  statue: Vec2 | null;
   props: readonly MapProp[];
   /** 다른 맵으로 가는 자리(통행 칸). 열림 조건은 클라이언트·서버가 판단 */
   portals: readonly { to: MapId; at: Vec2 }[];

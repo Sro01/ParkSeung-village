@@ -1,4 +1,5 @@
-import { isExclusiveInteraction, type InteractionId, type MapId } from '@psv/shared';
+import { canClaimStatue, claimStatue } from '@psv/game-core';
+import { isExclusiveInteraction, MAPS, type InteractionId, type MapId } from '@psv/shared';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
 import type { RoomHandle } from '@/net/room';
@@ -27,6 +28,8 @@ export interface CatFlowState {
   pending: InteractionId | null;
   /** 연타 UI. chase = 쫓기는 중 북어를 드린 뒤(실패해도 다시 할 수 있다) */
   patMash: { key: number; reason: 'pat' | 'bugeo' | 'chase' } | null;
+  /** 지금 맵의 석상에서 오늘 북어를 받을 수 있다 */
+  statueReady: boolean;
   /** 쫓기는 중 북어가 받아들여져 팡팡만 하면 되는 상태 */
   chasePatReady: boolean;
   /** 내가 쫓기기 시작한 시각(Date.now). 배너의 N일째가 여기서 센다 */
@@ -42,6 +45,7 @@ const INITIAL: CatFlowState = {
   menuOpen: false,
   pending: null,
   patMash: null,
+  statueReady: false,
   chasePatReady: false,
   chasedSince: null,
   levelUp: null,
@@ -53,6 +57,8 @@ export const useCatStore = create<CatFlowState>()(() => ({ ...INITIAL }));
 
 // 서버가 답을 주지 않을 때(끊김 등) 메뉴가 계속 막혀 있지 않게
 const PENDING_TIMEOUT_MS = 6000;
+// 석상 곁에 선 채로 날짜가 바뀌어도 버튼이 따라오게 다시 본다
+const DAY_CHECK_MS = 1000;
 
 let handle: RoomHandle | null = null;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
@@ -76,11 +82,17 @@ export function takeCatToasts(): { key: number; text: string }[] {
   return [...toasts];
 }
 
-/** 버튼 상태를 다시 정한다(씬 상태·북어 수·추격 팡팡 준비가 바뀔 때) */
+/** 버튼 상태를 다시 정한다(씬 상태·북어 수·석상 받은 날·추격 팡팡 준비가 바뀔 때) */
 function refreshAction(): void {
   const { status, chasePatReady } = useCatStore.getState();
-  const bugeo = useProgressStore.getState().progress?.bugeo ?? 0;
-  const next = decideAction(status, { bugeo, chasePatReady });
+  const p = useProgressStore.getState().progress;
+  const statueReady =
+    handle !== null &&
+    MAPS[handle.map].statue !== null &&
+    p !== null &&
+    canClaimStatue(p, Date.now());
+  useCatStore.setState({ statueReady });
+  const next = decideAction(status, { bugeo: p?.bugeo ?? 0, chasePatReady, statueReady });
   if (!sameAction(next, useSandboxHud.getState().action)) useSandboxHud.setState({ action: next });
 }
 
@@ -152,16 +164,22 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () =
   handle = h;
   travel = travelTo;
   useCatStore.setState({ ...INITIAL });
+  const dayCheck = setInterval(() => {
+    if (useCatStore.getState().status.statue) refreshAction();
+  }, DAY_CHECK_MS);
   const offs = [
     h.onEvent('interactResult', (m) => handleMessage({ type: 'interactResult', ...m })),
     h.onEvent('affinityGrant', (m) => handleMessage({ type: 'affinityGrant', source: m.source })),
     h.onEvent('catEvent', (event) => handleMessage({ type: 'catEvent', event })),
     h.onEvent('toast', (toast) => handleMessage({ type: 'toast', toast })),
     useProgressStore.subscribe((now, prev) => {
-      if (now.progress?.bugeo !== prev.progress?.bugeo) refreshAction();
+      const a = now.progress;
+      const b = prev.progress;
+      if (a?.bugeo !== b?.bugeo || a?.statueDay !== b?.statueDay) refreshAction();
     }),
   ];
   return () => {
+    clearInterval(dayCheck);
     for (const off of offs) off();
     if (handle === h) {
       handle = null;
@@ -231,11 +249,18 @@ export function pressSandboxAction(): void {
     case 'portal':
       travel?.(action.map);
       return;
+    case 'statue':
+      takeStatueBugeo();
+      return;
   }
 }
 
-/** 땅의 북어를 주웠다(씬이 부른다) */
-export function pickGroundBugeo(count: number): void {
-  useProgressStore.getState().update((p) => ({ ...p, bugeo: p.bugeo + count }));
-  pushToast(`북어를 주웠다! (+${count})`);
+function takeStatueBugeo(): void {
+  let gained = 0;
+  useProgressStore.getState().update((p) => {
+    const r = claimStatue(p, Date.now());
+    gained = r.gained;
+    return r.progress;
+  });
+  if (gained > 0) pushToast(`이장님 석상이 북어를 주셨다! (+${gained})`);
 }

@@ -8,6 +8,7 @@ import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import { josaIGa } from '@/text/josa';
 import {
   AFFINITY_LEVELS,
+  CHASE_GIVEUP_MS,
   INTERACTIONS,
   MINIGAMES,
   VILLAGE_DECORATIONS,
@@ -124,7 +125,7 @@ export type SandboxAction =
     }
   | { kind: 'portal'; map: MapId; label: string; disabled: boolean; hint: string | null }
   | {
-      kind: 'catMenu' | 'giveBugeo' | 'patMash';
+      kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
       label: string;
       disabled: boolean;
       hint: string | null;
@@ -136,31 +137,51 @@ const PORTAL_LABELS: Readonly<Record<MapId, string>> = {
   dong101: '101동 앞마당으로',
   parkseung: '박승마을로',
 };
-const NO_BUGEO_HINT = '북어가 없어요… 길에서 찾아보자';
 
-const giveBugeoAction = (bugeo: number): SandboxAction => ({
+/** 요구·추격 중에 드릴 북어가 없을 때의 안내(버튼·배너 공용). statueReady = 지금 맵 석상에서 오늘 받을 수 있다 */
+export function noBugeoHint(statueReady: boolean, chased = true): string {
+  if (statueReady) return '북어가 없어요… 광장 석상에서 구하자';
+  // 요구는 버티면 추격으로 바뀌므로 버티라고 하지 않는다
+  return chased
+    ? `북어가 없어요… 주민에게 부탁하거나 ${CHASE_GIVEUP_MS / 1000}초 버티자`
+    : '북어가 없어요… 주민에게 부탁해 보자';
+}
+
+const giveBugeoAction = (bugeo: number, statueReady: boolean, chased: boolean): SandboxAction => ({
   kind: 'giveBugeo',
   label: '북어 드리기',
   disabled: bugeo <= 0,
-  hint: bugeo <= 0 ? NO_BUGEO_HINT : null,
+  hint: bugeo <= 0 ? noBugeoHint(statueReady, chased) : null,
+});
+
+const statueAction = (ready: boolean): SandboxAction => ({
+  kind: 'statue',
+  label: '북어 받기',
+  disabled: !ready,
+  hint: ready ? null : '내일 또 받을 수 있어요',
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 미니게임 입구
- * (포털과 입구는 맵에서 반경이 겹치지 않는다).
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 석상 > 미니게임 입구
+ * (포털·석상·입구는 맵에서 반경이 겹치지 않는다).
+ * 드릴 북어가 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서 아직 받을 수 있으면 받기를 먼저 내준다.
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
  * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
   s: SceneStatus,
-  ctx: { bugeo: number; chasePatReady: boolean },
+  ctx: { bugeo: number; chasePatReady: boolean; statueReady: boolean },
 ): SandboxAction | null {
+  const giveOrClaim = () =>
+    ctx.bugeo <= 0 && s.statue && ctx.statueReady
+      ? statueAction(true)
+      : giveBugeoAction(ctx.bugeo, ctx.statueReady, s.chased);
   if (s.chased && s.nearCat) {
     return ctx.chasePatReady
       ? { kind: 'patMash', label: '궁디팡팡!', disabled: false, hint: null }
-      : giveBugeoAction(ctx.bugeo);
+      : giveOrClaim();
   }
-  if (!s.chased && s.nearCat && s.demandedMe) return giveBugeoAction(ctx.bugeo);
+  if (!s.chased && s.nearCat && s.demandedMe) return giveOrClaim();
   if (s.portal) {
     return {
       kind: 'portal',
@@ -173,6 +194,7 @@ export function decideAction(
   if (!s.chased && s.nearCat) {
     return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
+  if (s.statue) return statueAction(ctx.statueReady);
   if (!s.entrance) return null;
   return {
     kind: 'minigame',

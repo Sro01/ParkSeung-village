@@ -5,6 +5,7 @@ import {
   DoorOpen,
   Fish,
   Gamepad2,
+  Gift,
   Hand,
   LogOut,
   Menu,
@@ -185,6 +186,7 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   catMenu: Cat,
   giveBugeo: Fish,
   patMash: Hand,
+  statue: Gift,
 };
 
 /** 오른쪽 아래: 채팅 버튼 + 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */

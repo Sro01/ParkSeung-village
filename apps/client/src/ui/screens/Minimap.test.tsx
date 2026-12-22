@@ -41,6 +41,14 @@ describe('미니맵 계산', () => {
     expect(isCatOnMinimap(me, null)).toBe(false);
   });
 
+  test('석상이 있는 맵만 석상 표시', () => {
+    const park = MAPS.parkseung;
+    expect(minimapMarkers(park, false).filter((m) => m.kind === 'statue')).toEqual([
+      { kind: 'statue', at: park.statue },
+    ]);
+    expect(minimapMarkers(MAPS.dong101, true).some((m) => m.kind === 'statue')).toBe(false);
+  });
+
   test('출입구(포털)는 열렸을 때만, 미니게임 입구는 늘 표시한다', () => {
     const park = MAPS.parkseung;
     const closed = minimapMarkers(park, false);

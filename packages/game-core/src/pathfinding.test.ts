@@ -17,7 +17,7 @@ function gridMap(rows: readonly string[]): MapDef {
     catSpots: { home: { x: 1.5, z: 1.5 } },
     hideSpots: [],
     decorationSlots: [],
-    groundBugeoSpots: [],
+    statue: null,
     props: [],
     portals: [],
     surfaces: [],

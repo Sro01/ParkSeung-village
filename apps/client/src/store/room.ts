@@ -17,7 +17,6 @@ import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import {
   bindCatFlow,
   closeCatMenu,
-  pickGroundBugeo,
   pressSandboxAction,
   setSceneStatus,
   showToast,
@@ -158,7 +157,6 @@ function openSandbox(h: RoomHandle): void {
         setStatus: setSceneStatus,
         pressAction: pressSandboxAction,
         isPatting: () => useCatStore.getState().patMash !== null,
-        pickBugeo: pickGroundBugeo,
         drawMinimap: drawSandboxMinimap,
         toggleMinimap: () => {
           const hud = useSandboxHud.getState();

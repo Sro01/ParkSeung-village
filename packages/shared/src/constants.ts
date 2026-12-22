@@ -18,7 +18,10 @@ export const FIND_SUCCESS_AFFINITY = 10;
 export const RECONNECT_GRACE_SEC = 20;
 export const TIME_ZONE = 'Asia/Seoul';
 export const FLEE_DAYS_PER_SEC = 6;
-export const GROUND_BUGEO_RESPAWN_MS = 45_000;
+/** 씅질이 석상에서 사람마다 하루(서울 날짜)에 받는 북어 */
+export const STATUE_DAILY_BUGEO = 5;
+/** 석상 가운데에서 이 거리 안이면 북어를 받을 수 있다 */
+export const STATUE_RADIUS = 2.5;
 /** 씅질이와 상호작용할 수 있는 거리(m). 서버는 위치 동기화 지연만큼 INTERACT_RANGE_SLACK을 더해 본다 */
 export const INTERACT_RANGE = 3;
 export const INTERACT_RANGE_SLACK = 0.5;

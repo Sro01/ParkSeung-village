@@ -44,6 +44,7 @@ type Collected = Pick<
   PlayerProgress,
   | 'affinityPoints'
   | 'affinityBonusLevel'
+  | 'statueDay'
   | 'biteMarks'
   | 'ownedItems'
   | 'villageCodes'
@@ -51,11 +52,12 @@ type Collected = Pick<
   | 'bestScores'
 >;
 
-// 모으기만 하는 값: 친밀도 누적·보너스 받은 단계는 큰 값, 자국·옷·마을·반전 시청은 합집합, 기록은 더 좋은 값.
+// 모으기만 하는 값: 친밀도 누적·보너스 받은 단계는 큰 값, 석상에서 받은 날은 늦은 날, 자국·옷·마을·반전 시청은 합집합, 기록은 더 좋은 값.
 function mergeCollected(a: PlayerProgress, b: PlayerProgress): Collected {
   return {
     affinityPoints: Math.max(a.affinityPoints, b.affinityPoints),
     affinityBonusLevel: Math.max(a.affinityBonusLevel, b.affinityBonusLevel),
+    statueDay: a.statueDay > b.statueDay ? a.statueDay : b.statueDay,
     biteMarks: union(a.biteMarks, b.biteMarks),
     ownedItems: union(a.ownedItems, b.ownedItems),
     villageCodes: union(a.villageCodes, b.villageCodes),
@@ -140,6 +142,7 @@ function sameCollected(merged: Collected, p: PlayerProgress): boolean {
   return (
     merged.affinityPoints === p.affinityPoints &&
     merged.affinityBonusLevel === p.affinityBonusLevel &&
+    merged.statueDay === p.statueDay &&
     sameSet(merged.biteMarks, p.biteMarks) &&
     sameSet(merged.ownedItems, p.ownedItems) &&
     sameSet(merged.villageCodes, p.villageCodes) &&

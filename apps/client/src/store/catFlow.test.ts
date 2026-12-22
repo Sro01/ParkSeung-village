@@ -160,6 +160,7 @@ describe('interactionMenu', () => {
 
 const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   entrance: null,
+  statue: false,
   portal: null,
   nearCat: false,
   demandedMe: false,
@@ -170,7 +171,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
 });
 
 describe('decideAction', () => {
-  const ctx = { bugeo: 2, chasePatReady: false };
+  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
 
   it('아무것도 없으면 버튼 없음, 입구 근처면 미니게임', () => {
     expect(decideAction(status(), ctx)).toBeNull();
@@ -213,8 +214,22 @@ describe('decideAction', () => {
     ).toMatchObject({
       kind: 'giveBugeo',
       disabled: true,
-      hint: '북어가 없어요… 길에서 찾아보자',
+      hint: '북어가 없어요… 광장 석상에서 구하자',
     });
+    expect(
+      decideAction(status({ nearCat: true, chased: true }), {
+        ...ctx,
+        bugeo: 0,
+        statueReady: false,
+      }),
+    ).toMatchObject({ disabled: true, hint: '북어가 없어요… 주민에게 부탁하거나 60초 버티자' });
+    expect(
+      decideAction(status({ nearCat: true, demandedMe: true }), {
+        ...ctx,
+        bugeo: 0,
+        statueReady: false,
+      }),
+    ).toMatchObject({ disabled: true, hint: '북어가 없어요… 주민에게 부탁해 보자' });
   });
 
   it('쫓기는 중: 북어 드리기 → (드린 뒤) 궁디팡팡, 입구는 막힘', () => {
@@ -416,8 +431,53 @@ describe('reduceCatMessage', () => {
   });
 });
 
+describe('석상 버튼', () => {
+  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
+
+  it('석상 곁이면 "북어 받기", 오늘 받았으면 막고 안내', () => {
+    expect(decideAction(status({ statue: true }), ctx)).toEqual({
+      kind: 'statue',
+      label: '북어 받기',
+      disabled: false,
+      hint: null,
+    });
+    expect(decideAction(status({ statue: true }), { ...ctx, statueReady: false })).toMatchObject({
+      kind: 'statue',
+      disabled: true,
+      hint: '내일 또 받을 수 있어요',
+    });
+    // 쫓기는 중이어도 씅질이가 떨어져 있으면 받을 수 있다
+    expect(decideAction(status({ statue: true, chased: true }), ctx)).toMatchObject({
+      kind: 'statue',
+      disabled: false,
+    });
+  });
+
+  it('우선순위: 추격 해제 > 요구 > 포털 > 씅질이 메뉴 > 석상 > 입구', () => {
+    const at = (patch: Partial<SceneStatus>) =>
+      decideAction(status({ statue: true, ...patch }), ctx);
+    expect(at({ chased: true, nearCat: true })).toMatchObject({ kind: 'giveBugeo' });
+    expect(at({ nearCat: true, demandedMe: true })).toMatchObject({ kind: 'giveBugeo' });
+    expect(at({ portal: 'dong101' })).toMatchObject({ kind: 'portal' });
+    expect(at({ nearCat: true })).toMatchObject({ kind: 'catMenu' });
+    expect(at({ entrance: 'flee366' })).toMatchObject({ kind: 'statue' });
+  });
+
+  it('드릴 북어가 없으면 쫓김·요구 중에도 석상 받기를 내주고, 오늘 받았으면 원래 버튼', () => {
+    const empty = { ...ctx, bugeo: 0 };
+    for (const patch of [{ chased: true }, { demandedMe: true }]) {
+      const s = status({ statue: true, nearCat: true, ...patch });
+      expect(decideAction(s, empty)).toMatchObject({ kind: 'statue', disabled: false });
+      expect(decideAction(s, { ...empty, statueReady: false })).toMatchObject({
+        kind: 'giveBugeo',
+        disabled: true,
+      });
+    }
+  });
+});
+
 describe('포털 버튼', () => {
-  const ctx = { bugeo: 2, chasePatReady: false };
+  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
 
   it('포털 앞이면 그 맵으로 가는 버튼', () => {
     expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({

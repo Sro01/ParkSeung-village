@@ -5,7 +5,6 @@ import {
   bindCatFlow,
   chooseInteraction,
   finishPatMash,
-  pickGroundBugeo,
   pressSandboxAction,
   setSceneStatus,
   takeCatToasts,
@@ -31,6 +30,7 @@ function fakeHandle() {
   const sent: [string, unknown][] = [];
   const handle = {
     sessionId: 'me',
+    map: 'parkseung',
     state: {
       players: new Map([
         ['me', { nickname: '고양이집사' }],
@@ -64,7 +64,10 @@ beforeEach(() => {
   travel.mockClear();
   unbind = bindCatFlow(net.handle, travel);
 });
-afterEach(() => unbind());
+afterEach(() => {
+  unbind();
+  vi.useRealTimers();
+});
 
 describe('씅질이 흐름 저장소', () => {
   test('씅질이 곁이면 행동 버튼이 "씅질이", 누르면 메뉴가 열린다', () => {
@@ -178,9 +181,56 @@ describe('씅질이 흐름 저장소', () => {
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('땅의 북어를 주우면 +1', () => {
-    pickGroundBugeo(1);
-    expect(useProgressStore.getState().progress?.bugeo).toBe(3);
-    expect(takeCatToasts().map((t) => t.text)).toEqual(['북어를 주웠다! (+1)']);
+  test('석상: 연타해도 하루 한 번만 +5, 곁에 선 채 서울 자정이 지나면 다시 받는다', () => {
+    vi.useFakeTimers();
+    // 서울 2026-12-23 23:59:30
+    vi.setSystemTime(new Date('2026-12-23T14:59:30Z'));
+    unbind();
+    unbind = bindCatFlow(net.handle, travel);
+    setSceneStatus({ ...EMPTY_STATUS, statue: true });
+    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: false });
+    pressSandboxAction();
+    pressSandboxAction();
+    expect(useProgressStore.getState().progress).toMatchObject({
+      bugeo: 7,
+      statueDay: '2026-12-23',
+    });
+    expect(takeCatToasts().map((t) => t.text)).toEqual(['이장님 석상이 북어를 주셨다! (+5)']);
+    expect(useSandboxHud.getState().action).toMatchObject({
+      disabled: true,
+      hint: '내일 또 받을 수 있어요',
+    });
+
+    vi.advanceTimersByTime(31_000);
+    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: false });
+    pressSandboxAction();
+    expect(useProgressStore.getState().progress).toMatchObject({
+      bugeo: 12,
+      statueDay: '2026-12-24',
+    });
+  });
+
+  test.each([
+    ['박승마을, 오늘 아직 안 받음', 'parkseung', '', '북어가 없어요… 광장 석상에서 구하자'],
+    [
+      '박승마을, 오늘 이미 받음',
+      'parkseung',
+      '2999-01-01',
+      '북어가 없어요… 주민에게 부탁하거나 60초 버티자',
+    ],
+    ['101동(석상 없음)', 'dong101', '', '북어가 없어요… 주민에게 부탁하거나 60초 버티자'],
+  ] as const)('북어 없이 쫓길 때 안내: %s', (_name, map, statueDay, hint) => {
+    unbind();
+    unbind = bindCatFlow({ ...net.handle, map }, travel);
+    useProgressStore.getState().update((p) => ({ ...p, bugeo: 0, statueDay }));
+    setSceneStatus({ ...EMPTY_STATUS, nearCat: true, chased: true });
+    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'giveBugeo', hint });
+    expect(useCatStore.getState().statueReady).toBe(hint.includes('석상'));
+  });
+
+  test('석상: 다른 기기에서 받은 날이 들어오면 버튼이 막힌다', () => {
+    setSceneStatus({ ...EMPTY_STATUS, statue: true });
+    useProgressStore.getState().update((p) => ({ ...p, statueDay: '2999-01-01' }));
+    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: true });
   });
 });

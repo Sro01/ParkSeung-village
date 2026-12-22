@@ -26,6 +26,7 @@ const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';
 const OUTLINE = 'rgba(18, 22, 36, 0.9)';
 const ENTRANCE_COLOR = '#ffc93c';
 const PORTAL_COLOR = '#b9a4ff';
+const STATUE_COLOR = '#ff8fb1';
 const ME_COLOR = '#5aa9ff';
 const CAT_RING = '#6bd96b';
 
@@ -55,15 +56,18 @@ export function isCatOnMinimap(me: Vec2 | null, cat: Vec2 | null): boolean {
 }
 
 export type MinimapMarker =
-  { kind: 'entrance'; at: Vec2; minigame: MinigameId } | { kind: 'portal'; at: Vec2; to: MapId };
+  | { kind: 'entrance'; at: Vec2; minigame: MinigameId }
+  | { kind: 'portal'; at: Vec2; to: MapId }
+  | { kind: 'statue'; at: Vec2 };
 
-/** 늘 보이는 표시: 미니게임 입구, 그리고 열린 출입구(반전 전에는 숨김) */
+/** 늘 보이는 표시: 미니게임 입구, 씅질이 석상, 그리고 열린 출입구(반전 전에는 숨김) */
 export function minimapMarkers(map: MapDef, portalsOpen: boolean): MinimapMarker[] {
   const markers: MinimapMarker[] = map.minigameEntrances.map((e) => ({
     kind: 'entrance',
     at: e.at,
     minigame: e.minigame,
   }));
+  if (map.statue) markers.push({ kind: 'statue', at: map.statue });
   if (portalsOpen) {
     for (const p of map.portals) markers.push({ kind: 'portal', at: p.at, to: p.to });
   }
@@ -164,6 +168,20 @@ export function Minimap({ map, portalsOpen, className, ref }: MinimapProps) {
 
     for (const m of minimapMarkers(map, portalsOpen)) {
       const p = toMinimap(t, m.at);
+      if (m.kind === 'statue') {
+        // 입구·포털의 네모와 구별되게 마름모
+        const r = 4 * unit;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - r);
+        ctx.lineTo(p.x + r, p.y);
+        ctx.lineTo(p.x, p.y + r);
+        ctx.lineTo(p.x - r, p.y);
+        ctx.closePath();
+        ctx.fillStyle = STATUE_COLOR;
+        ctx.fill();
+        ctx.stroke();
+        continue;
+      }
       // 입구끼리 가까이 모인 맵에서도 작은 지도에서 맞닿지 않게 입구 표시는 포털보다 작게 그린다
       const s = (m.kind === 'entrance' ? 3 : 4) * unit;
       ctx.fillStyle = m.kind === 'entrance' ? ENTRANCE_COLOR : PORTAL_COLOR;

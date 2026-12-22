@@ -4,6 +4,7 @@ import {
   INTERACTION_IDS,
   MAPS,
   PLAYER_WALK_SPEED,
+  STATUE_RADIUS,
   isWalkable,
   type Vec2,
 } from '@psv/shared';
@@ -17,6 +18,7 @@ import {
   portalNear,
   portalOpen,
   sameStatus,
+  statueNear,
   stepPlayer,
   turnToward,
   wailIntervalMs,
@@ -197,6 +199,18 @@ describe('포털', () => {
     expect(portalNear(MAPS.parkseung, { x: 2.5, z: 20 })).toBe('dong101');
     expect(portalNear(MAPS.parkseung, { x: 9.5, z: 21.5 })).toBeNull();
     expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
+  });
+});
+
+describe('statueNear', () => {
+  it('석상 반경 안만 참이고, 석상 없는 맵은 늘 거짓', () => {
+    const statue = MAPS.parkseung.statue;
+    expect(statue).not.toBeNull();
+    if (!statue) return;
+    const south = (d: number) => ({ x: statue.x, z: statue.z + d });
+    expect(statueNear(MAPS.parkseung, south(STATUE_RADIUS - 0.1))).toBe(true);
+    expect(statueNear(MAPS.parkseung, south(STATUE_RADIUS + 0.1))).toBe(false);
+    expect(statueNear(MAPS.dong101, MAPS.dong101.spawn)).toBe(false);
   });
 });
 

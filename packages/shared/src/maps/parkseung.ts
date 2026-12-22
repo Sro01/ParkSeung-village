@@ -11,6 +11,8 @@ const SOUTH = 0;
 const NORTH = Math.PI;
 const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
+// 광장 북쪽. 광장(남쪽)을 본다
+const STATUE = { x: 83.5, z: 14.5 };
 
 const prop = (kind: ParkseungPropKind, x: number, z: number, rotY = SOUTH): MapProp => ({
   kind,
@@ -70,6 +72,7 @@ const props: MapProp[] = [
   prop('bench', 90.5, 17, WEST),
   prop('bench', 90.5, 23, WEST),
   prop('sign_bugeo', 87.5, 11.5, WEST),
+  prop('seungjil_statue', STATUE.x, STATUE.z),
   prop('flowerbed', 81.5, 5.5),
   prop('flowerbed', 81.5, 34.5),
   prop('flowerbed', 96.5, 13.5, EAST),
@@ -146,18 +149,9 @@ export const PARKSEUNG_MAP: MapDef = {
     { x: 93.5, z: 26.5 }, // 6 풍선 다발: 광장 남동쪽(전광판 뒤 남쪽, 입구 진입로 밖)
     { x: 30, z: 20 }, // 7 꼬마전구 줄: 도로 위
     { x: 89.5, z: 28.5 }, // 8 북어 조형물: 광장 남동
-    { x: 83.5, z: 14.5 }, // 9 씅질이 동상: 광장 북쪽
+    { x: 93.5, z: 11.5 }, // 9 캣타워: 광장 북동쪽
   ],
-  groundBugeoSpots: [
-    { x: 30.5, z: 16.5 },
-    { x: 45.5, z: 23.5 },
-    { x: 62.5, z: 16.5 },
-    { x: 15.5, z: 22.5 },
-    { x: 40.5, z: 2.5 },
-    { x: 65.5, z: 37.5 },
-    { x: 82.5, z: 26.5 },
-    { x: 92.5, z: 7.5 },
-  ],
+  statue: STATUE,
   props,
   portals: [{ to: 'dong101', at: { x: 1.5, z: 20 } }],
   surfaces: [

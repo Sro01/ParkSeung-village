@@ -29,6 +29,11 @@ describe('playerProgressSchema', () => {
     expect(createProgress('id-1', '고양이집사', 'female', 1000).affinityBonusLevel).toBe(0);
   });
 
+  test('석상 받은 날 필드가 없는 옛 저장본도 통과하고 빈 값이 된다', () => {
+    const { statueDay: _dropped, ...old } = createProgress('id-1', '고양이집사', 'female', 1000);
+    expect(playerProgressSchema.parse(old).statueDay).toBe('');
+  });
+
   test('모르는 필드는 버린다', () => {
     const p = createProgress('id-1', '고양이집사', 'male', 1000);
     expect(playerProgressSchema.parse({ ...p, extra: 1 })).toEqual(p);

@@ -15,5 +15,5 @@ export const VILLAGE_DECORATIONS: readonly VillageDecorationDef[] = [
   { id: 'deco_6', name: '풍선 다발', slot: 6 },
   { id: 'deco_7', name: '꼬마전구 줄', slot: 7 },
   { id: 'deco_8', name: '북어 조형물', slot: 8 },
-  { id: 'deco_9', name: '씅질이 동상', slot: 9 },
+  { id: 'deco_9', name: '캣타워', slot: 9 },
 ];

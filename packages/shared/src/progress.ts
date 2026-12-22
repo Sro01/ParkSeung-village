@@ -23,6 +23,8 @@ export const playerProgressSchema = z.object({
   affinityPoints: count,
   // 단계 상승 북어 보너스를 이미 받은 가장 높은 단계. 벌점으로 내려갔다 다시 올라도 같은 단계 보너스는 한 번만
   affinityBonusLevel: count.default(0),
+  // 석상에서 마지막으로 북어를 받은 서울 날짜(dayKey). 빈 값 = 받은 적 없음
+  statueDay: z.string().max(10).default(''),
   affinityDay: z.object({
     dayKey: z.string(),
     gained: count,
@@ -57,6 +59,7 @@ export function createProgress(
     churu: 0,
     affinityPoints: 0,
     affinityBonusLevel: 0,
+    statueDay: '',
     affinityDay: { dayKey: '', gained: 0, perInteraction: {} },
     biteMarks: [],
     ownedItems: [DEFAULT_OUTFIT.top, DEFAULT_OUTFIT.bottom],

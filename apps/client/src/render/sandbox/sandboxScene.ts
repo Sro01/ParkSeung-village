@@ -31,7 +31,6 @@ import {
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
 import { CAT_URL, createCatView } from './catView';
 import { createDecorationAppear, createDecorationTracker } from './decorations';
-import { createGroundBugeoField, createGroundBugeoView } from './groundBugeo';
 import { createLabelLayer } from './labels';
 import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
@@ -43,6 +42,7 @@ import {
   portalNear,
   portalOpen,
   sameStatus,
+  statueNear,
   stepPlayer,
   turnToward,
   wrapAngle,
@@ -66,8 +66,6 @@ export interface SandboxHooks {
   pressAction(): void;
   /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
   isPatting(): boolean;
-  /** 땅의 북어를 주웠다 */
-  pickBugeo(count: number): void;
   /** 초당 약 7번 */
   drawMinimap(frame: {
     me: { x: number; z: number; ry: number } | null;
@@ -168,10 +166,8 @@ export async function createSandbox(
   const lights = createDefaultLights();
   const avatars = createAvatarManager(map);
   me.root.add(createBlobShadow(0.4));
-  const bugeoField = createGroundBugeoField(map.groundBugeoSpots);
-  const bugeoView = createGroundBugeoView(map);
   const marks = createBiteMarkLayer();
-  scene.add(lights, mapView.root, avatars.root, me.root, cat.root, bugeoView.root);
+  scene.add(lights, mapView.root, avatars.root, me.root, cat.root);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
@@ -609,21 +605,12 @@ export async function createSandbox(
     decoAppear.update(dt);
     labels.update(labelPosition, now, undefined, selfId);
 
-    // 땅의 북어(내 화면에만): 지나가면 줍는다
-    if (hooks.isActive()) {
-      const got = bugeoField.update(Date.now(), pos);
-      if (got > 0) {
-        hooks.pickBugeo(got);
-        if (selfId) labels.say(selfId, '🐟', 'emote');
-      }
-    }
-    bugeoView.update(dt, bugeoField.present);
-
     // 자국 데칼(같은 목록이면 아무것도 하지 않는다)
     marks.sync(me, myMarks);
     remoteMarks.forEach(syncRemoteMarks);
 
     sample.entrance = entranceNear(map, pos);
+    sample.statue = statueNear(map, pos);
     sample.portal = portalVisible ? portalNear(map, pos) : null;
     sample.nearCat = info !== undefined && cp !== null && near(INTERACT_RANGE);
     sample.demandedMe = info?.state === 'demand' && selfId !== null && info.targetId === selfId;

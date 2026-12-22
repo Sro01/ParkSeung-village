@@ -65,7 +65,7 @@ describe('마을 발전도 칩과 패널', () => {
     await user.click(screen.getByRole('button', { name: '우리 마을 완성' }));
     const panel = screen.getByRole('dialog', { name: '우리 마을' });
     expect(panel.textContent).not.toContain('?');
-    expect(panel.textContent).toContain('씅질이 동상');
+    expect(panel.textContent).toContain('캣타워');
     expect(panel.textContent).not.toContain('101');
   });
 

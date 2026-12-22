@@ -310,3 +310,24 @@ describe('absorbServerProgress (백업 응답을 기기에 반영)', () => {
     expect(absorbServerProgress(mine, { ...other, playerId: 'q', updatedAt: 99_999 })).toBe(mine);
   });
 });
+
+describe('석상 받은 날 병합', () => {
+  const claimed = base({ statueDay: '2026-12-23', updatedAt: 1_000 });
+  const later = base({ statueDay: '2026-12-22', updatedAt: 2_000 });
+
+  test('mergeProgress·mergeBackup은 어느 쪽이 새 저장이든 늦은 날을 택한다', () => {
+    for (const [a, b] of [
+      [claimed, later],
+      [later, claimed],
+    ] as const) {
+      expect(mergeProgress(a, b).statueDay).toBe('2026-12-23');
+      expect(mergeBackup(a, b).statueDay).toBe('2026-12-23');
+    }
+  });
+
+  test('absorbServerProgress는 서버의 늦은 날을 받고, 이른 날은 무시한다', () => {
+    expect(absorbServerProgress(later, claimed).statueDay).toBe('2026-12-23');
+    expect(absorbServerProgress(claimed, later).statueDay).toBe('2026-12-23');
+    expect(absorbServerProgress(claimed, claimed)).toBe(claimed);
+  });
+});

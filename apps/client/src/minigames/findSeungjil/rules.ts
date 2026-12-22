@@ -92,6 +92,7 @@ const NEARBY_NAMES: Partial<Record<PropKind, string>> = {
   bench: '벤치',
   flowerbed: '화단',
   minigame_gate: '미니게임 입구',
+  seungjil_statue: '씅질이 석상',
 };
 const NAME_RANGE_M = 8;
 const NAME_FALLBACK = '마을 어딘가';

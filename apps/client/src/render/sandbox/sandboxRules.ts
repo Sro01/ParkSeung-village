@@ -1,5 +1,6 @@
 import {
   PROP_FOOTPRINTS,
+  STATUE_RADIUS,
   groundHeight,
   isWalkable,
   type CatMood,
@@ -112,10 +113,19 @@ export function portalNear(map: MapDef, me: Vec2): MapId | null {
   return null;
 }
 
+/** 씅질이 석상 곁(북어를 받을 수 있는 거리) */
+export function statueNear(map: MapDef, me: Vec2): boolean {
+  return (
+    map.statue !== null && Math.hypot(map.statue.x - me.x, map.statue.z - me.z) <= STATUE_RADIUS
+  );
+}
+
 /** 씬이 바뀔 때만 알려 주는 내 주변 상태(행동 버튼·씅질이 메뉴가 이것으로 정해진다) */
 export interface SceneStatus {
   /** 반경 안의 미니게임 입구 */
   entrance: MinigameId | null;
+  /** 씅질이 석상 곁 */
+  statue: boolean;
   /** 반경 안의 열린 포털이 가는 맵 */
   portal: MapId | null;
   /** 씅질이가 상호작용 거리(INTERACT_RANGE) 안 */
@@ -129,6 +139,7 @@ export interface SceneStatus {
 
 export const EMPTY_STATUS: SceneStatus = {
   entrance: null,
+  statue: false,
   portal: null,
   nearCat: false,
   demandedMe: false,

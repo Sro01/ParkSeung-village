@@ -150,14 +150,7 @@ export const DONG101_MAP: MapDef = {
     { x: 42.5, z: 48.5 }, // 주차된 차 사이
   ],
   decorationSlots: [],
-  groundBugeoSpots: [
-    { x: 30.5, z: 5.5 },
-    { x: 16.5, z: 20.5 },
-    { x: 44.5, z: 25.5 },
-    { x: 24.5, z: 41.5 },
-    { x: 12.5, z: 46.5 },
-    { x: 40.5, z: 58.5 },
-  ],
+  statue: null,
   props,
   portals: [{ to: 'parkseung', at: { x: 3.5, z: 60.5 } }],
   surfaces: [

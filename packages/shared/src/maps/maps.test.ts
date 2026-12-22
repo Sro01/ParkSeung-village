@@ -6,6 +6,7 @@ import {
   PARKSEUNG_PROP_KINDS,
   PLAYER_WALK_SPEED,
   PROP_FOOTPRINTS,
+  STATUE_RADIUS,
   VILLAGE_DECORATIONS,
   cellOf,
   groundHeight,
@@ -108,14 +109,13 @@ for (const map of Object.values(MAPS)) {
       });
     });
 
-    test('스폰·입구·포털·씅질이 자리·숨는 곳·북어 자리는 모두 통행 가능', () => {
+    test('스폰·입구·포털·씅질이 자리·숨는 곳은 모두 통행 가능', () => {
       const points = [
         map.spawn,
         ...map.minigameEntrances.map((e) => e.at),
         ...map.portals.map((p) => p.at),
         ...Object.values(map.catSpots),
         ...map.hideSpots,
-        ...map.groundBugeoSpots,
       ];
       for (const p of points) expect(isWalkable(map, p), JSON.stringify(p)).toBe(true);
     });
@@ -212,8 +212,28 @@ describe('박승마을', () => {
     }
   });
 
-  test('땅의 북어 자리 6곳 이상', () => {
-    expect(map.groundBugeoSpots.length).toBeGreaterThanOrEqual(6);
+  test('석상 소품이 석상 자리에 하나 있고, 반경 안에 설 수 있는 칸이 있다', () => {
+    const statue = map.statue;
+    expect(statue).not.toBeNull();
+    if (!statue) return;
+    const props = map.props.filter((p) => p.kind === 'seungjil_statue');
+    expect(props.map((p) => p.at)).toEqual([statue]);
+    // 남쪽(앞)으로 2m. 모든 통행 칸은 스폰과 이어져 있다
+    const front = { x: statue.x, z: statue.z + 2 };
+    expect(isWalkable(map, front)).toBe(true);
+    expect(distance(front, statue)).toBeLessThanOrEqual(STATUE_RADIUS);
+  });
+
+  test('석상은 장식 슬롯·씅질이 자리·숨는 곳과 3m 이상, 행동 반경이 입구·포털과 겹치지 않는다', () => {
+    const statue = map.statue;
+    expect(statue).not.toBeNull();
+    if (!statue) return;
+    for (const o of [...map.decorationSlots, ...Object.values(map.catSpots), ...map.hideSpots]) {
+      expect(distance(o, statue), JSON.stringify(o)).toBeGreaterThanOrEqual(3);
+    }
+    for (const o of [...map.minigameEntrances, ...map.portals]) {
+      expect(distance(o.at, statue)).toBeGreaterThan(STATUE_RADIUS * 2);
+    }
   });
 
   test('끝에서 끝까지 걷기 속도로 60초 이내', () => {
@@ -234,12 +254,8 @@ describe('박승마을', () => {
     expect(groundHeight(map, map.catSpots.plaza ?? map.spawn)).toBe(0);
   });
 
-  test('길 북어·장식 슬롯·씅질이 자리는 입구 진입로(입구에서 4m)와 포털(2m)을 비운다', () => {
-    const others = [
-      ...map.groundBugeoSpots,
-      ...map.decorationSlots,
-      ...Object.values(map.catSpots),
-    ];
+  test('장식 슬롯·씅질이 자리는 입구 진입로(입구에서 4m)와 포털(2m)을 비운다', () => {
+    const others = [...map.decorationSlots, ...Object.values(map.catSpots)];
     for (const o of others) {
       for (const e of map.minigameEntrances) {
         expect(distance(o, e.at), JSON.stringify(o)).toBeGreaterThanOrEqual(4);
@@ -284,6 +300,10 @@ describe('101동 앞마당', () => {
     expect(Object.keys(map.catSpots)).toEqual(
       expect.arrayContaining(['pavilion', 'sandbox', 'lobby', 'playground']),
     );
+  });
+
+  test('북어를 주는 석상은 없음(로비 석상은 장식)', () => {
+    expect(map.statue).toBeNull();
   });
 
   test('미니게임 입구 없음, 박승마을 포털 있음', () => {
