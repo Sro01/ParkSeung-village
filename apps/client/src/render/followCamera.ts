@@ -6,12 +6,15 @@ const MAX_PITCH = 1.25;
 // 이 시간(ms)마다 남은 거리의 약 63%를 따라잡는다
 const FOLLOW_TAU_MS = 120;
 
-/** 핀치·휠로 바꿀 수 있는 카메라 거리 범위(m) */
-export const CAMERA_ZOOM_MIN = 3;
-export const CAMERA_ZOOM_MAX = 14;
-// 이 거리보다 가까이 당기면 바라보는 높이를 낮춰 CAMERA_ZOOM_MIN에서 NEAR_LOOK_HEIGHT가 된다
-const NEAR_ZOOM_FROM = 4;
-const NEAR_LOOK_HEIGHT = 0.9;
+/** 줌 거리 범위와 가까울 때 바라보는 높이. 개발 모드 조정 창(F9)이 실행 중에 바꾼다 */
+export const CAMERA_TUNING = {
+  /** 핀치·휠로 바꿀 수 있는 카메라 거리 범위(m) */
+  zoomMin: 1.5,
+  zoomMax: 10,
+  /** 이 거리보다 가까이 당기면 바라보는 높이를 낮춰 zoomMin에서 nearLookHeight가 된다 */
+  nearZoomFrom: 4,
+  nearLookHeight: 0.5,
+};
 // 줌 값은 바뀔 때마다가 아니라 이 간격(ms)에 한 번만 저장한다
 const ZOOM_SAVE_INTERVAL_MS = 500;
 // 저장값이 숫자가 아닐 때 쓰는 거리(prefs 기본값과 같다)
@@ -92,14 +95,15 @@ export function createFollowCamera(
 }
 
 export function clampZoom(distance: number): number {
-  return Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, distance));
+  return Math.min(CAMERA_TUNING.zoomMax, Math.max(CAMERA_TUNING.zoomMin, distance));
 }
 
 /** 줌 거리에 맞는 바라보는 높이: 가까이 당기면 낮춰서 씅질이·내 캐릭터가 화면 가운데 오게 한다 */
 export function zoomLookHeight(distance: number, base: number): number {
-  if (distance >= NEAR_ZOOM_FROM) return base;
-  const t = (NEAR_ZOOM_FROM - clampZoom(distance)) / (NEAR_ZOOM_FROM - CAMERA_ZOOM_MIN);
-  return base + (NEAR_LOOK_HEIGHT - base) * t;
+  const { nearZoomFrom, zoomMin, nearLookHeight } = CAMERA_TUNING;
+  if (distance >= nearZoomFrom || nearZoomFrom <= zoomMin) return base;
+  const t = (nearZoomFrom - clampZoom(distance)) / (nearZoomFrom - zoomMin);
+  return base + (nearLookHeight - base) * t;
 }
 
 export interface CameraZoom {

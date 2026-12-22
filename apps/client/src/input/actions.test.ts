@@ -420,6 +420,16 @@ describe('핀치·휠 줌', () => {
     expect(stream.zoom).toBeLessThan(1);
   });
 
+  it('트랙패드 핀치(ctrl+휠)는 벌린 배율만큼 거리를 줄인다', () => {
+    // 크롬은 손가락을 2배로 벌리면 deltaY 합이 -100·ln 2가 되도록 보낸다
+    for (let i = 0; i < 10; i++) {
+      target.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: (-100 * Math.LN2) / 10, ctrlKey: true, bubbles: true }),
+      );
+    }
+    expect(stream.zoom).toBeCloseTo(0.5, 6);
+  });
+
   it('버튼 위의 휠은 줌하지 않는다', () => {
     const button = document.createElement('button');
     target.appendChild(button);

@@ -1,6 +1,6 @@
 import { MINIGAME_IDS, type MinigameId } from '@psv/shared';
 import { Smartphone } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { playBgm } from '@/audio/audio';
 import { requestLandscapeFullscreen } from '@/platform/fullscreen';
@@ -23,6 +23,11 @@ import { Rankings } from '@/ui/screens/Rankings';
 import { SandboxHud } from '@/ui/screens/SandboxHud';
 import { Settings } from '@/ui/screens/Settings';
 import { Wardrobe } from '@/ui/screens/Wardrobe';
+
+// 개발 모드에서만 불러오는 조정 창(F9). 배포 빌드에는 들어가지 않는다
+const DevTuningPanel = import.meta.env.DEV
+  ? lazy(() => import('@/ui/components/DevTuningPanel'))
+  : null;
 
 export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -92,6 +97,11 @@ export function App() {
         {isPortrait(size) && <RotateNotice />}
         <PwaHint />
         <StaleBuildNotice />
+        {DevTuningPanel && (
+          <Suspense fallback={null}>
+            <DevTuningPanel />
+          </Suspense>
+        )}
       </div>
       {/* 고정 위치 루트가 쌓임 맥락을 만들어 그 안의 토스트는 대화상자 덮개 밑에 깔리므로 body로 뺀다 */}
       {createPortal(<GameToaster />, document.body)}

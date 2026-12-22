@@ -1,8 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CAMERA_ZOOM_MAX,
-  CAMERA_ZOOM_MIN,
+  CAMERA_TUNING,
   cameraRelativeMove,
   clampPitch,
   createCameraZoom,
@@ -74,9 +73,9 @@ describe('zoomLookHeight', () => {
   it('거리 4 이상은 기본 높이, 최소 거리에서 0.9, 그 사이는 선형', () => {
     expect(zoomLookHeight(6.5, 1.3)).toBe(1.3);
     expect(zoomLookHeight(4, 1.3)).toBe(1.3);
-    expect(zoomLookHeight(CAMERA_ZOOM_MIN, 1.3)).toBeCloseTo(0.9, 10);
-    expect(zoomLookHeight(3.5, 1.3)).toBeCloseTo(1.1, 10);
-    expect(zoomLookHeight(1, 1.3)).toBeCloseTo(0.9, 10);
+    expect(zoomLookHeight(CAMERA_TUNING.zoomMin, 1.3)).toBeCloseTo(0.5, 10);
+    expect(zoomLookHeight(3, 1.3)).toBeCloseTo(0.98, 10);
+    expect(zoomLookHeight(1, 1.3)).toBeCloseTo(0.5, 10);
   });
 });
 
@@ -94,19 +93,19 @@ describe('createCameraZoom', () => {
 
   it('저장값을 범위 안으로 읽는다', () => {
     expect(createCameraZoom(store(6.5), 1.3).distance).toBe(6.5);
-    expect(createCameraZoom(store(100), 1.3).distance).toBe(CAMERA_ZOOM_MAX);
-    expect(createCameraZoom(store(0.5), 1.3).distance).toBe(CAMERA_ZOOM_MIN);
+    expect(createCameraZoom(store(100), 1.3).distance).toBe(CAMERA_TUNING.zoomMax);
+    expect(createCameraZoom(store(0.5), 1.3).distance).toBe(CAMERA_TUNING.zoomMin);
   });
 
   it('배율을 곱하고 범위를 넘지 않으며 높이도 따라 바뀐다', () => {
-    const z = createCameraZoom(store(6.5), 1.3);
+    const z = createCameraZoom(store(4), 1.3);
     z.update(2, 16);
-    expect(z.distance).toBe(13);
+    expect(z.distance).toBe(8);
     z.update(2, 16);
-    expect(z.distance).toBe(CAMERA_ZOOM_MAX);
+    expect(z.distance).toBe(CAMERA_TUNING.zoomMax);
     z.update(0.01, 16);
-    expect(z.distance).toBe(CAMERA_ZOOM_MIN);
-    expect(z.height).toBeCloseTo(0.9, 10);
+    expect(z.distance).toBe(CAMERA_TUNING.zoomMin);
+    expect(z.height).toBeCloseTo(CAMERA_TUNING.nearLookHeight, 10);
   });
 
   it('바뀐 값은 0.5초에 한 번만 저장하고, flush는 남은 값을 바로 저장한다', () => {

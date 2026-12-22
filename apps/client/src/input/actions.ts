@@ -27,8 +27,15 @@ export const UI_ATTR = 'data-ui';
 // 이 요소들 위에서 시작한 포인터는 표시가 없어도 그 요소의 것이다(클릭이 버튼에 닿아야 한다)
 const INTERACTIVE = `[${UI_ATTR}], button, a[href], input, textarea, select, label, summary, [role="button"], [role="tab"], [role="link"], [role="slider"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])`;
 
-// 휠 deltaY(px) 1당 줌 배율 지수: 한 칸(약 100px)에 약 10%
-const WHEEL_ZOOM_PER_PX = 0.001;
+/** 줌 입력 감도. 개발 모드 조정 창(F9)이 실행 중에 바꾼다 */
+export const ZOOM_INPUT_TUNING = {
+  /** 마우스 휠 deltaY(px) 1당 줌 배율 지수: 한 칸(약 100px)에 약 10% */
+  wheelPerPx: 0.001,
+  // 트랙패드 핀치는 브라우저가 ctrl+휠로 보낸다. 크롬은 deltaY = -100·ln(배율)이라 0.01이면 벌린 만큼 줌된다
+  trackpadPerPx: 0.01,
+  /** 터치 핀치: 손가락 간격 비의 거듭제곱. 1이면 벌린 만큼, 클수록 더 많이 */
+  touchPower: 1,
+};
 // 줄 단위로 오는 휠(파이어폭스)의 한 줄을 px로 본다
 const WHEEL_LINE_PX = 16;
 
@@ -139,7 +146,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       moved.lastX = e.clientX;
       moved.lastY = e.clientY;
       const now = span(pinch.a, pinch.b);
-      if (now > 0 && pinch.span > 0) zoom *= pinch.span / now;
+      if (now > 0 && pinch.span > 0) zoom *= (pinch.span / now) ** ZOOM_INPUT_TUNING.touchPower;
       pinch.span = now;
     } else if (rest?.id === e.pointerId) {
       rest.lastX = e.clientX;
@@ -170,7 +177,8 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const onWheel = (e: WheelEvent) => {
     if (!startsGesture(e.target)) return;
     const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
-    zoom *= Math.exp(px * WHEEL_ZOOM_PER_PX);
+    const perPx = e.ctrlKey ? ZOOM_INPUT_TUNING.trackpadPerPx : ZOOM_INPUT_TUNING.wheelPerPx;
+    zoom *= Math.exp(px * perPx);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
