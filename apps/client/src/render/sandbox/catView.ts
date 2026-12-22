@@ -1,4 +1,5 @@
 import {
+  AnimationClip,
   AnimationMixer,
   Group,
   LoopOnce,
@@ -6,10 +7,10 @@ import {
   Mesh,
   MeshStandardMaterial,
   type AnimationAction,
-  type AnimationClip,
   type Object3D,
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { CAT_TUNING } from '@psv/game-core';
 import type { CatStateName, Vec2 } from '@psv/shared';
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
@@ -75,17 +76,20 @@ export const CAT_VIEW_SCALE = 1.5;
 export const CAT_HELD_SCALE = 1.1;
 
 const MOVING_SPEED = 0.15;
-// 걷기 클립은 자연 속도가 0.52m/s라 1.6m/s 배회를 걷기로 맞추려면 많이 빨리 돌려야 한다. 이보다 빠르면 run
-const WALK_MAX_SPEED = 1.8;
-// 대응표 그대로: 추격은 우다다(3m/s 이상)일 때만 run, 그 아래는 울며 따라오기
-const CHASE_RUN_SPEED = 3;
+// 걷기 속도와 우다다 속도의 한가운데부터 run. 화면의 속도 추정은 수신 간격 때문에 ±30%쯤 흔들려서 기준이 실제 속도에 붙어 있으면 클립이 계속 바뀐다
+const RUN_FROM = (CAT_TUNING.walkSpeed + CAT_TUNING.runSpeed) / 2;
+// 추격은 우다다일 때만 run, 그 아래(추격 기본 속도)는 울며 따라오기
+const CHASE_RUN_FROM = (CAT_TUNING.chaseSpeed + CAT_TUNING.runSpeed) / 2;
+// 한 번 바뀐 걸음은 기준의 이 비율을 넘게 벗어나야 되돌아간다(기준 근처에서 왔다 갔다 하지 않게)
+const GAIT_HOLD = 0.2;
+const MOVING_CLIPS: ReadonlySet<CatClip> = new Set(['walk', 'followWalk', 'wailFollow', 'run']);
 // 자연 속도는 배율 1.0 기준(걷기 0.52, 달리기 2.5m/s). 키운 만큼 보폭도 커진다
 const GAIT: Readonly<
   Record<'walk' | 'followWalk' | 'wailFollow' | 'run', { natural: number; max: number }>
 > = {
   walk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
   followWalk: { natural: 0.52 * CAT_VIEW_SCALE, max: 2.4 },
-  wailFollow: { natural: 0.52 * CAT_VIEW_SCALE, max: 3.2 },
+  wailFollow: { natural: 0.52 * CAT_VIEW_SCALE, max: 4.5 },
   run: { natural: 2.5 * CAT_VIEW_SCALE, max: 1.9 },
 };
 const MIN_TIME_SCALE = 0.6;
@@ -107,25 +111,32 @@ const gait = (clip: keyof typeof GAIT, speed: number) => ({
   timeScale: Math.min(GAIT[clip].max, Math.max(MIN_TIME_SCALE, speed / GAIT[clip].natural)),
 });
 
-/** 상태와 실제 이동 속도(m/s) → 재생할 클립·반복 여부·재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
+/**
+ * 상태와 실제 이동 속도(m/s) → 재생할 클립·반복 여부·재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤).
+ * prev는 지금 재생 중인 클립: 걷기↔달리기, 멈춤↔걷기 기준에 여유를 둬서 속도가 기준 근처에서 흔들려도 클립이 버틴다.
+ */
 export function catClipFor(
   state: CatStateName,
   speed: number,
+  prev?: CatClip,
 ): { clip: CatClip; loop: boolean; timeScale: number } {
-  const moving = speed >= MOVING_SPEED;
+  const hold = (from: number, on: boolean) =>
+    on ? from * (1 - GAIT_HOLD) : from * (1 + GAIT_HOLD);
+  const moving = speed >= hold(MOVING_SPEED, prev !== undefined && MOVING_CLIPS.has(prev));
+  const runs = (from: number) => speed >= hold(from, prev === 'run');
   switch (state) {
     case 'wander':
     case 'goHome':
     case 'approach':
-      return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('walk', speed);
+      return runs(RUN_FROM) ? gait('run', speed) : gait('walk', speed);
     case 'chase':
-      if (speed >= CHASE_RUN_SPEED) return gait('run', speed);
+      if (runs(CHASE_RUN_FROM)) return gait('run', speed);
       return moving ? gait('wailFollow', speed) : { clip: 'meow', loop: true, timeScale: 1 };
     case 'follow':
       if (!moving) return { clip: 'idle', loop: true, timeScale: 1 };
-      return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('followWalk', speed);
+      return runs(RUN_FROM) ? gait('run', speed) : gait('followWalk', speed);
     case 'demand':
-      if (moving) return speed > WALK_MAX_SPEED ? gait('run', speed) : gait('walk', speed);
+      if (moving) return runs(RUN_FROM) ? gait('run', speed) : gait('walk', speed);
       return { clip: 'meow', loop: true, timeScale: 1 };
     default:
       return { ...CAT_STATE_CLIPS[state], timeScale: 1 };
@@ -138,10 +149,36 @@ export function smoothAngle(a: number, b: number, k: number): number {
   return a + diff * k;
 }
 
+const HEAD_BONES: ReadonlySet<string> = new Set([
+  'Neck',
+  'Head',
+  'Jaw',
+  'LidL',
+  'LidR',
+  'EarL',
+  'EarR',
+  'Tongue',
+  'TongueTip',
+]);
+
+/** 클립을 몸(다리·몸통·꼬리)과 머리(목 위)로 나눈다. 둘을 다른 속도로 동시에 재생할 수 있다 */
+export function splitHead(clip: AnimationClip): { body: AnimationClip; head: AnimationClip } {
+  const onHead = (track: string) => HEAD_BONES.has(track.slice(0, track.lastIndexOf('.')));
+  const part = (name: string, head: boolean) =>
+    new AnimationClip(
+      `${clip.name}${name}`,
+      clip.duration,
+      clip.tracks.filter((t) => onHead(t.name) === head),
+    );
+  return { body: part('Body', false), head: part('Head', true) };
+}
+
 export interface CatView {
   /** 씬에 넣는 그룹(몸·그림자). 그룹 자체는 원점에 두고 setPose로 움직인다 */
   readonly root: Group;
   readonly state: CatStateName;
+  /** 지금 재생 중인 클립(e2e·조정 확인용) */
+  readonly clip: CatClip;
   /** speed를 주면 그 값으로, 없으면 setPose 변화로 추정한 속도로 걷기·달리기를 고른다 */
   setState(state: CatStateName, opts?: { speed?: number }): void;
   /** 서버 위치·방향(틱마다). 프레임 사이는 부드럽게 따라간다. 5m 넘게 뛰면 바로 옮긴다 */
@@ -194,7 +231,13 @@ export async function createCatView(): Promise<CatView> {
   const blob = createBlobShadow(0.3 * CAT_VIEW_SCALE);
   root.add(body, blob);
 
+  // 추격은 걸음을 4배 넘게 빨리 돌린다. 우는 고갯짓까지 빨라지면 머리가 떨려 보여서 머리는 제 속도로 따로 돌린다
+  const wail = clips.get('wailFollow');
+  const wailParts = wail && splitHead(wail);
+  if (wailParts) clips.set('wailFollow', wailParts.body);
+
   const mixer = new AnimationMixer(body);
+  const wailHead = wailParts && mixer.clipAction(wailParts.head);
   const actions = new Map<string, AnimationAction>();
   const actionOf = (clip: CatClip) => {
     let a = actions.get(clip);
@@ -236,7 +279,10 @@ export async function createCatView(): Promise<CatView> {
     next.play();
     if (current && current.action !== next) {
       const floor = FLOOR_CLIPS.has(current.clip) || FLOOR_CLIPS.has(clip);
-      current.action.crossFadeTo(next, floor ? 0.35 : 0.18, false);
+      const fade = floor ? 0.35 : 0.18;
+      current.action.crossFadeTo(next, fade, false);
+      if (clip === 'wailFollow') wailHead?.reset().fadeIn(fade).play();
+      else if (current.clip === 'wailFollow') wailHead?.fadeOut(fade);
     }
     current = { clip, action: next, loop };
   };
@@ -252,7 +298,7 @@ export async function createCatView(): Promise<CatView> {
       play(afterOnce, true, 1);
       return;
     }
-    const pick = catClipFor(state, forcedSpeed ?? speed);
+    const pick = catClipFor(state, forcedSpeed ?? speed, current?.clip);
     play(pick.clip, pick.loop, pick.timeScale);
   };
 
@@ -262,6 +308,9 @@ export async function createCatView(): Promise<CatView> {
     root,
     get state() {
       return state;
+    },
+    get clip() {
+      return current?.clip ?? 'idle';
     },
     setState(next, opts = {}) {
       forcedSpeed = opts.speed;

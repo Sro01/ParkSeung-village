@@ -615,7 +615,7 @@ export async function createSandbox(
   };
 
   const leaveView = stage.pushView(scene, camera);
-  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle, zoom) : null;
+  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle, zoom, cat) : null;
   offs.push(stage.onFrame(tick));
   mapView.setPortalVisible(portalVisible);
   mapView.setDecorations([...handle.state.decorations]);
@@ -666,7 +666,7 @@ interface SandboxProbe {
   x: number;
   z: number;
   ry: number;
-  cat: (Vec2 & { state: string }) | null;
+  cat: (Vec2 & { state: string; clip: string }) | null;
   /** 핀치·휠로 고른 카메라 거리(가림 보정 전) */
   cameraDistance: number;
 }
@@ -677,13 +677,14 @@ function exposeForE2e(
   frame: { cat: Vec2 | null },
   handle: RoomHandle,
   zoom: { readonly distance: number },
+  cat: { readonly clip: string },
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
   const read = (): SandboxProbe => ({
     ...pose,
     cat:
       frame.cat && handle.state.cat
-        ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state }
+        ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state, clip: cat.clip }
         : null,
     cameraDistance: zoom.distance,
   });

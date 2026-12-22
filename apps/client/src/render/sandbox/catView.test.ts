@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAT_STATE_NAMES } from '@psv/shared';
+import { CAT_TUNING } from '@psv/game-core';
 import { CAT_CLIPS, CAT_STATE_CLIPS, CAT_VIEW_SCALE, catClipFor, smoothAngle } from './catView';
 
 describe('CAT_STATE_CLIPS', () => {
@@ -40,21 +41,46 @@ describe('catClipFor', () => {
     expect(catClipFor('goHome', 6).timeScale).toBeLessThanOrEqual(2.4);
   });
 
-  it('추격: 2.2m/s는 울며 따라오기, 우다다(≥3)면 run, 멈추면 제자리에서 애옹', () => {
-    expect(catClipFor('chase', 2.2).clip).toBe('wailFollow');
-    expect(catClipFor('chase', 6).clip).toBe('run');
+  it('추격: 기본 추격 속도는 울며 따라오기, 우다다면 run, 멈추면 제자리에서 애옹', () => {
+    expect(catClipFor('chase', CAT_TUNING.chaseSpeed).clip).toBe('wailFollow');
+    expect(catClipFor('chase', CAT_TUNING.runSpeed).clip).toBe('run');
     expect(catClipFor('chase', 0)).toMatchObject({ clip: 'meow', loop: true });
   });
 
   it('따라 걷기: 멈추면 idle', () => {
     expect(catClipFor('follow', 0).clip).toBe('idle');
     expect(catClipFor('follow', 1).clip).toBe('followWalk');
-    expect(catClipFor('follow', 4).clip).toBe('run');
+    expect(catClipFor('follow', CAT_TUNING.followSpeed).clip).toBe('run');
   });
 
   it('요구: 멈춰 있으면 애옹 반복, 움직이면 walk', () => {
     expect(catClipFor('demand', 0)).toMatchObject({ clip: 'meow', loop: true });
     expect(catClipFor('demand', 1).clip).toBe('walk');
+  });
+
+  it('속도 추정이 ±30% 흔들려도 걷는 속도·추격 속도에서는 클립이 바뀌지 않는다', () => {
+    const steady = (state: 'wander' | 'chase', base: number) => {
+      let clip = catClipFor(state, base).clip;
+      const seen = new Set([clip]);
+      for (let i = 0; i < 200; i++) {
+        const noisy = base * (1 + 0.3 * Math.sin(i * 1.7));
+        clip = catClipFor(state, noisy, clip).clip;
+        seen.add(clip);
+      }
+      return [...seen];
+    };
+    expect(steady('wander', CAT_TUNING.walkSpeed)).toEqual(['walk']);
+    expect(steady('chase', CAT_TUNING.chaseSpeed)).toEqual(['wailFollow']);
+    expect(steady('chase', CAT_TUNING.runSpeed)).toEqual(['run']);
+  });
+
+  it('기준 근처에서는 지금 걸음을 유지한다', () => {
+    const edge = (CAT_TUNING.walkSpeed + CAT_TUNING.runSpeed) / 2;
+    expect(catClipFor('wander', edge * 1.05, 'walk').clip).toBe('walk');
+    expect(catClipFor('wander', edge * 0.95, 'run').clip).toBe('run');
+    expect(catClipFor('wander', edge * 1.3, 'walk').clip).toBe('run');
+    expect(catClipFor('chase', 0.14, 'wailFollow').clip).toBe('wailFollow');
+    expect(catClipFor('chase', 0.16, 'meow').clip).toBe('meow');
   });
 
   it('제자리 상태는 속도와 무관', () => {
