@@ -13,7 +13,7 @@ import {
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
-import { PROP_CAMERA_BLOCK, UPWARD_CONE } from './occlusion';
+import { PROP_CAMERA_BLOCK, UPWARD_CONE } from './cameraBlock';
 
 /** 주민 몸 반지름(m). 서버는 점으로 검사하므로 이만큼 넉넉히 막으면 서버가 거부할 이동이 없다 */
 export const PLAYER_RADIUS = 0.25;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAPS, groundHeight, type Surface } from '@psv/shared';
+import { PROP_CAMERA_BLOCK } from './cameraBlock';
 import {
   INSTANCE_MIN_COUNT,
   PORTAL_PROP_KINDS,
@@ -9,7 +10,6 @@ import {
   planPropBatches,
   roadCenterLines,
 } from './mapPlan';
-import { PROP_CAMERA_BLOCK } from './occlusion';
 
 const area = (r: { min: { x: number; z: number }; max: { x: number; z: number } }) =>
   (r.max.x - r.min.x) * (r.max.z - r.min.z);

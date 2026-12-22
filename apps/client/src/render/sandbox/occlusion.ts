@@ -6,54 +6,13 @@ import {
   type PropKind,
 } from '@psv/shared';
 import { Box3, Matrix4, Ray, Vector3 } from 'three';
+import { UPWARD_CONE } from './cameraBlock';
 
 interface Point {
   x: number;
   y: number;
   z: number;
 }
-
-/**
- * 소품이 카메라와 내 캐릭터 사이에 왔을 때 하는 일. 새 소품 종류를 더하면 여기가 타입 오류로 알려 준다.
- * fade = 소품을 반투명하게(propFader), pull = 카메라를 그 앞으로 당긴다(createCameraOccluder),
- * ignore = 지형(계단)이거나 1m 이하라 그대로 둔다. 1.5m까지 당기면 카메라가 울타리보다 낮아져 캐릭터가 울타리 살 사이로 보인다
- */
-export const PROP_CAMERA_BLOCK: Readonly<Record<PropKind, 'fade' | 'pull' | 'ignore'>> = {
-  house_a: 'fade',
-  house_b: 'fade',
-  house_c: 'fade',
-  tree: 'fade',
-  pine: 'fade',
-  gate_arch: 'fade',
-  minigame_gate: 'fade',
-  billboard: 'fade',
-  sign_bugeo: 'fade',
-  seungjil_statue: 'fade',
-  pavilion: 'fade',
-  slide_tower: 'fade',
-  swing: 'fade',
-  apt_101: 'fade',
-  lamp: 'pull',
-  bench: 'pull',
-  sign_dong101: 'pull',
-  sign_parkseung: 'pull',
-  parking_car: 'pull',
-  pillar: 'pull',
-  statue: 'pull',
-  monument: 'pull',
-  hedge: 'pull',
-  flowerbed_pink: 'pull',
-  seesaw: 'pull',
-  spring_rider: 'pull',
-  exercise_walker: 'pull',
-  exercise_twister: 'pull',
-  exercise_pullup: 'pull',
-  sandbox: 'ignore',
-  stairs: 'ignore',
-  fence: 'ignore',
-  flowerbed: 'ignore',
-  planter_blue: 'ignore',
-};
 
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) =>
   new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1));
@@ -108,8 +67,6 @@ const CHEST_Y = 1;
 const SHIN_Y = 0.4;
 // 몸 반지름(0.25)보다 조금 좁게: 벽에 붙어 선 캐릭터의 어깨가 벽 상자에 닿지 않게
 const HALF_BODY = 0.2;
-/** 시선 위로 거리에 비례해 넓혀 보는 정도(카메라 바로 위에 걸린 것이 화면 위쪽을 덮지 않게) */
-export const UPWARD_CONE = 0.12;
 
 export interface SightLines {
   /** 카메라에서 캐릭터(feet = 발밑)의 머리·정강이·양어깨로 가는 시선을 잡는다 */

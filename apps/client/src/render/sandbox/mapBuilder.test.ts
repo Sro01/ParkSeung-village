@@ -19,8 +19,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GLTF } from '../assets';
 import { markShared } from '../dispose';
 import type { Engine } from '../engine';
+import { PROP_CAMERA_BLOCK } from './cameraBlock';
 import { buildMap } from './mapBuilder';
-import { PROP_CAMERA_BLOCK, propShape } from './occlusion';
+import { propShape } from './occlusion';
 
 const gltf = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('../assets', () => ({

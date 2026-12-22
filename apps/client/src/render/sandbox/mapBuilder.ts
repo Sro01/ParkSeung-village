@@ -36,8 +36,9 @@ import {
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
+import { PROP_CAMERA_BLOCK } from './cameraBlock';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
-import { DECORATION_SHAPES, PROP_CAMERA_BLOCK, propShape } from './occlusion';
+import { DECORATION_SHAPES, propShape } from './occlusion';
 import {
   createPropFader,
   instancePart,

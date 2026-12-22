@@ -8,7 +8,8 @@ import {
 } from '@psv/shared';
 import type { Box3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DECORATION_SHAPES, PROP_CAMERA_BLOCK, createSightLines, propShape } from './occlusion';
+import { PROP_CAMERA_BLOCK } from './cameraBlock';
+import { DECORATION_SHAPES, createSightLines, propShape } from './occlusion';
 import { MAX_GHOSTS } from './propFader';
 import { canStand } from './sandboxRules';
 

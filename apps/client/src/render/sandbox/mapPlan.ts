@@ -8,7 +8,7 @@ import {
   type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
-import { PROP_CAMERA_BLOCK } from './occlusion';
+import { PROP_CAMERA_BLOCK } from './cameraBlock';
 
 /** 같은 kind가 이만큼 이상이면 InstancedMesh 한 개로, 아니면 정적 병합 메시에 넣는다 */
 export const INSTANCE_MIN_COUNT = 8;

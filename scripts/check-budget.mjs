@@ -108,4 +108,10 @@ for (const c of checks) {
   );
 }
 if (missing) console.log('초기 에셋 파일이 빠져 있어 실패로 처리합니다.');
+// three는 3D 화면을 열 때 받는 지연 묶음에만 있어야 한다. __THREE__는 three가 스스로 남기는 전역 이름이라 압축돼도 남는다
+for (const r of rows) {
+  if (!r.isInitial || !readFileSync(r.file, 'utf8').includes('__THREE__')) continue;
+  console.log(`초기 묶음 ${rel(r.file)}에 three가 들어 있어 실패로 처리합니다.`);
+  failed = true;
+}
 process.exit(failed ? 1 : 0);
