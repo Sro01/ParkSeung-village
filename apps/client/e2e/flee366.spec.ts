@@ -55,30 +55,55 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/rankings/**', (route) => route.fulfill({ json: rankings }));
 });
 
-/** 카운트다운이 끝난 뒤 좌우를 눌러 보고, 가만히 두어 붙잡힐 때까지 기다린다 */
+/** 캔버스 가운데에서 손가락 하나로 민다. 터치 스와이프 API가 없어 포인터 이벤트를 직접 낸다 */
+async function swipe(page: Page, dx: number, dy: number) {
+  await page.evaluate(
+    ([x, y]) => {
+      const canvas = document.querySelector('canvas');
+      const fire = (type: string, clientX: number, clientY: number) =>
+        canvas?.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 91,
+            pointerType: 'touch',
+            isPrimary: true,
+            clientX,
+            clientY,
+            bubbles: true,
+          }),
+        );
+      fire('pointerdown', 420, 200);
+      fire('pointermove', 420 + x, 200 + y);
+      fire('pointerup', 420 + x, 200 + y);
+    },
+    [dx, dy] as const,
+  );
+}
+
+/** 카운트다운이 끝난 뒤 스와이프·탭·키를 써 보고, 가만히 두어 붙잡힐 때까지 기다린다 */
 async function playRound(page: Page, shotPrefix?: string) {
-  const button = page.getByRole('button', { name: '북어 던지기' });
-  await expect(button).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('status').filter({ hasText: /^[123]$/ })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^[123]$/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByText('밀어서 피하기 · 위로 점프 · 아래로 슬라이드')).toBeVisible();
   if (shotPrefix) await shot(page, `${shotPrefix}-countdown`);
   await expect(page.getByRole('status')).toHaveText('시작!', { timeout: 6000 });
+  // 던질 북어가 없으면 버튼도 없다
+  await expect(page.getByRole('button', { name: '북어 던지기' })).toHaveCount(0);
 
-  // 화면 왼쪽·오른쪽 절반 탭(HUD 버튼은 피한다)
-  await page.touchscreen.tap(150, 250);
+  await swipe(page, 0, -60);
+  await page.waitForTimeout(250);
+  if (shotPrefix) await shot(page, `${shotPrefix}-jump`);
+  await page.waitForTimeout(450);
+  await swipe(page, 0, 60);
+  await page.waitForTimeout(250);
+  if (shotPrefix) await shot(page, `${shotPrefix}-slide`);
+  await swipe(page, -60, 0);
   await page.touchscreen.tap(700, 250);
-  await page.waitForTimeout(150);
   await page.keyboard.press('KeyA');
   await page.keyboard.press('KeyD');
-  await page.waitForTimeout(1200);
   expect(Number((await page.getByTestId('hud-score').textContent()) ?? '0')).toBeGreaterThan(0);
-  if (shotPrefix) await shot(page, `${shotPrefix}-run1`);
-  await page.touchscreen.tap(150, 250);
-  await page.waitForTimeout(1500);
-  if (shotPrefix) await shot(page, `${shotPrefix}-run2`);
-  // 북어가 없을 때 누르면 안내만 나온다
-  await button.tap();
-  await page.waitForTimeout(2500);
-  if (shotPrefix) await shot(page, `${shotPrefix}-run3`);
+  await page.waitForTimeout(1200);
+  if (shotPrefix) await shot(page, `${shotPrefix}-run`);
 }
 
 test('366일 도망: 카운트다운 → 달리기 → 붙잡힘 → 결과·랭킹 → 한 판 더 → 마을로', async ({
@@ -147,7 +172,9 @@ test('도중에 나가면 기록을 보내지 않고 돌아간다', async ({ pag
     return route.abort('connectionrefused');
   });
   await page.goto('/?minigame=flee366');
-  await expect(page.getByRole('button', { name: '북어 던지기' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('status').filter({ hasText: /^[123]$/ })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.waitForTimeout(3500);
   await page.getByRole('button', { name: '나가기' }).tap();
   await expect(page.getByText('도망러님, 어서 와요!')).toBeVisible();

@@ -12,8 +12,9 @@ describe('bugeoReward', () => {
   });
 
   it('366일 도망은 버틴 날수 구간', () => {
-    expect(bugeoReward('flee366', 120)).toBe(1);
-    expect(bugeoReward('flee366', 180)).toBe(2);
+    expect(bugeoReward('flee366', 119)).toBe(1);
+    expect(bugeoReward('flee366', 120)).toBe(2);
+    expect(bugeoReward('flee366', 365)).toBe(2);
     expect(bugeoReward('flee366', 366)).toBe(3);
   });
 

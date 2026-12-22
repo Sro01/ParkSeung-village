@@ -2,14 +2,14 @@ import type { Vec2 } from '@psv/shared';
 
 export const LEFT_KEYS: readonly string[] = ['KeyA', 'ArrowLeft'];
 export const RIGHT_KEYS: readonly string[] = ['KeyD', 'ArrowRight'];
-const UP = ['KeyW', 'ArrowUp'];
-const DOWN = ['KeyS', 'ArrowDown'];
+export const UP_KEYS: readonly string[] = ['KeyW', 'ArrowUp'];
+export const DOWN_KEYS: readonly string[] = ['KeyS', 'ArrowDown'];
 
 export const MOVE_KEYS: ReadonlySet<string> = new Set([
   ...LEFT_KEYS,
   ...RIGHT_KEYS,
-  ...UP,
-  ...DOWN,
+  ...UP_KEYS,
+  ...DOWN_KEYS,
 ]);
 export const ACT_KEYS: ReadonlySet<string> = new Set(['KeyE', 'Space']);
 export const MINIMAP_KEY = 'KeyM';
@@ -20,7 +20,7 @@ const any = (pressed: ReadonlySet<string>, codes: readonly string[]) =>
 /** 눌린 키(KeyboardEvent.code) → move. 반대 키는 상쇄, 대각선은 길이 1. */
 export function keysToMove(pressed: ReadonlySet<string>): Vec2 {
   const x = Number(any(pressed, RIGHT_KEYS)) - Number(any(pressed, LEFT_KEYS));
-  const z = Number(any(pressed, DOWN)) - Number(any(pressed, UP));
+  const z = Number(any(pressed, DOWN_KEYS)) - Number(any(pressed, UP_KEYS));
   const len = Math.hypot(x, z);
   return len === 0 ? { x: 0, z: 0 } : { x: x / len, z: z / len };
 }
