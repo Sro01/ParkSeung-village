@@ -1,10 +1,21 @@
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
+// 저장소·렌더링 모듈만 갈아 끼우면 방 상태가 비워져 3D 화면만 남고 UI가 사라진다. 컴포넌트(.tsx)가 아니면 새로 고친다
+const reloadOnLogicChange: Plugin = {
+  name: 'psv-reload-on-logic-change',
+  handleHotUpdate({ file, modules, server }) {
+    if (!file.endsWith('.ts') || modules.length === 0) return;
+    server.ws.send({ type: 'full-reload' });
+    return [];
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), reloadOnLogicChange],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
