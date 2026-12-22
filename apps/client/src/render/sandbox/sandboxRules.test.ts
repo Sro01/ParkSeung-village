@@ -136,32 +136,24 @@ describe('createCameraOccluder', () => {
     expect(occ.clearDistance({ x: 40, y: 1.3, z: 20 }, { x: -1, y: 0.3, z: 0 }, 6)).toBeCloseTo(6);
   });
 
-  it('입구 아치 가로대에 걸리면 그 앞까지 당긴다', () => {
-    // 아치(x 5~6) 안쪽 5m에 서서 서쪽 위로 카메라를 빼면 가로대(높이 약 2.7~5.6)에 닿는다
-    const d = occ.clearDistance({ x: 10.5, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5);
-    expect(d).toBeLessThan(4.7);
-    expect(d).toBeGreaterThanOrEqual(0.8);
-    // 가로대 아래로 지나가는 시선은 막지 않는다
-    expect(
-      occ.clearDistance({ x: 8, y: 1.3, z: 20 }, { x: -0.95, y: 0.31, z: 0 }, 6.5),
-    ).toBeCloseTo(6.5);
+  it('반투명해지는 집·나무·아치·전광판은 카메라를 당기지 않는다', () => {
+    const north = { x: 0, y: 0.3, z: -0.95 };
+    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, north, 6)).toBe(6);
+    expect(occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, north, 6)).toBe(6);
+    const west = { x: -0.95, y: 0.31, z: 0 };
+    expect(occ.clearDistance({ x: 10.5, y: 1.3, z: 21 }, west, 6.5)).toBe(6.5);
+    expect(occ.clearDistance({ x: 97, y: 1.3, z: 20 }, west, 6.5)).toBe(6.5);
   });
 
-  it('집 벽·나무 수관 뒤로 숨지 않는다', () => {
-    // 북쪽 집(z 4~11) 앞 인도에서 북쪽으로 카메라를 빼면 집에 막힌다
-    expect(
-      occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.3, z: -0.95 }, 6),
-    ).toBeLessThan(1.6);
-    // 나무(12.5, 13.5) 수관 쪽
-    expect(
-      occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, { x: 0, y: 0.25, z: -0.97 }, 6),
-    ).toBeLessThan(3);
-  });
-
-  it('높이 올려다보면(지붕보다 위) 막지 않는다', () => {
-    expect(
-      occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, { x: 0, y: 0.99, z: -0.14 }, 6),
-    ).toBeCloseTo(6);
+  it('반투명해지지 않는 소품 앞에서는 당긴다', () => {
+    // 가로등(20.5, 15.5) 남쪽에서 북쪽으로 카메라를 뺀다
+    const lamp = occ.clearDistance({ x: 20.5, y: 1.3, z: 18 }, { x: 0, y: 0.3, z: -0.95 }, 6);
+    expect(lamp).toBeLessThan(2.5);
+    expect(lamp).toBeGreaterThanOrEqual(0.8);
+    // 101동 기둥(18.5, 50.5) 동쪽에서 서쪽으로
+    const dong101 = createCameraOccluder(MAPS.dong101);
+    const pillar = dong101.clearDistance({ x: 21, y: 1.3, z: 50.5 }, { x: -0.95, y: 0.3, z: 0 }, 6);
+    expect(pillar).toBeLessThan(2.5);
   });
 });
 

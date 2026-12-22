@@ -41,6 +41,7 @@ vi.mock('@/render/sandbox/mapBuilder', () => ({
       root: new Group(),
       background: null,
       fog: null,
+      fader: { ghostCount: 0, update() {}, dispose() {} },
       update() {},
       dispose() {},
     }),
@@ -380,7 +381,7 @@ describe('게임(가짜 엔진)', () => {
   it('e2e용 __psvFind는 게임이 도는 동안만 숨는 자리를 알려 준다', async () => {
     const w = window as Window & { __psvFind?: () => { hide: Vec2 } };
     await begin();
-    expect(w.__psvFind?.()).toEqual({ hide: HIDE });
+    expect(w.__psvFind?.()).toMatchObject({ hide: HIDE });
     game.dispose();
     expect(w.__psvFind).toBeUndefined();
     await begin();

@@ -9,6 +9,7 @@ import {
   planPropBatches,
   roadCenterLines,
 } from './mapPlan';
+import { PROP_CAMERA_BLOCK } from './occlusion';
 
 const area = (r: { min: { x: number; z: number }; max: { x: number; z: number } }) =>
   (r.max.x - r.min.x) * (r.max.z - r.min.z);
@@ -101,14 +102,23 @@ describe('planPropBatches', () => {
     expect(instanced.get('tree')).toBe(27);
     expect(instanced.get('lamp')).toBe(17);
     expect(instanced.get('flowerbed')).toBe(11);
-    expect(instanced.has('house_a')).toBe(false);
-    for (const [, n] of instanced) expect(n).toBeGreaterThanOrEqual(INSTANCE_MIN_COUNT);
-    expect(plan.merged.some((p) => p.kind === 'billboard')).toBe(true);
+    for (const [kind, n] of instanced)
+      if (PROP_CAMERA_BLOCK[kind] !== 'fade') expect(n).toBeGreaterThanOrEqual(INSTANCE_MIN_COUNT);
+    expect(new Set(plan.merged.map((p) => p.kind))).toEqual(new Set(['bench']));
     expect(plan.portal.map((p) => p.kind)).toEqual(['sign_dong101']);
     expect(plan.merged.some((p) => PORTAL_PROP_KINDS.has(p.kind))).toBe(false);
     const total =
       plan.merged.length + plan.portal.length + [...instanced.values()].reduce((a, b) => a + b, 0);
     expect(total).toBe(MAPS.parkseung.props.length);
+  });
+
+  it('반투명해질 수 있는 소품은 하나뿐이어도 인스턴싱해 따로 숨길 수 있다', () => {
+    for (const map of Object.values(MAPS)) {
+      const plan = planPropBatches(map.props);
+      expect(plan.merged.filter((p) => PROP_CAMERA_BLOCK[p.kind] === 'fade')).toEqual([]);
+    }
+    const one = planPropBatches([{ kind: 'house_a', at: { x: 5, z: 5 }, rotY: 0 }]);
+    expect(one.instanced.map((b) => b.kind)).toEqual(['house_a']);
   });
 
   it('101동 표지판도 포털 소품이다', () => {

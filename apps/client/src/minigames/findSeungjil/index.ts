@@ -74,9 +74,9 @@ export interface FindSeungjilOptions {
 }
 
 // e2e가 판마다 다른 숨는 자리를 알 수 있게 개발 서버에서만 연다
-function exposeForE2e(hide: Readonly<Vec2>): () => void {
-  const w = window as Window & { __psvFind?: () => { hide: Vec2 } };
-  const read = () => ({ hide: { x: hide.x, z: hide.z } });
+function exposeForE2e(hide: Readonly<Vec2>, ghosts: () => number): () => void {
+  const w = window as Window & { __psvFind?: () => { hide: Vec2; ghosts: number } };
+  const read = () => ({ hide: { x: hide.x, z: hide.z }, ghosts: ghosts() });
   w.__psvFind = read;
   return () => {
     if (w.__psvFind === read) delete w.__psvFind;
@@ -219,7 +219,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
     focus.x = target.x;
     focus.y = 0;
     focus.z = target.z;
-    // 집·나무·아치 가로대가 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
+    // 가로등·벤치처럼 반투명해지지 않는 소품이 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
     const flat = Math.cos(rig.pitch);
     back.x = Math.sin(rig.yaw) * flat;
     back.y = Math.sin(rig.pitch);
@@ -235,6 +235,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
     rig.distance = cameraDistance;
     rig.update(focus, dtMs, delta);
     lights.rotation.y = rig.yaw;
+    mapView?.fader.update(dtMs, camera.position, focus);
     mapView?.update(dtMs);
   };
 
@@ -328,7 +329,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       if (disposed) return;
       input = stream;
       offAct = stream.on('act', onAct);
-      if (import.meta.env.DEV) offProbe = exposeForE2e(hide);
+      if (import.meta.env.DEV) offProbe = exposeForE2e(hide, () => mapView?.fader.ghostCount ?? 0);
       setHud({
         countdown: 3,
         caption: '숨은 씅질이를 찾아요',

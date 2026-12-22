@@ -550,7 +550,7 @@ export async function createSandbox(
     // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
     zoom.update(cutscene ? 1 : zoomFactor, dt);
     rig.height = zoom.height;
-    // 집·나무·아치 가로대가 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
+    // 가로등·벤치처럼 반투명해지지 않는 소품이 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
     const flat = Math.cos(rig.pitch);
     back.x = Math.sin(rig.yaw) * flat;
     back.y = Math.sin(rig.pitch);
@@ -568,6 +568,7 @@ export async function createSandbox(
     if (cutscene) {
       if (cutscene.run.update(dt)) endCutscene();
     } else rig.update(focus, dt, delta);
+    mapView.fader.update(dt, cutscene ? null : camera.position, focus);
     lights.rotation.y = rig.yaw;
 
     // 원격 주민: 100ms 전 보간 위치
@@ -630,7 +631,9 @@ export async function createSandbox(
   };
 
   const leaveView = stage.pushView(scene, camera);
-  const offDebug = import.meta.env.DEV ? exposeForE2e(pose, minimapFrame, handle, zoom, cat) : null;
+  const offDebug = import.meta.env.DEV
+    ? exposeForE2e(pose, minimapFrame, handle, zoom, cat, mapView.fader)
+    : null;
   offs.push(stage.onFrame(tick));
   mapView.setPortalVisible(portalVisible);
   mapView.setDecorations([...handle.state.decorations]);
@@ -684,6 +687,8 @@ interface SandboxProbe {
   cat: (Vec2 & { state: string; clip: string }) | null;
   /** 핀치·휠로 고른 카메라 거리(가림 보정 전) */
   cameraDistance: number;
+  /** 지금 반투명한 소품 수 */
+  ghosts: number;
 }
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
@@ -693,6 +698,7 @@ function exposeForE2e(
   handle: RoomHandle,
   zoom: { readonly distance: number },
   cat: { readonly clip: string },
+  fader: { readonly ghostCount: number },
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
   const read = (): SandboxProbe => ({
@@ -702,6 +708,7 @@ function exposeForE2e(
         ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state, clip: cat.clip }
         : null,
     cameraDistance: zoom.distance,
+    ghosts: fader.ghostCount,
   });
   w.__psvSandbox = read;
   return () => {

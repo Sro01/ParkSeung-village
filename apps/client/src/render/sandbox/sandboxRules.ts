@@ -9,11 +9,11 @@ import {
   type MapDef,
   type MapId,
   type MinigameId,
-  type PropKind,
   type RoomKind,
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
+import { PROP_CAMERA_BLOCK, UPWARD_CONE } from './occlusion';
 
 /** 주민 몸 반지름(m). 서버는 점으로 검사하므로 이만큼 넉넉히 막으면 서버가 거부할 이동이 없다 */
 export const PLAYER_RADIUS = 0.25;
@@ -185,28 +185,11 @@ export function wailIntervalMs(elapsedMs: number, rand: () => number): number {
   return (WAIL_BASE_MS + WAIL_JITTER_MS * rand()) * stretch;
 }
 
-// ---- 카메라 가림: 소품 발자국 칸마다 막는 높이 띠를 두고 시선 선분을 짚어 본다(메시 레이캐스트보다 훨씬 싸다) ----
+// ---- 카메라 가림: 카메라를 당기는 소품(PROP_CAMERA_BLOCK의 pull)의 발자국 칸마다 막는 높이 띠를 두고 시선 선분을 짚어 본다 ----
 
-/** 아래가 트인 소품은 위쪽 띠만 막는다(아치 가로대, 입구 간판, 정자 지붕) */
-const OVERHEAD_BANDS: Partial<Record<PropKind, [number, number]>> = {
-  gate_arch: [2.7, 5.6],
-  minigame_gate: [2.3, 3.3],
-  pavilion: [2.3, 3.7],
-};
-/** 발자국보다 위가 넓은 소품(수관)은 둘레 한 칸까지 막는다 */
-const CANOPY: Partial<Record<PropKind, number>> = { tree: 1.6, pine: 2 };
-const IGNORED: ReadonlySet<PropKind> = new Set<PropKind>([
-  'sandbox',
-  'stairs',
-  'fence',
-  'flowerbed',
-  'planter_blue',
-]);
 const SAMPLE_STEP = 0.25;
 const WALL_GAP = 0.35;
 const MIN_CAMERA_DIST = 0.8;
-// 화면 위쪽 절반도 가리지 않게 시선 위로 거리에 비례해 넓혀 본다(카메라 바로 위 가로대가 화면을 덮는 것 방지)
-const UPWARD_CONE = 0.12;
 
 export interface CameraOccluder {
   /**
@@ -232,21 +215,11 @@ export function createCameraOccluder(map: MapDef): CameraOccluder {
     top[i] = Math.max(top[i] ?? -Infinity, hi);
   };
   for (const p of map.props) {
-    if (IGNORED.has(p.kind)) continue;
-    const base = groundHeight(map, p.at);
-    const band = OVERHEAD_BANDS[p.kind] ?? [0, PROP_FOOTPRINTS[p.kind].h];
-    const lo = base + band[0];
-    const hi = base + band[1];
-    const canopy = CANOPY[p.kind];
-    if (canopy !== undefined) {
-      const c = { cx: Math.floor(p.at.x / map.cellSize), cz: Math.floor(p.at.z / map.cellSize) };
-      for (let dz = -1; dz <= 1; dz++)
-        for (let dx = -1; dx <= 1; dx++)
-          mark(c.cx + dx, c.cz + dz, dx === 0 && dz === 0 ? lo : base + canopy, hi);
-      continue;
-    }
-    // 발자국 사각형(90도 단위 회전)이 걸치는 칸
+    if (PROP_CAMERA_BLOCK[p.kind] !== 'pull') continue;
     const fp = PROP_FOOTPRINTS[p.kind];
+    const lo = groundHeight(map, p.at);
+    const hi = lo + fp.h;
+    // 발자국 사각형(90도 단위 회전)이 걸치는 칸
     const sideways = Math.abs(Math.round(p.rotY / (Math.PI / 2))) % 2 === 1;
     const hw = (sideways ? fp.d : fp.w) / 2;
     const hd = (sideways ? fp.w : fp.d) / 2;

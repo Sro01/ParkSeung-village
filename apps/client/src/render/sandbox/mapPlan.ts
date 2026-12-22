@@ -8,6 +8,7 @@ import {
   type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
+import { PROP_CAMERA_BLOCK } from './occlusion';
 
 /** 같은 kind가 이만큼 이상이면 InstancedMesh 한 개로, 아니면 정적 병합 메시에 넣는다 */
 export const INSTANCE_MIN_COUNT = 8;
@@ -192,6 +193,7 @@ export interface PropBatches {
 /**
  * 소품을 그리는 방식으로 나눈다. 반복이 많은 kind는 InstancedMesh(지오메트리 한 벌 + 행렬)가
  * 메모리에 유리하고, 몇 개뿐인 kind는 한 메시로 합치는 편이 드로우콜이 적다.
+ * 반투명해질 수 있는 kind는 하나씩 숨길 수 있어야 해서 개수와 관계없이 InstancedMesh로 둔다.
  */
 export function planPropBatches(
   props: readonly MapProp[],
@@ -211,7 +213,8 @@ export function planPropBatches(
   const instanced: PropBatches['instanced'] = [];
   const merged: MapProp[] = [];
   for (const [kind, list] of byKind) {
-    if (list.length >= minInstances) instanced.push({ kind, props: list });
+    if (list.length >= minInstances || PROP_CAMERA_BLOCK[kind] === 'fade')
+      instanced.push({ kind, props: list });
     else merged.push(...list);
   }
   return { instanced, merged, portal };
