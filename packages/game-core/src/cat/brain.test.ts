@@ -37,7 +37,7 @@ const always = (): number => 0;
 const never = (): number => 0.99;
 
 function pv(id: string, pos: Vec2, extra: Partial<CatPlayerView> = {}): CatPlayerView {
-  return { id, pos: { x: pos.x, z: pos.z }, level: 1, exposed: [], holdingBugeo: false, ...extra };
+  return { id, pos: { x: pos.x, z: pos.z }, level: 1, exposed: [], ...extra };
 }
 
 function beside(brain: CatBrain, d = 1.5): Vec2 {
@@ -364,25 +364,38 @@ describe('요구', () => {
     expect(FREE_STATES).toContain(sim.brain.state);
   });
 
-  test('3단계 이상이 북어를 들고 있으면 먼저 다가가 기다린다(요구가 아님)', () => {
-    const brain = new CatBrain(map, streetDay, always);
-    const spot = { x: brain.pos.x + 6, z: brain.pos.z };
-    const sim = new Sim(brain, () => [pv('a', spot, { level: 3, holdingBugeo: true })]);
-    sim.step();
-    expect(brain.state).toBe('approach');
+  test('5단계(다리에 비비기 다음 단계)부터 곁에 있으면 먼저 와서 비비고, 따라다니지 않고 간다', () => {
+    const at = (brain: CatBrain) => ({ x: brain.pos.x + 6, z: brain.pos.z });
+    const visits = (level: number) => {
+      const brain = new CatBrain(map, streetDay, always);
+      const spot = at(brain);
+      const sim = new Sim(brain, () => [pv('a', spot, { level })]);
+      sim.step();
+      return { brain, sim, spot };
+    };
+    const { brain, sim, spot } = visits(CAT_TUNING.rubVisitMinLevel);
+    expect(CAT_TUNING.rubVisitMinLevel).toBe(5);
     expect(brain.targetId).toBe('a');
-    const ev = sim.runFor(CAT_TUNING.welcomeWaitMs - 500);
-    expect(ev.filter((e) => e.type === 'demand' || e.type === 'chaseStart')).toEqual([]);
+    for (let t = 0; t < 100 && brain.state !== 'rub'; t++) sim.step();
+    expect(brain.state).toBe('rub');
     expect(dist(brain.pos, spot)).toBeLessThan(1.5);
-    expect(brain.targetId).toBe('a');
-    brain.receiveBugeo('a', sim.now);
-    expect(brain.state).toBe('eat');
+    while (brain.state === 'rub') sim.step();
+    expect(brain.targetId).toBeNull();
+
+    // 4단계는 요구만 할 수 있고 비비러 오지는 않는다
+    const four = visits(4);
+    const far = new Set<string>();
+    for (let t = 0; t < 100; t++) {
+      four.sim.step();
+      far.add(four.brain.state);
+    }
+    expect(far.has('rub')).toBe(false);
   });
 
-  test('2단계는 북어를 들고 있어도 먼저 다가가지 않는다', () => {
+  test('먼저 와서 비비는 건 확률이라 안 올 수도 있다', () => {
     const brain = new CatBrain(map, streetDay, never);
     const spot = { x: brain.pos.x + 6, z: brain.pos.z };
-    const sim = new Sim(brain, () => [pv('a', spot, { level: 2, holdingBugeo: true })]);
+    const sim = new Sim(brain, () => [pv('a', spot, { level: 7 })]);
     sim.runFor(5_000);
     expect(brain.targetId).toBeNull();
   });
@@ -802,25 +815,65 @@ describe('만지기·반응·마중', () => {
     expect(brain.state).not.toBe('rub');
   });
 
-  test('마중 나온 뒤 피한 주민을 따라가는 동안은 걷는 상태(approach)다', () => {
-    const brain = new CatBrain(map, goodStreetDay, never);
-    const home = { ...brain.pos };
-    const at = { ...beside(brain, 3) };
-    const sim = new Sim(brain, () => [pv('a', at, { level: 7, holdingBugeo: true })]);
-    const end = sim.now + 10_000;
-    while (sim.now < end && brain.state !== 'rub') sim.step();
-    expect(brain.state).toBe('rub');
-    Object.assign(at, home);
-    let moved = 0;
-    for (let t = 0; t < 60; t++) {
-      const before = brain.pos;
-      sim.step();
-      if (dist(before, brain.pos) < 1e-6) continue;
-      moved++;
-      expect(brain.state).toBe('approach');
+  describe.each(['rub', 'greet'] as const)('다가와 비비기 (%s)', (purpose) => {
+    function rubbing() {
+      // 처음 한 번만 비비러 오게 뽑고 그 뒤로는 오지 않는다
+      let first = purpose === 'rub';
+      const rand = () => {
+        const r = first ? 0 : 0.99;
+        first = false;
+        return r;
+      };
+      const brain = new CatBrain(map, goodStreetDay, rand);
+      const at = { ...beside(brain, 3) };
+      const sim = new Sim(brain, () => [pv('a', at, { level: 7 })]);
+      if (purpose === 'greet') brain.greet('a', sim.now);
+      const untilRub = (maxMs = 15_000) => {
+        const end = sim.now + maxMs;
+        while (sim.now < end && brain.state !== 'rub') sim.step();
+        return brain.state === 'rub';
+      };
+      const dodge = () => {
+        at.x += at.x > brain.pos.x ? -3 : 3;
+        sim.step();
+      };
+      expect(untilRub()).toBe(true);
+      sim.runFor(500);
+      return { brain, at, sim, untilRub, dodge };
     }
-    expect(moved).toBeGreaterThan(5);
-    expect(brain.state).toBe('idle');
+
+    test('피하면 걸어서 따라오고, 멈춰 서면 다시 끝까지 비빈 뒤 마무리한다', () => {
+      const { brain, sim, untilRub, dodge } = rubbing();
+      dodge();
+      expect(brain.state).toBe('approach');
+      expect(untilRub()).toBe(true);
+      const from = sim.now;
+      while (brain.state === 'rub') sim.step();
+      expect(sim.now - from).toBeGreaterThanOrEqual(CAT_TUNING.rubMs);
+      expect(untilRub(10_000)).toBe(false);
+    });
+
+    test('상대가 걷는 동안은 따라가기만 하고, 움직일 때는 걷는 상태다', () => {
+      const { brain, at, sim, dodge } = rubbing();
+      dodge();
+      for (let t = 0; t < 60; t++) {
+        at.x += t % 20 < 10 ? 0.15 : -0.15;
+        const before = brain.pos;
+        sim.step();
+        expect(brain.state).toBe(dist(before, brain.pos) > 0 ? 'approach' : 'idle');
+      }
+    });
+
+    test('세 번 피하면 포기한다', () => {
+      const { brain, untilRub, dodge } = rubbing();
+      dodge();
+      expect(untilRub()).toBe(true);
+      dodge();
+      expect(untilRub()).toBe(true);
+      dodge();
+      expect(brain.targetId).toBeNull();
+      expect(untilRub()).toBe(false);
+    });
   });
 
   test('greet: 집사 주민에게 다가가 meow', () => {
@@ -1069,9 +1122,7 @@ describe('결정성·장시간', () => {
         now,
         walkers
           .filter((w) => w.present)
-          .map((w) =>
-            pv(w.id, w.pos, { level: w.level, exposed: ['leftArm'], holdingBugeo: w.level >= 4 }),
-          ),
+          .map((w) => pv(w.id, w.pos, { level: w.level, exposed: ['leftArm'] })),
       );
       for (const e of ev) {
         if (e.type === 'demand' && rand() < 0.5) brain.ignoreDemand(e.playerId, now);

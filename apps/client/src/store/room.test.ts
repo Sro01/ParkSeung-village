@@ -101,13 +101,10 @@ describe('방 안에서 프로필 알리기', () => {
     expect(net.sent).toEqual([['profile', { outfit, level: 1, gender: 'female' }]]);
   });
 
-  test('붙자마자 지금 단계·옷·성별·북어를 보낸다(재접속한 자리는 서버가 옛 값을 들고 있다)', async () => {
-    useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 850, bugeo: 0 }));
+  test('붙자마자 지금 단계·옷·성별을 보낸다(재접속한 자리는 서버가 옛 값을 들고 있다)', async () => {
+    useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 850 }));
     await enterRoom({ kind: 'public', map: 'parkseung' });
-    expect(net.sent).toEqual([
-      ['holding', { bugeo: false }],
-      ['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }],
-    ]);
+    expect(net.sent).toEqual([['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }]]);
   });
 
   test('끊겼다가 다시 붙으면 그사이 바뀐 단계를 다시 보낸다', async () => {
@@ -116,10 +113,7 @@ describe('방 안에서 프로필 알리기', () => {
     useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 850 }));
     net.sent = [];
     for (const cb of [...statusListeners]) cb('connected');
-    expect(net.sent).toEqual([
-      ['holding', { bugeo: true }],
-      ['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }],
-    ]);
+    expect(net.sent).toEqual([['profile', { outfit: DEFAULT_OUTFIT, level: 7, gender: 'female' }]]);
   });
 });
 

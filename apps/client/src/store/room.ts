@@ -105,7 +105,6 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     gender: p.gender,
     outfit: p.outfit,
     level: levelForPoints(p.affinityPoints).level,
-    holdingBugeo: p.bugeo > 0,
   };
 }
 
@@ -372,7 +371,7 @@ function sendProfile(h: RoomHandle, p: PlayerProgress): void {
 }
 
 /**
- * 북어를 들었는지(0 ↔ 1 이상), 단계·옷·성별이 바뀌면 서버에 알린다
+ * 단계·옷·성별이 바뀌면 서버에 알린다
  * (씅질이가 먼저 다가옴·이름표 칭호·다른 주민 화면의 옷과 성별 모델).
  * 붙을 때마다 지금 값을 한 번 보낸다: 옛 자리로 재접속하거나 처음 옵션으로 다시 입장하면 서버가 옛 값을 들고 있다.
  */
@@ -380,7 +379,6 @@ function reportProfile(h: RoomHandle): () => void {
   const sendAll = () => {
     const p = useProgressStore.getState().progress;
     if (!p) return;
-    h.send('holding', { bugeo: p.bugeo > 0 });
     sendProfile(h, p);
   };
   sendAll();
@@ -391,7 +389,6 @@ function reportProfile(h: RoomHandle): () => void {
     const a = now.progress;
     const b = prev.progress;
     if (!a || !b) return;
-    if (a.bugeo > 0 !== b.bugeo > 0) h.send('holding', { bugeo: a.bugeo > 0 });
     if (
       levelForPoints(a.affinityPoints).level !== levelForPoints(b.affinityPoints).level ||
       lookKey(a) !== lookKey(b) ||

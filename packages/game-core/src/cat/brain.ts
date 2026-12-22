@@ -34,7 +34,6 @@ export interface CatPlayerView {
   pos: Vec2;
   level: number;
   exposed: BodyPart[];
-  holdingBugeo: boolean;
 }
 
 export type ExclusiveKind = ExclusiveInteractionId;
@@ -65,10 +64,12 @@ export const CAT_TUNING = {
   demandTimeoutMs: 12_000,
   demandCooldownMs: 180_000,
   demandGapMs: 20_000,
-  welcomeMinLevel: 3,
-  welcomeRadius: 8,
-  welcomeWaitMs: 10_000,
-  welcomeCooldownMs: 60_000,
+  /** 곁의 주민에게 가끔 먼저 다가와 비빈다(다리에 비비기가 열린 다음 단계부터) */
+  rubVisitMinLevel: INTERACTIONS.rubLegs.minLevel + 1,
+  rubVisitRadius: 8,
+  rubVisitRollMs: 3_000,
+  rubVisitChance: { good: 0.08, normal: 0.05, grumpy: 0.02 },
+  rubVisitCooldownMs: 120_000,
   approachTimeoutMs: 20_000,
   approachRunDist: 8,
   greetExpireMs: 30_000,
@@ -83,6 +84,10 @@ export const CAT_TUNING = {
   rubMs: INTERACTIONS.rubLegs.durationMs,
   /** 비비는 상대가 시작한 자리에서 이만큼 벗어나면 비비기를 멈춘다 */
   rubLeaveDist: 0.5,
+  /** 마중 나와 비비려면 상대가 이만큼 멈춰 있어야 한다 */
+  rubStillMs: 500,
+  /** 마중 나와 비비다 이만큼 피하면 포기하고 돌아간다 */
+  rubGiveUpDodges: 3,
   /** 앉거나 누운 주민이 이만큼 움직이면 일어난 것으로 본다 */
   standUpDist: 0.1,
   /** 앉기 직전에 보낸 이동이 늦게 도착할 수 있어 이동안은 앉은 자리를 따라 옮긴다 */
@@ -178,9 +183,17 @@ const AFTER_ACTIVITY_IDLE_MS = 1_500;
 
 type Activity =
   | { kind: 'free' }
-  | { kind: 'approach'; playerId: string; purpose: 'demand' | 'greet' | 'welcome'; until: number }
+  | {
+      kind: 'approach';
+      playerId: string;
+      purpose: 'demand' | 'greet' | 'rub';
+      until: number;
+      /** 상대가 마지막으로 멈춰 선 자리와 시각 */
+      still: { at: Vec2; since: number } | null;
+      /** 비비는 중에 상대가 피한 횟수 */
+      dodges: number;
+    }
   | { kind: 'demand'; playerId: string; until: number }
-  | { kind: 'welcome'; playerId: string; until: number }
   | { kind: 'chase'; chase: ChaseState; fed: boolean }
   | { kind: 'exclusive'; playerId: string; interaction: ExclusiveKind; startedAt: number };
 
@@ -223,7 +236,8 @@ export class CatBrain {
   private demandGapUntil = 0;
   private readonly demandCooldown = new Map<string, number>();
   private readonly demandRollAt = new Map<string, number>();
-  private readonly welcomeCooldown = new Map<string, number>();
+  /** 비비러 갈지 다음에 정할 시각 */
+  private readonly rubVisitAt = new Map<string, number>();
   private greets: { playerId: string; expiresAt: number }[] = [];
   /** 추격 밖에서 팡팡 결과를 받아 줄 주민 → 마감 시각(한 번 쓰면 닫힌다) */
   private readonly patWindows = new Map<string, number>();
@@ -248,12 +262,10 @@ export class CatBrain {
         return f.state;
       }
       case 'approach':
-        return 'approach';
+        // 곁에 닿았는데 상대가 아직 멈추지 않았으면 서서 기다린다
+        return a.purpose === 'demand' || this._speed > 0 ? 'approach' : 'idle';
       case 'demand':
         return 'demand';
-      case 'welcome':
-        // 자리를 옮긴 주민을 따라갈 때는 걷고, 곁에 서면 기다린다
-        return this._speed > 0 ? 'approach' : 'idle';
       case 'chase':
         return 'chase';
       case 'exclusive':
@@ -478,9 +490,25 @@ export class CatBrain {
     const r = this.reaction;
     if (!r) return;
     const seated = this.seatedWith() !== null;
-    if (nowMs < r.until && !this.partnerLeft(r, seated, nowMs)) return;
+    const left = this.partnerLeft(r, seated, nowMs);
+    if (nowMs < r.until && !left) return;
     this.reaction = null;
     if (seated) this.toFree(nowMs);
+    else if (r.state === 'rub') this.endVisitRub(left, nowMs);
+  }
+
+  /** 마중 나온 비비기의 끝: 상대가 피했으면 다시 따라가고, 끝까지 비볐으면 마무리한다 */
+  private endVisitRub(dodged: boolean, nowMs: number): void {
+    const a = this.activity;
+    if (a.kind !== 'approach') return;
+    // 끝나자마자 또 비비러 오거나 북어를 요구하며 붙지 않게 한다
+    this.rubVisitAt.set(a.playerId, nowMs + CAT_TUNING.rubVisitCooldownMs);
+    this.demandGapUntil = nowMs + CAT_TUNING.demandGapMs;
+    if (dodged) {
+      a.dodges++;
+      a.until = nowMs + CAT_TUNING.approachTimeoutMs;
+      if (a.dodges >= CAT_TUNING.rubGiveUpDodges) this.toFree(nowMs);
+    } else this.toFree(nowMs);
   }
 
   private partnerLeft({ partner }: Reaction, seated: boolean, nowMs: number): boolean {
@@ -523,10 +551,7 @@ export class CatBrain {
       this.endExclusiveNow(nowMs);
       return [{ type: 'exclusiveEnd', playerId, reason: 'left' }];
     }
-    if (
-      (a.kind === 'approach' || a.kind === 'demand' || a.kind === 'welcome') &&
-      a.playerId === playerId
-    ) {
+    if ((a.kind === 'approach' || a.kind === 'demand') && a.playerId === playerId) {
       this.cancelSoft(nowMs);
     }
     return [];
@@ -545,7 +570,7 @@ export class CatBrain {
   /** 다가가기·요구·기다리기를 추격 없이 접는다. 요구였으면 그 주민에게 쿨다운을 건다. */
   private cancelSoft(nowMs: number): void {
     const a = this.activity;
-    if (a.kind !== 'approach' && a.kind !== 'demand' && a.kind !== 'welcome') return;
+    if (a.kind !== 'approach' && a.kind !== 'demand') return;
     if (a.kind === 'demand' || (a.kind === 'approach' && a.purpose === 'demand')) {
       this.demandCooldown.set(a.playerId, nowMs + CAT_TUNING.demandCooldownMs);
       this.demandGapUntil = nowMs + CAT_TUNING.demandGapMs;
@@ -666,10 +691,7 @@ export class CatBrain {
         if (nowMs >= a.until) this.startChase(a.playerId, nowMs, events);
         return;
       case 'approach':
-        if (nowMs >= a.until) this.cancelSoft(nowMs);
-        return;
-      case 'welcome':
-        if (nowMs >= a.until || !this.players.get(a.playerId)?.holdingBugeo) this.toFree(nowMs);
+        if (nowMs >= a.until && !this.reaction) this.cancelSoft(nowMs);
         return;
       case 'free':
         return;
@@ -686,13 +708,16 @@ export class CatBrain {
     }
     for (const p of this.players.values()) {
       if (
-        p.level >= CAT_TUNING.welcomeMinLevel &&
-        p.holdingBugeo &&
-        dist(p.pos, this._pos) <= CAT_TUNING.welcomeRadius &&
-        nowMs >= (this.welcomeCooldown.get(p.id) ?? 0)
-      ) {
-        this.welcomeCooldown.set(p.id, nowMs + CAT_TUNING.welcomeCooldownMs);
-        this.startApproach(p.id, 'welcome', nowMs);
+        p.level < CAT_TUNING.rubVisitMinLevel ||
+        dist(p.pos, this._pos) > CAT_TUNING.rubVisitRadius ||
+        nowMs < (this.rubVisitAt.get(p.id) ?? 0)
+      )
+        continue;
+      const goes = this.rand() < CAT_TUNING.rubVisitChance[this.plan.mood];
+      const waitMs = goes ? CAT_TUNING.rubVisitCooldownMs : CAT_TUNING.rubVisitRollMs;
+      this.rubVisitAt.set(p.id, nowMs + waitMs);
+      if (goes) {
+        this.startApproach(p.id, 'rub', nowMs);
         return;
       }
     }
@@ -737,7 +762,7 @@ export class CatBrain {
 
   private startApproach(
     playerId: string,
-    purpose: 'demand' | 'greet' | 'welcome',
+    purpose: 'demand' | 'greet' | 'rub',
     nowMs: number,
   ): void {
     this.activity = {
@@ -745,6 +770,8 @@ export class CatBrain {
       playerId,
       purpose,
       until: nowMs + CAT_TUNING.approachTimeoutMs,
+      still: null,
+      dodges: 0,
     };
     this.path = [];
     this.pathGoal = null;
@@ -901,8 +928,7 @@ export class CatBrain {
         if (p) this.pursue(p.pos, this.pace(p.pos, T.chaseSpeed), dt, nowMs);
         return;
       }
-      case 'demand':
-      case 'welcome': {
+      case 'demand': {
         const p = this.players.get(a.playerId);
         if (p) this.pursue(p.pos, this.pace(p.pos, T.walkSpeed), dt, nowMs);
         return;
@@ -910,9 +936,11 @@ export class CatBrain {
       case 'approach': {
         const p = this.players.get(a.playerId);
         if (!p) return;
+        if (!a.still || dist(p.pos, a.still.at) > T.standUpDist)
+          a.still = { at: { x: p.pos.x, z: p.pos.z }, since: nowMs };
         const speed = dist(this._pos, p.pos) > T.approachRunDist ? T.runSpeed : T.walkSpeed;
         this.pursue(p.pos, speed, dt, nowMs);
-        if (dist(this._pos, p.pos) <= T.stopDist + 0.05) this.arrive(a, nowMs, events);
+        if (dist(this._pos, p.pos) <= T.stopDist + 0.05) this.arrive(a, p.pos, nowMs, events);
         return;
       }
     }
@@ -920,6 +948,7 @@ export class CatBrain {
 
   private arrive(
     a: Extract<Activity, { kind: 'approach' }>,
+    at: Vec2,
     nowMs: number,
     events: CatEvent[],
   ): void {
@@ -934,18 +963,13 @@ export class CatBrain {
         this.demandCooldown.set(a.playerId, nowMs + CAT_TUNING.demandCooldownMs);
         events.push({ type: 'demand', playerId: a.playerId });
         return;
-      case 'welcome':
-        this.activity = {
-          kind: 'welcome',
-          playerId: a.playerId,
-          until: nowMs + CAT_TUNING.welcomeWaitMs,
-        };
-        this.setReaction('rub', CAT_TUNING.rubMs, a.playerId, nowMs);
-        return;
+      case 'rub':
       case 'greet':
-        this.toFree(nowMs);
+        // 걷는 사람에게 비비면 시작하자마자 끊긴다. 멈춰 설 때까지 곁을 따라간다
+        if (!a.still || nowMs - a.still.since < CAT_TUNING.rubStillMs) return;
+        this._facing = Math.atan2(at.x - this._pos.x, at.z - this._pos.z);
         this.setReaction('rub', CAT_TUNING.rubMs, a.playerId, nowMs);
-        events.push({ type: 'meow' });
+        if (a.purpose === 'greet' && a.dodges === 0) events.push({ type: 'meow' });
         return;
     }
   }
@@ -1016,8 +1040,8 @@ export class CatBrain {
     for (const [id, until] of this.demandCooldown) {
       if (until <= nowMs) this.demandCooldown.delete(id);
     }
-    for (const [id, until] of this.welcomeCooldown) {
-      if (until <= nowMs) this.welcomeCooldown.delete(id);
+    for (const [id, until] of this.rubVisitAt) {
+      if (until <= nowMs) this.rubVisitAt.delete(id);
     }
     for (const [id, until] of this.patWindows) {
       if (until < nowMs) this.patWindows.delete(id);

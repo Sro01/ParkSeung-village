@@ -666,13 +666,10 @@ describe('견고함', () => {
       ['requestExclusive', { kind: 'pat' }],
       ['endExclusive', 'x'],
       ['ignoreDemand', [1]],
-      ['holding', { bugeo: 'yes' }],
     ] as const) {
       a.client.send(type, payload);
     }
-    a.client.send('holding', { bugeo: true });
-    await room.waitForMessage('holding');
-    expect(room.members.get(a.id)?.holdingBugeo).toBe(true);
+    await send(a, room, 'ignoreDemand', {});
     expect(room.clients).toHaveLength(1);
   });
 

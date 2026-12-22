@@ -73,7 +73,6 @@ const RATES: Record<MessageType, RateRule> = {
   phrase: { burst: 3, perSec: 1 },
   chat: { burst: 1, perSec: 1000 / CHAT_INTERVAL_MS },
   profile: { burst: 3, perSec: 0.5 },
-  holding: { burst: 5, perSec: 2 },
   interact: { burst: 3, perSec: 2 },
   patResult: { burst: 2, perSec: 1 },
   requestExclusive: { burst: 2, perSec: 0.5 },
@@ -93,7 +92,6 @@ export interface JoinAuth {
   kind: RoomKind;
   map: MapId;
   code: string | null;
-  holdingBugeo: boolean;
 }
 
 /** 서버 메모리에만 두는 주민 정보. 키는 공개 id(세션 id). */
@@ -102,7 +100,6 @@ export interface Member {
   exposed: BodyPart[];
   /** 지금 연결돼 있는지(재접속 유예 중이면 false: 씅질이는 없는 사람으로 본다) */
   connected: boolean;
-  holdingBugeo: boolean;
   moveBudget: number;
   budgetAt: number;
   limits: Record<MessageType, TokenBucket>;
@@ -151,7 +148,7 @@ function authorize(
     // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
     if (openVillageRoom(code, o.map)?.hasReachedMaxClients()) throw joinError('VILLAGE_FULL');
   }
-  return { ...o, nickname, code, holdingBugeo: o.holdingBugeo ?? false };
+  return { ...o, nickname, code };
 }
 
 // 친구 마을 코드 → 열려 있는 방들(박승마을·101동). 점수 알림과 정원 검사에 쓴다.
@@ -281,9 +278,6 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       player.level = msg.level;
       member.exposed = exposedParts(msg.outfit);
     });
-    this.handle('holding', (_client, member, _player, msg) => {
-      member.holdingBugeo = msg.bugeo;
-    });
     this.handle('interact', (client, _member, _player, msg, now) => {
       this.cat.interact(client.sessionId, msg.interaction, now);
     });
@@ -312,7 +306,6 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         pos: { x: p.x, z: p.z },
         level: p.level,
         exposed: member.exposed,
-        holdingBugeo: member.holdingBugeo,
       });
     }
     this.cat.tick(this.now(), views);
@@ -383,7 +376,6 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       playerId: auth.playerId,
       exposed: exposedParts(auth.outfit),
       connected: true,
-      holdingBugeo: auth.holdingBugeo,
       moveBudget: 0,
       budgetAt: now,
       limits: createLimits(now),

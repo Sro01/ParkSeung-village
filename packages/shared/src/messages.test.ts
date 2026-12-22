@@ -197,22 +197,6 @@ describe('씅질이 메시지', () => {
     expect(clientMessageSchemas.ignoreDemand.safeParse(null).success).toBe(true);
     expect(clientMessageSchemas.ignoreDemand.safeParse('x').success).toBe(false);
   });
-
-  test('북어 들기 신고, 입장 옵션의 holdingBugeo는 선택', () => {
-    expect(clientMessageSchemas.holding.safeParse({ bugeo: true }).success).toBe(true);
-    expect(clientMessageSchemas.holding.safeParse({ bugeo: 'yes' }).success).toBe(false);
-    const base = {
-      kind: 'public',
-      map: 'parkseung',
-      playerId: 'p1',
-      nickname: '주민',
-      gender: 'male',
-      outfit: DEFAULT_OUTFIT,
-      level: 1,
-    };
-    expect(joinOptionsSchema.safeParse(base).success).toBe(true);
-    expect(joinOptionsSchema.parse({ ...base, holdingBugeo: true }).holdingBugeo).toBe(true);
-  });
 });
 
 describe('반전·101동', () => {

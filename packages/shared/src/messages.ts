@@ -76,8 +76,6 @@ export const joinOptionsSchema = z.object({
   gender: z.enum(GENDERS),
   outfit: outfitSchema,
   level: levelSchema,
-  /** 북어를 손에 들고 있는지(기기 저장 신고). 3단계 이상이면 씅질이가 먼저 다가온다 */
-  holdingBugeo: z.boolean().optional(),
 });
 export type JoinOptions = z.infer<typeof joinOptionsSchema>;
 
@@ -126,7 +124,6 @@ export const clientMessageSchemas = {
     gender: z.enum(GENDERS).optional(),
   }),
   /** 북어를 들었는지 바뀔 때 */
-  holding: z.object({ bugeo: z.boolean() }),
   interact: z.object({ interaction: z.enum(INTERACTION_IDS) }),
   /** 궁디팡팡 연타 결과(추격 해제·요구 달래기) */
   patResult: z
