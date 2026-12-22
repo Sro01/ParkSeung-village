@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import type * as netRoom from '../src/net/room';
-import { probe, walkTo as walk } from './helpers';
+import { markHintsSeen, probe, walkTo as walk } from './helpers';
 
 // 실제 서버: 친구 마을을 9판까지 채운 뒤 A가 궁디팡팡 챌린지 한 판을 끝내면(10판째) A·B 모두 반전 연출을 보고,
 // A는 포털로 101동에 갔다 돌아오며, 반전 뒤 처음 온 C는 혼자 연출을 본다.
@@ -59,6 +59,7 @@ async function resident(browser: Browser, nickname: string) {
       updatedAt: 1,
     },
   );
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return { page, errors };

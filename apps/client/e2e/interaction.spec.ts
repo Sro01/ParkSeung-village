@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { INTERACT_RANGE } from '@psv/shared';
+import { markHintsSeen } from './helpers';
 
 // 실제 서버에 붙어 씅질이에게 걸어가 메뉴 → 북어 드리기 → 궁디팡팡 연타까지 화면 조작으로 한다.
 // 씅질이가 돌아다니므로 개발 서버의 탐침(window.__psvSandbox)으로 위치를 읽어 키보드로 따라간다.
@@ -65,6 +66,7 @@ async function resident(browser: Browser, nickname: string) {
       updatedAt: 1,
     },
   );
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return { page, errors };

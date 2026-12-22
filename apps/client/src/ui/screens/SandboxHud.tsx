@@ -25,6 +25,7 @@ import { useSessionStore } from '@/store/session';
 import { ActionButton } from '@/ui/components/ActionButton';
 import { HudChip, HudChipSep } from '@/ui/components/HudChip';
 import { IconButton } from '@/ui/components/IconButton';
+import { HintBubble } from '@/ui/hints/HintBubble';
 import { ListRow } from '@/ui/components/ListRow';
 import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
 import { AffinityBar } from './AffinityBar';
@@ -39,6 +40,7 @@ import { VillageChip } from './VillagePanel';
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
  * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩, 오른쪽 위 미니맵, 오른쪽 아래 채팅 버튼.
  * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
+ * 처음 안내 말풍선은 왼쪽 위 칩 아래에 잠깐 뜬다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
  */
 export function SandboxHud() {
@@ -75,6 +77,7 @@ export function SandboxHud() {
           <InfoChip />
         </div>
         <VillageChip />
+        <HintBubble />
       </div>
       {/* 서랍이 오른쪽을 덮는 동안은 같은 자리의 미니맵을 내린다(펼침 상태는 그대로) */}
       {!menuOpen && (

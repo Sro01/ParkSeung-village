@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { pressMenuItem } from './helpers';
+import { markHintsSeen, pressMenuItem } from './helpers';
 
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t24';
 mkdirSync(SHOTS, { recursive: true });
@@ -48,6 +48,7 @@ test.beforeEach(async ({ page }) => {
       localStorage.setItem('psv.progress.v1', JSON.stringify(p));
     }
   }, progress);
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
 });
 

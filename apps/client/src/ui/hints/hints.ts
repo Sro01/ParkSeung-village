@@ -1,0 +1,52 @@
+import { CHASE_GIVEUP_MS, STATUE_DAILY_BUGEO, type RoomKind } from '@psv/shared';
+import type { SceneStatus } from '@/store/catFlow';
+
+export interface HintContext {
+  kind: RoomKind;
+  status: SceneStatus;
+}
+
+export interface Hint {
+  /** 기기에 "봤다"로 남는 값이라 바꾸면 다시 뜬다 */
+  id: string;
+  text: string;
+  /** 지금이 그 순간인지 */
+  when(ctx: HintContext): boolean;
+  /** 떠 있는 다른 안내를 밀어내고 먼저 뜬다 */
+  urgent?: boolean;
+}
+
+/** 처음 겪는 순간 안내. 말풍선과 설정의 도움말이 이 목록을 그대로 쓰고, 순간이 겹치면 앞의 것부터 뜬다 */
+export const HINTS: readonly Hint[] = [
+  {
+    id: 'firstEnter',
+    text: '이장님 씅질이를 찾아가 보세요. 가까이 가면 큰 버튼이 생겨요',
+    when: () => true,
+  },
+  {
+    id: 'nearCat',
+    text: '씅질이와 놀아 주면 친밀도가 쌓이고, 단계가 오르면 할 수 있는 게 늘어나요',
+    when: ({ status }) => status.nearCat && !status.chased,
+  },
+  {
+    id: 'firstChase',
+    text: `이장님이 쫓아와요! 북어를 드리고 궁디팡팡 하거나, 다른 주민이 대신 북어를 드리거나, ${CHASE_GIVEUP_MS / 1000}초 버티면 풀려요`,
+    when: ({ status }) => status.chased,
+    urgent: true,
+  },
+  {
+    id: 'statue',
+    text: `광장의 이장님 석상에서 ‘북어 받기’를 누르면 매일 북어 ${STATUE_DAILY_BUGEO}개를 받아요`,
+    when: ({ status }) => status.statue,
+  },
+  {
+    id: 'minigameGate',
+    text: '미니게임을 한 판 마치면 북어를 받고, 친구 마을이 있으면 장식이 하나씩 생겨요',
+    when: ({ status }) => status.entrance !== null && !status.chased,
+  },
+  {
+    id: 'friendVillage',
+    text: '왼쪽 위 ‘우리 마을’ 칩을 누르면 마을이 얼마나 꾸며졌는지 볼 수 있어요',
+    when: ({ kind }) => kind === 'friend',
+  },
+];

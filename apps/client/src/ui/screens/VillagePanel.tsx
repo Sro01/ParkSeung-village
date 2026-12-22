@@ -1,4 +1,6 @@
 import { VILLAGE_DECORATIONS, VILLAGE_REVEAL_PLAYS } from '@psv/shared';
+import { useEffect } from 'react';
+import { useSandboxHud } from '@/store/hud';
 import { useRoomStore, leaveRoom } from '@/store/room';
 import { cn } from '@/ui/cn';
 import { HUD_CHIP } from '@/ui/components/HudChip';
@@ -55,6 +57,10 @@ export function VillageChip() {
   const kind = useRoomStore((s) => s.kind);
   const count = useRoomStore((s) => s.decorationCount);
   const revealed = useRoomStore((s) => s.revealed);
+  const open = useSandboxHud((s) => s.villageOpen);
+  const setOpen = useSandboxHud((s) => s.setVillageOpen);
+  // 패널을 연 채 화면이 바뀌면 열림 값이 남아 처음 안내가 계속 막힌다
+  useEffect(() => () => setOpen(false), [setOpen]);
   if (kind === 'public') {
     return (
       <button type="button" data-ui className={CHIP_BUTTON} onClick={() => void leaveRoom()}>
@@ -65,7 +71,7 @@ export function VillageChip() {
   if (kind !== 'friend') return null;
   const shown = Math.min(count, TOTAL);
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <button
           type="button"

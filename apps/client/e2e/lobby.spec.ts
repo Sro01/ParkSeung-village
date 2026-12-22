@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { pressMenuItem } from './helpers';
+import { markHintsSeen, pressMenuItem } from './helpers';
 
 // 실제 서버(playwright.config의 두 번째 webServer)에 붙는다. 주민마다 다른 playerId를 쓴다.
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t18b';
@@ -52,6 +52,7 @@ async function resident(browser: Browser, nickname: string): Promise<Page> {
       localStorage.setItem('psv.progress.v1', JSON.stringify(p));
     }
   }, progressFor(nickname));
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return page;

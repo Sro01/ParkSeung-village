@@ -13,6 +13,7 @@ import { issueTransferCode, useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { GameButton } from '@/ui/components/GameButton';
 import { toast } from '@/ui/components/Toast';
+import { HINTS } from '@/ui/hints/hints';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/ui/shadcn/dialog';
 import { Slider } from '@/ui/shadcn/slider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
@@ -33,13 +34,16 @@ export function Settings() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="w-[min(40rem,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-2rem))] gap-2 p-4">
           <DialogTitle>설정</DialogTitle>
-          <DialogDescription className="sr-only">소리, 내 정보, 이전 코드</DialogDescription>
+          <DialogDescription className="sr-only">
+            소리, 내 정보, 이전 코드, 도움말
+          </DialogDescription>
           <Tabs defaultValue="sound" orientation="vertical" className="flex-row gap-4">
             <TabsList className="h-fit shrink-0 flex-col">
               <TabsTrigger value="sound">소리</TabsTrigger>
               <TabsTrigger value="profile">내 정보</TabsTrigger>
               <TabsTrigger value="transfer">이전 코드</TabsTrigger>
               <TabsTrigger value="home">홈 화면</TabsTrigger>
+              <TabsTrigger value="help">도움말</TabsTrigger>
             </TabsList>
             <div className="min-w-0 flex-1">
               <TabsContent value="sound">
@@ -57,6 +61,9 @@ export function Settings() {
               </TabsContent>
               <TabsContent value="home">
                 <HomeScreenGuide />
+              </TabsContent>
+              <TabsContent value="help">
+                <HelpList />
               </TabsContent>
             </div>
           </Tabs>
@@ -235,5 +242,24 @@ function HomeScreenGuide() {
         </span>
       </p>
     </div>
+  );
+}
+
+/** 마을에서 한 번씩 뜨는 안내를 다시 본다 */
+function HelpList() {
+  return (
+    <ul
+      aria-label="도움말"
+      className="flex max-h-60 touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain"
+    >
+      {HINTS.map((h) => (
+        <li
+          key={h.id}
+          className="rounded-ui border border-line px-3 py-1.5 text-body font-medium break-keep"
+        >
+          {h.text}
+        </li>
+      ))}
+    </ul>
   );
 }

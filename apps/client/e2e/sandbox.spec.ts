@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { probe, walkTo } from './helpers';
+import { markHintsSeen, probe, walkTo } from './helpers';
 
 // 실제 서버(playwright.config의 두 번째 webServer)에 붙어 3D 샌드박스를 두 주민이 함께 쓴다.
 // 위치는 화면에 보이는 것(상대 이름표의 화면 좌표)으로만 확인한다.
@@ -58,6 +58,7 @@ async function resident(browser: Browser, nickname: string, gender: 'male' | 'fe
     },
     progressFor(nickname, gender),
   );
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return { page, errors };

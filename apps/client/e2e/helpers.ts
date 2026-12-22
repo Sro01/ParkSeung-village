@@ -1,4 +1,16 @@
 import { expect, type Page } from '@playwright/test';
+import { PREFS_KEY } from '../src/store/prefs';
+import { HINTS } from '../src/ui/hints/hints';
+
+/** 처음 안내 말풍선이 시험을 가리지 않게 모두 본 것으로 둔다(다른 설정은 그대로). page.goto 전에 부른다 */
+export const markHintsSeen = (page: Page) =>
+  page.addInitScript(
+    ({ key, ids }) => {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as object;
+      localStorage.setItem(key, JSON.stringify({ ...saved, seenHints: ids }));
+    },
+    { key: PREFS_KEY, ids: HINTS.map((h) => h.id) },
+  );
 
 /**
  * 보조 기능(옷장·도감·랭킹·설정·나가기)을 누른다. 샌드박스 HUD에서는 이것들이 "메뉴" 서랍 안에 접혀 있으므로

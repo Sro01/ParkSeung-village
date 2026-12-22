@@ -118,6 +118,8 @@ export interface SandboxHudState {
   chatOpen: boolean;
   /** 보조 기능(옷장·도감·랭킹·설정·나가기)을 접어 둔 오른쪽 서랍 */
   menuOpen: boolean;
+  /** 친구 마을 발전도 패널 */
+  villageOpen: boolean;
   minimapExpanded: boolean;
   /** 3D 씬 준비 상태(방 입장과 함께 만들고 방을 나가면 해제) */
   scene: 'idle' | 'loading' | 'ready' | 'error';
@@ -131,6 +133,7 @@ export interface SandboxHudState {
   travel: MapId | null;
   setChatOpen(open: boolean): void;
   setMenuOpen(open: boolean): void;
+  setVillageOpen(open: boolean): void;
   setMinimapExpanded(expanded: boolean): void;
   setPlayerMenu(menu: { id: string; nickname: string } | null): void;
 }
@@ -138,6 +141,7 @@ export interface SandboxHudState {
 export const useSandboxHud = create<SandboxHudState>()((set) => ({
   chatOpen: false,
   menuOpen: false,
+  villageOpen: false,
   minimapExpanded: false,
   scene: 'idle',
   action: null,
@@ -146,6 +150,7 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   travel: null,
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setMenuOpen: (menuOpen) => set({ menuOpen }),
+  setVillageOpen: (villageOpen) => set({ villageOpen }),
   setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
   setPlayerMenu: (playerMenu) => set({ playerMenu }),
 }));

@@ -8,19 +8,27 @@ interface Prefs {
   cameraDistance: number;
   /** 최근 씅질이 찾기에서 숨었던 자리(map.hideSpots 인덱스) */
   recentHideSpots: number[];
+  /** 이미 본 처음 안내의 id */
+  seenHints: string[];
 }
 
 interface PrefsState extends Prefs {
   set<K extends keyof Prefs>(key: K, value: Prefs[K]): void;
 }
 
-const DEFAULTS: Prefs = { showBiteMarks: true, cameraDistance: 6.5, recentHideSpots: [] };
+const DEFAULTS: Prefs = {
+  showBiteMarks: true,
+  cameraDistance: 6.5,
+  recentHideSpots: [],
+  seenHints: [],
+};
 
 const VALID: { [K in keyof Prefs]: (v: unknown) => v is Prefs[K] } = {
   showBiteMarks: (v): v is boolean => typeof v === 'boolean',
   cameraDistance: (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0,
   recentHideSpots: (v): v is number[] =>
     Array.isArray(v) && v.every((i) => Number.isInteger(i) && (i as number) >= 0),
+  seenHints: (v): v is string[] => Array.isArray(v) && v.every((i) => typeof i === 'string'),
 };
 
 const KEYS = Object.keys(DEFAULTS) as (keyof Prefs)[];

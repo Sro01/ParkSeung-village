@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { pressMenuItem, probe, walkTo } from './helpers';
+import { markHintsSeen, pressMenuItem, probe, walkTo } from './helpers';
 
 // PC(마우스·키보드, 터치 없음): 온보딩부터 샌드박스 HUD까지 마우스 클릭만으로 갈 수 있어야 한다.
 // 3D 무대가 뜬 뒤에도 버튼 위 클릭이 카메라 드래그에 삼켜지지 않는지, 빈 화면 드래그는 여전히 카메라를 돌리는지 본다.
@@ -45,6 +45,7 @@ test('PC: 마우스 클릭만으로 온보딩·로비를 지나 샌드박스에�
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('psv.pwaHintSeen', '1'));
+  await markHintsSeen(page);
   await page.goto('/?mute=1');
 
   // 온보딩: 닉네임은 키보드로, 나머지는 마우스 클릭만
