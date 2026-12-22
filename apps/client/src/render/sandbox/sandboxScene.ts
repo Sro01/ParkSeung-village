@@ -45,6 +45,8 @@ import {
   sameStatus,
   stepPlayer,
   turnToward,
+  wrapAngle,
+  yawToCat,
   wailIntervalMs,
   type SceneStatus,
 } from './sandboxRules';
@@ -62,6 +64,8 @@ export interface SandboxHooks {
   setStatus(status: SceneStatus): void;
   /** 행동 키(E·Space) */
   pressAction(): void;
+  /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
+  isPatting(): boolean;
   /** 땅의 북어를 주웠다 */
   pickBugeo(count: number): void;
   /** 초당 약 7번 */
@@ -204,6 +208,9 @@ export async function createSandbox(
     cat: null as Vec2 | null,
   };
   let ry = START_YAW[map.id] + Math.PI;
+  // 상호작용이 시작될 때 한 번 켜지고, 씅질이 쪽으로 다 돌았거나 걸으면 꺼진다
+  let facingCat = false;
+  let patting = false;
   let speed = 0;
   let selfId: string | null = null;
   let snapPending = true;
@@ -424,6 +431,8 @@ export async function createSandbox(
     handle.onEvent('interactResult', (r) => {
       const clip = r.ok ? INTERACTION_CLIPS[r.interaction] : null;
       if (clip) me.play(clip);
+      // 물리거나 하악질을 당한 것도 만지려고 손을 뻗은 것이다
+      if (r.ok || r.reason === 'bitten' || r.reason === 'hissed') facingCat = true;
     }),
     cat.onStateChange((state) => {
       if (state === 'demand') meow('demand', catPos);
@@ -512,8 +521,18 @@ export async function createSandbox(
       const max = PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1);
       stepPlayer(map, pos, dir, max, dt, next);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
-      if (moved > 1e-4)
-        ry = turnToward(ry, Math.atan2(dir.x, dir.z), 1 - Math.exp(-dt / TURN_TAU_MS));
+      const turn = 1 - Math.exp(-dt / TURN_TAU_MS);
+      const wasPatting = patting;
+      patting = hooks.isPatting();
+      if (patting && !wasPatting) facingCat = true;
+      if (moved > 1e-4) {
+        facingCat = false;
+        ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
+      } else if (facingCat) {
+        const yaw = yawToCat(pos, catPos);
+        if (yaw !== null) ry = turnToward(ry, yaw, turn);
+        if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingCat = false;
+      }
       if (dt > 0) speed += (moved / (dt / 1000) - speed) * (1 - Math.exp(-dt / SPEED_TAU_MS));
       pos.x = next.x;
       pos.z = next.z;

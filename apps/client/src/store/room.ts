@@ -21,6 +21,7 @@ import {
   pressSandboxAction,
   setSceneStatus,
   showToast,
+  useCatStore,
 } from './cat';
 import { decorationToast, revealDecision } from './catFlow';
 import { drawSandboxMinimap, useSandboxHud } from './hud';
@@ -156,6 +157,7 @@ function openSandbox(h: RoomHandle): void {
         },
         setStatus: setSceneStatus,
         pressAction: pressSandboxAction,
+        isPatting: () => useCatStore.getState().patMash !== null,
         pickBugeo: pickGroundBugeo,
         drawMinimap: drawSandboxMinimap,
         toggleMinimap: () => {

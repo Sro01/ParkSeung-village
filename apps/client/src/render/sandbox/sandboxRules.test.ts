@@ -20,6 +20,7 @@ import {
   stepPlayer,
   turnToward,
   wailIntervalMs,
+  yawToCat,
 } from './sandboxRules';
 
 const map = MAPS.parkseung;
@@ -91,6 +92,14 @@ describe('entranceNear', () => {
     expect(entranceNear(map, { x: 50, z: 20 })).toBeNull();
     expect(entranceNear(map, { x: 95, z: 33.5 - ENTRANCE_RADIUS - 0.1 })).toBeNull();
     expect(entranceNear(MAPS.dong101, { x: 24, z: 58 })).toBeNull();
+  });
+});
+
+describe('yawToCat', () => {
+  it('+Z가 0, +X가 π/2. 안겨 있거나 무릎 위면 방향이 없다', () => {
+    expect(yawToCat({ x: 1, z: 1 }, { x: 1, z: 3 })).toBeCloseTo(0);
+    expect(yawToCat({ x: 1, z: 1 }, { x: 3, z: 1 })).toBeCloseTo(Math.PI / 2);
+    expect(yawToCat({ x: 1, z: 1 }, { x: 1, z: 1 })).toBeNull();
   });
 });
 

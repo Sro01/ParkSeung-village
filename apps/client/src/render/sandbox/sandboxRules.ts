@@ -66,11 +66,21 @@ export function stepPlayer(
   return out;
 }
 
-const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** 바라보는 방향(ry)을 목표 쪽으로 최단 경로로 k만큼 돌린다. 결과는 [-π, π](서버는 ±2π 밖의 move를 버린다) */
 export function turnToward(from: number, to: number, k: number): number {
   return wrapAngle(from + wrapAngle(to - from) * k);
+}
+
+// 안겨 있거나 무릎·배 위면 같은 자리라 바라볼 방향이 없다
+const FACE_MIN_DIST = 0.3;
+
+/** 내 자리에서 씅질이를 바라보는 방향. 몸에 붙어 있으면 null */
+export function yawToCat(me: Vec2, cat: Vec2): number | null {
+  const dx = cat.x - me.x;
+  const dz = cat.z - me.z;
+  return Math.hypot(dx, dz) < FACE_MIN_DIST ? null : Math.atan2(dx, dz);
 }
 
 /** 미니게임 입구 아치 가운데에서 이 거리 안이면 행동 버튼이 "○○ 시작"이 된다 */
