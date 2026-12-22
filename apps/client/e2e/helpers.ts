@@ -1,5 +1,4 @@
 import { expect, type Page } from '@playwright/test';
-import { PLAYER_WALK_SPEED } from '@psv/shared';
 
 /**
  * 보조 기능(옷장·도감·랭킹·설정·나가기)을 누른다. 샌드박스 HUD에서는 이것들이 "메뉴" 서랍 안에 접혀 있으므로
@@ -35,12 +34,9 @@ export const WALK_KEYS = {
   dong101: { px: 'KeyD', nx: 'KeyA', pz: 'KeyS', nz: 'KeyW' },
 } as const;
 
-// 이만큼 남으면 키를 떼고 짧게 눌러 가며 맞춘다(탐침 한 번에 걷기 속도의 0.1~0.2초만큼 가므로 계속 누르면 목표를 지나친다)
-const PULSE_FROM = 1.5;
-
 interface WalkOptions {
   map?: keyof typeof WALK_KEYS;
-  /** 이 거리 안이면 도착. 느린 프레임에서는 짧게 눌러도 1m 남짓 가므로 1m보다 좁게 잡으면 지나쳐 맴돈다 */
+  /** 이 거리 안이면 도착 */
   radius?: number;
   /** 약 1초마다 부른다. 쓴 시간은 상한에서 빼 준다(씅질이를 달래는 일 등) */
   onTick?: () => Promise<void>;
@@ -49,93 +45,81 @@ interface WalkOptions {
 }
 
 /**
- * 키보드로 목표 지점까지 걷는다. 멀 때는 키를 누른 채 가고, 가까워지면 한 축씩 짧게 눌러 맞춘다.
- * 막혀 움직이지 못하면 목표 방향의 직교 축으로 잠깐 비켜 선다
+ * 페이지 안에서 프레임마다 위치를 보며 최대 1초 걷고 도착했는지 돌려준다.
+ * 밖에서 키를 누르고 떼면 화면이 느릴 때 왕복이 1초를 넘겨 목표를 몇 m씩 지나쳐 맴돈다
  */
+const walkSlice = (
+  page: Page,
+  target: { x: number; z: number },
+  radius: number,
+  keys: (typeof WALK_KEYS)[keyof typeof WALK_KEYS],
+) =>
+  page.evaluate(
+    async ({ target, radius, keys }) => {
+      const w = window as Window & { __psvSandbox?: () => WalkProbe };
+      const held = new Set<string>();
+      const setKeys = (want: string[]) => {
+        const send = (type: 'keydown' | 'keyup', code: string) =>
+          document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+        for (const k of [...held]) {
+          if (want.includes(k)) continue;
+          held.delete(k);
+          send('keyup', k);
+        }
+        for (const k of want) {
+          if (held.has(k)) continue;
+          held.add(k);
+          send('keydown', k);
+        }
+      };
+      const until = performance.now() + 1000;
+      let last: WalkProbe | null = null;
+      let lastMovedAt = performance.now();
+      try {
+        while (performance.now() < until) {
+          const p = w.__psvSandbox?.();
+          if (!p) throw new Error('샌드박스 씬이 없다');
+          const dx = target.x - p.x;
+          const dz = target.z - p.z;
+          if (Math.hypot(dx, dz) <= radius) return true;
+          if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) {
+            last = p;
+            lastMovedAt = performance.now();
+          } else if (performance.now() - lastMovedAt > 500) {
+            // 막혔으면 목표 방향의 직교 축으로 잠깐 비켜 선다
+            setKeys([Math.abs(dx) > Math.abs(dz) ? keys.nz : keys.px]);
+            await new Promise((r) => setTimeout(r, 600));
+            return false;
+          }
+          const want: string[] = [];
+          if (Math.abs(dx) > 0.3) want.push(dx > 0 ? keys.px : keys.nx);
+          if (Math.abs(dz) > 0.3) want.push(dz > 0 ? keys.pz : keys.nz);
+          setKeys(want);
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        return false;
+      } finally {
+        setKeys([]);
+      }
+    },
+    { target, radius, keys },
+  );
+
+/** 이동 키로 목표 지점까지 걷는다 */
 export async function walkTo(page: Page, target: { x: number; z: number }, opts: WalkOptions = {}) {
-  const km = WALK_KEYS[opts.map ?? 'parkseung'];
-  const radius = opts.radius ?? 1;
-  const held = new Set<string>();
-  const setKeys = async (want: Set<string>) => {
-    for (const k of [...held]) {
-      if (want.has(k)) continue;
-      held.delete(k);
-      await page.keyboard.up(k);
-    }
-    for (const k of want) {
-      if (held.has(k)) continue;
-      held.add(k);
-      await page.keyboard.down(k);
-    }
-  };
-  let last: WalkProbe | null = null;
-  let lastMovedAt = Date.now();
+  const keys = WALK_KEYS[opts.map ?? 'parkseung'];
   let deadline = Date.now() + 60_000;
-  let tickedAt = 0;
-  let pulseStuck = 0;
-  try {
-    while (Date.now() < deadline) {
-      if (opts.onTick && Date.now() - tickedAt > 1000) {
-        await setKeys(new Set());
-        const t0 = Date.now();
-        await opts.onTick();
-        tickedAt = Date.now();
-        deadline += tickedAt - t0;
-        last = null;
-        lastMovedAt = tickedAt;
-      }
-      const p = await probe(page);
-      if (!p) throw new Error('샌드박스 씬이 없다');
-      const dx = target.x - p.x;
-      const dz = target.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= radius) return p;
-      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 0.3) {
-        last = p;
-        lastMovedAt = Date.now();
-      } else if (Date.now() - lastMovedAt > 1200) {
-        await setKeys(new Set([Math.abs(dx) > Math.abs(dz) ? km.nz : km.px]));
-        await page.waitForTimeout(600);
-        await setKeys(new Set());
-        last = null;
-        continue;
-      }
-      const need: { key: string; m: number }[] = [];
-      if (Math.abs(dx) > 0.15) need.push({ key: dx > 0 ? km.px : km.nx, m: Math.abs(dx) });
-      if (Math.abs(dz) > 0.15) need.push({ key: dz > 0 ? km.pz : km.nz, m: Math.abs(dz) });
-      if (dist > PULSE_FROM) {
-        await setKeys(new Set(need.map((n) => n.key)));
-        await page.waitForTimeout(50);
-        continue;
-      }
-      // 먼 축부터 그 거리만큼의 시간만 누른다
-      need.sort((a, b) => b.m - a.m);
-      const first = need[0];
-      if (!first) return p;
-      await setKeys(new Set([first.key]));
-      await page.waitForTimeout(
-        Math.max(40, Math.min(400, (first.m / PLAYER_WALK_SPEED) * 1000 * 0.85)),
-      );
-      await setKeys(new Set());
-      await page.waitForTimeout(120);
-      // 짧게 눌렀는데 세 번 연속 거의 못 움직였으면 막힌 것이다
-      const after = await probe(page);
-      pulseStuck = after && Math.hypot(after.x - p.x, after.z - p.z) < 0.05 ? pulseStuck + 1 : 0;
-      if (pulseStuck >= 3) {
-        pulseStuck = 0;
-        await setKeys(new Set([Math.abs(dx) > Math.abs(dz) ? km.nz : km.px]));
-        await page.waitForTimeout(600);
-        await setKeys(new Set());
-      }
-      last = null;
-      lastMovedAt = Date.now();
+  while (Date.now() < deadline) {
+    if (opts.onTick) {
+      const t0 = Date.now();
+      await opts.onTick();
+      deadline += Date.now() - t0;
     }
-    const at = await probe(page);
-    const extra = opts.describe ? `, ${await opts.describe()}` : '';
-    throw new Error(
-      `(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)})${extra}`,
-    );
-  } finally {
-    await setKeys(new Set());
+    if (await walkSlice(page, target, opts.radius ?? 1, keys)) return;
   }
+  const at = await probe(page);
+  const extra = opts.describe ? `, ${await opts.describe()}` : '';
+  throw new Error(
+    `(${target.x}, ${target.z})까지 걷지 못했다: 위치 (${at?.x.toFixed(1)}, ${at?.z.toFixed(1)})${extra}`,
+  );
 }
