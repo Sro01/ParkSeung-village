@@ -125,6 +125,8 @@ export function SandboxHud() {
       <FurnitureShop />
       <SceneNotice />
       <ReconnectNotice className="bottom-(--edge)" />
+      {/* 날아가는 코인이 담기는 곳. 키가 있어야 연출·꾸미기로 바뀔 때 다시 쓰이지 않고 함께 사라진다 */}
+      <div key="coin-layer" data-coin-layer />
     </div>
   );
 }
@@ -146,7 +148,9 @@ function InfoChip() {
         {playerCount}명
       </span>
       <HudChipSep />
-      <span aria-label={`씅코인 ${coin}개`}>🪙 {coin}</span>
+      <span data-coin-chip aria-label={`씅코인 ${coin}개`}>
+        🪙 {coin}
+      </span>
       <span aria-label={`북어 ${bugeo}개`}>🐟 {bugeo}</span>
     </HudChip>
   );
@@ -242,7 +246,7 @@ function ActionArea() {
   if (mashing || !action) return null;
   const Icon = ACTION_ICONS[action.kind];
   return (
-    <div className="absolute right-(--edge) bottom-(--edge)">
+    <div data-coin-source="action" className="absolute right-(--edge) bottom-(--edge)">
       <ActionButton
         data-ui
         className="pointer-events-auto"

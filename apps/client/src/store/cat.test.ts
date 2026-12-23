@@ -21,6 +21,8 @@ import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
 
 vi.mock('@/audio/audio', () => ({ purr: vi.fn() }));
+const flyCoins = vi.hoisted(() => vi.fn());
+vi.mock('@/render/coinFly', () => ({ flyCoins }));
 vi.mock('@/persistence/backupSync', () => ({
   scheduleBackup: vi.fn(),
   cancelPendingBackup: vi.fn(),
@@ -76,6 +78,7 @@ beforeEach(() => {
   net = fakeHandle();
   useHouseStore.setState(EMPTY_HOUSE, true);
   travel.mockClear();
+  flyCoins.mockClear();
   unbind = bindCatFlow(net.handle, travel);
 });
 afterEach(() => {
@@ -386,5 +389,25 @@ describe('씅질이 흐름 저장소', () => {
     setSceneStatus({ ...EMPTY_STATUS, statue: true });
     useProgressStore.getState().update((p) => ({ ...p, statueDay: '2999-01-01' }));
     expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: true });
+  });
+
+  test('코인 연출은 석상과 단계 상승 보너스에서만 부른다', () => {
+    // 구매·백업 흡수처럼 잔액만 바뀌는 일
+    useProgressStore.getState().update((p) => ({ ...p, coin: 120 }));
+    useProgressStore
+      .getState()
+      .update((p) => ({ ...p, coin: 20, ownedItems: [...p.ownedItems, HOUSE_ITEM_ID] }));
+    net.emit('affinityGrant', { source: 'pat' });
+    expect(flyCoins).not.toHaveBeenCalled();
+
+    setSceneStatus({ ...EMPTY_STATUS, statue: true });
+    pressSandboxAction();
+    pressSandboxAction();
+    expect(flyCoins.mock.calls).toEqual([['action', 5]]);
+
+    flyCoins.mockClear();
+    useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 38 }));
+    net.emit('affinityGrant', { source: 'petHead' });
+    expect(flyCoins.mock.calls).toEqual([['card', 2]]);
   });
 });

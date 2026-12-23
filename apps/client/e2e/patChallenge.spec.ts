@@ -115,14 +115,18 @@ test('궁디팡팡 챌린지: 카운트다운 → 연타 → 결과·랭킹 → 
     },
   ]);
   await expect(page.getByText('신기록!')).toBeVisible();
-  await expect(page.getByText('+1')).toBeVisible();
+  // 30회는 첫 기준(150회)에 못 닿는다: 코인 없이 기록만 남는다
+  const coinTiers = page.getByRole('list', { name: '씅코인 기준' });
+  await expect(page.getByTestId('result-coin')).toHaveText('🪙 +0');
+  await expect(coinTiers).toContainText('150회 1개');
+  await expect(coinTiers).not.toContainText('✓');
   const me = page.locator('li[data-me]');
   await expect(me).toContainText('팡팡러');
   await expect(me).toContainText('#cd34');
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}'),
   );
-  expect(saved).toMatchObject({ coin: 4, bestScores: { patChallenge: 30 } });
+  expect(saved).toMatchObject({ coin: 3, bestScores: { patChallenge: 30 } });
 
   // 결과 화면의 모든 버튼이 노치·홈 막대 밖으로 나가지 않는다
   for (const box of await page
@@ -162,15 +166,26 @@ test('도중에 나가면 기록을 보내지 않고 돌아간다', async ({ pag
   expect(submitted).toBe(0);
 });
 
-test('서버에 못 보내도 기록은 기기에 남고 안내한다', async ({ page }) => {
+test('서버에 못 보내도 기록과 씅코인은 기기에 남고 안내한다', async ({ page }) => {
   await page.goto('/?minigame=patChallenge');
   await playRound(page, 5, 0);
-  await expect(page.getByTestId('result-score')).toHaveText('5회', { timeout: 15_000 });
+  // 10초 안에 150회를 손가락으로 하나씩 채울 수 없어 화면에 pointerdown을 직접 낸다
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    for (let i = 0; i < 150; i++) {
+      canvas?.dispatchEvent(
+        new PointerEvent('pointerdown', { pointerId: 100 + i, pointerType: 'touch' }),
+      );
+    }
+  });
+  await expect(page.getByTestId('result-score')).toHaveText('155회', { timeout: 15_000 });
+  await expect(page.getByTestId('result-coin')).toHaveText('🪙 +1');
+  await expect(page.getByRole('list', { name: '씅코인 기준' })).toContainText('150회 1개 ✓');
   await expect(page.getByText('기록은 이 기기에만 남았어요')).toBeVisible();
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}'),
   );
-  expect(saved).toMatchObject({ coin: 4, bestScores: { patChallenge: 5 } });
+  expect(saved).toMatchObject({ coin: 4, bestScores: { patChallenge: 155 } });
 });
 
 test('로비의 랭킹 버튼: 게임·범위 탭, 내 줄 강조, 씅질이 찾기 오늘/누적', async ({ page }) => {

@@ -227,3 +227,41 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   expect(a.errors).toEqual([]);
   await a.page.context().close();
 });
+
+test('석상에서 씅코인을 받으면 코인이 위쪽 칩으로 날아가고 연출 요소는 지워진다', async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
+  test.setTimeout(120_000);
+  const { page, errors } = await resident(browser, '석상지기', 'female');
+  await page.getByRole('button', { name: '마을 만들기' }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
+  await expect(page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
+  await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
+  await walkTo(page, { x: 80, z: 20 }, { radius: 1.5 });
+  await walkTo(page, { x: 83.5, z: 16.5 }, { radius: 0.7 });
+  const claim = page.getByRole('button', { name: '씅코인 받기' });
+  await expect(claim).toBeEnabled({ timeout: 30_000 });
+  // 연출은 1초 남짓이라 만들어진 요소를 생기는 순간 적어 둔다
+  await page.evaluate(() => {
+    const w = window as Window & { __coinFx?: string[] };
+    w.__coinFx = [];
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.dataset.coinFx) {
+            w.__coinFx?.push(node.dataset.coinFx);
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await claim.tap();
+  await expect(page.getByLabel('씅코인 8개', { exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as Window & { __coinFx?: string[] }).__coinFx))
+    .toEqual(['coin', 'coin', 'coin', 'coin', 'coin', 'plus']);
+  await expect(page.locator('[data-coin-fx]')).toHaveCount(0, { timeout: 10_000 });
+  await shot(page, 'statue-claimed');
+  expect(errors).toEqual([]);
+});

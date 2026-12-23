@@ -219,6 +219,37 @@ describe('산 사람', () => {
   });
 });
 
+describe('같이 살기의 답이 늦을 때', () => {
+  test.each([
+    ['산 사람, 주민 갱신이 먼저', true, 'residents'],
+    ['산 사람, 답이 먼저', true, 'answer'],
+    ['처음 사는 사람, 주민 갱신이 먼저', false, 'residents'],
+    ['처음 사는 사람, 답이 먼저', false, 'answer'],
+  ] as const)('%s: 다시 연 확인 창은 닫고, 빼앗겼다고 알리지 않는다', (_name, owner, first) => {
+    if (owner) own();
+    room.residents(full);
+    pressHouse(3);
+    askClaim(3);
+    confirmClaim();
+    vi.advanceTimersByTime(6001);
+    pressHouse(3);
+    askClaim(3);
+    expect(useHouseStore.getState().confirm).toMatchObject({ offer: { kind: 'join' } });
+
+    const update = () => room.residents([...full, live(ME, 3)]);
+    const answer = () => room.answer({ house: 3, ok: true });
+    for (const step of first === 'residents' ? [update, answer] : [answer, update]) step();
+
+    expect(useHouseStore.getState().confirm).toBeNull();
+    expect(progress().coin).toBe(owner ? 130 : 30);
+    expect(room.notices.slice(1)).toEqual([
+      owner
+        ? '이웃과 문패를 나란히 걸었어요. 이제 같이 살아요'
+        : '집을 샀어요! 이웃과 문패를 나란히 걸었어요',
+    ]);
+  });
+});
+
 describe('목록을 보는 동안', () => {
   test('주민이 줄어 고를 것이 없어지면 닫고, 고를 것이 남으면 그대로 둔다', () => {
     own();

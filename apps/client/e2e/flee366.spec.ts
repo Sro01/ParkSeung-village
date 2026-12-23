@@ -142,6 +142,10 @@ test('366일 도망: 카운트다운 → 달리기 → 붙잡힘 → 결과·랭
   expect(first).toBeDefined();
   expect(first?.score).toBe(Math.floor(((first?.durationMs ?? 0) / 1000) * 6));
   await expect(page.getByTestId('result-score')).toHaveText(`${first?.score}일`);
+  // 가만히 두면 첫 기준(200일)에 못 닿는다
+  expect(first?.score).toBeLessThan(200);
+  await expect(page.getByTestId('result-coin')).toHaveText('🪙 +0');
+  await expect(page.getByRole('list', { name: '씅코인 기준' })).toContainText('200일 2개');
   const me = page.locator('li[data-me]');
   await expect(me).toContainText('도망러');
   for (const box of await page

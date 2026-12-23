@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
 import type { RoomHandle } from '@/net/room';
+import { flyCoins } from '@/render/coinFly';
 import type { FloatSpot } from '@/render/sandbox/sandboxRules';
 import {
   EMPTY_STATUS,
@@ -223,11 +224,12 @@ function handleMessage(msg: CatMessage): void {
   for (const n of r.notices) {
     if (n.kind === 'toast') pushToast(n.text);
     else if (n.kind === 'gain') useCatStore.setState({ gain: { key: ++key, amount: n.amount } });
-    else if (n.kind === 'levelUp')
+    else if (n.kind === 'levelUp') {
       useCatStore.setState({
         levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked, coin: n.coin },
       });
-    else {
+      if (n.coin > 0) flyCoins('card', n.coin);
+    } else {
       const chase = useCatStore.getState().status.chased;
       useCatStore.setState({
         patMash: { key: ++key, reason: chase ? 'chase' : n.reason },
@@ -378,5 +380,7 @@ function takeStatueCoin(): void {
     gained = r.gained;
     return r.progress;
   });
-  if (gained > 0) pushToast(`이장님 석상이 씅코인을 주셨다! (+${gained})`);
+  if (gained === 0) return;
+  pushToast(`이장님 석상이 씅코인을 주셨다! (+${gained})`);
+  flyCoins('action', gained);
 }

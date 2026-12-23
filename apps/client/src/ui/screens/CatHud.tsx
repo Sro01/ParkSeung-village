@@ -51,7 +51,9 @@ function CatToasts() {
   // 연타 중에는 띄우지 않고 끝난 뒤에 보여 준다
   useEffect(() => {
     if (count === 0 || mashing) return;
-    for (const t of takeCatToasts()) toast(t.text);
+    // 위쪽은 씅코인 칩과 카드 자리라 아래 가운데에 띄운다. 조이스틱을 막지 않게 터치는 통과시킨다
+    for (const t of takeCatToasts())
+      toast(t.text, { position: 'bottom-center', style: { pointerEvents: 'none' } });
   }, [count, mashing]);
   return null;
 }

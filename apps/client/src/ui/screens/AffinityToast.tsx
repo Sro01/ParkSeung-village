@@ -36,7 +36,9 @@ export function AffinityToast({ className }: { className?: string }) {
           </p>
         )}
         {levelUp.coin > 0 && (
-          <p className="text-caption font-semibold text-fg">🪙 씅코인 +{levelUp.coin}</p>
+          <p data-coin-source="card" className="w-fit text-caption font-semibold text-fg">
+            🪙 씅코인 +{levelUp.coin}
+          </p>
         )}
       </div>
       <GameButton variant="secondary" size="sm" onClick={dismissLevelUp}>

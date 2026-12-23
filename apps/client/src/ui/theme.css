@@ -51,6 +51,16 @@
   --animate-sheet-right: sheet-right 160ms ease-out;
   --animate-sheet-bottom: sheet-bottom 160ms ease-out;
   --animate-fade-in: fade-in 160ms ease-out;
+  --animate-coin-pop: coin-pop 420ms ease-out;
+
+  @keyframes coin-pop {
+    from {
+      scale: 0.4;
+    }
+    60% {
+      scale: 1.4;
+    }
+  }
 
   @keyframes sheet-right {
     from {

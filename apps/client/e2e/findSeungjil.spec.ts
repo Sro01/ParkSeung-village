@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { coinReward } from '@psv/game-core';
 import { MAPS, PLAYER_WALK_SPEED } from '@psv/shared';
 import { FIND_START } from '../src/minigames/findSeungjil/rules';
 import { PREFS_KEY } from '../src/store/prefs';
@@ -161,16 +162,23 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   expect(first?.score).toBeGreaterThanOrEqual(2);
   expect((first?.score ?? 0) * 1000).toBeLessThanOrEqual((first?.durationMs ?? 0) + 1000);
   await expect(page.locator('li[data-me]')).toContainText('탐정');
+  // 걸어서 바로 찾는 판은 첫 기준(90초 이내)을 넘겨 코인을 받는다
+  const reward = coinReward('findSeungjil', first?.score ?? Infinity);
+  expect(reward).toBeGreaterThan(0);
+  await expect(page.getByTestId('result-coin')).toHaveText(`🪙 +${reward}`);
+  await expect(page.getByRole('list', { name: '씅코인 기준' })).toContainText(`${reward}개 ✓`);
   await shot(page, 'find-result');
 
   // 찾기 성공은 친밀도에 반영돼 기기에 저장된다
   const saved = await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}') as {
+      coin: number;
       affinityPoints: number;
       bestScores: Record<string, number>;
     };
-    return { points: p.affinityPoints, best: p.bestScores.findSeungjil };
+    return { coin: p.coin, points: p.affinityPoints, best: p.bestScores.findSeungjil };
   });
+  expect(saved.coin).toBe(progress.coin + reward);
   expect(saved.points).toBeGreaterThan(0);
   expect(saved.best).toBe(first?.score);
 

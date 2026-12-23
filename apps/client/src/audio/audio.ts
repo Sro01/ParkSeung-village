@@ -250,6 +250,28 @@ export function purr(durationMs = 2000): void {
   lfo.stop(t0 + dur);
 }
 
+/** 짤랑: 씅코인을 받을 때 높은 두 음을 살짝 어긋나게 울린다. */
+export function coinChime(): void {
+  const c = readyCtx();
+  if (!c || !master) return;
+  for (const [hz, delay] of [
+    [1319, 0],
+    [1760, 0.08],
+  ] as const) {
+    const t0 = c.currentTime + delay;
+    const osc = c.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = hz;
+    const env = c.createGain();
+    env.gain.setValueAtTime(0, t0);
+    env.gain.linearRampToValueAtTime(0.3, t0 + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
+    osc.connect(env).connect(master);
+    osc.start(t0);
+    osc.stop(t0 + 0.4);
+  }
+}
+
 /** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
 export function hiss(): void {
   const c = readyCtx();

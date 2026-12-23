@@ -1,9 +1,12 @@
+import { MINIGAMES, type CoinTier } from '@psv/shared';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useSessionStore, type MinigameOutcome } from '@/store/session';
 import type * as rankings from './Rankings';
 import { MinigameResult } from './MinigameResult';
 
+const coinChime = vi.hoisted(() => vi.fn());
+vi.mock('@/audio/audio', () => ({ coinChime }));
 vi.mock('./Rankings', async (importOriginal) => ({
   ...(await importOriginal<typeof rankings>()),
   RankingList: () => null,
@@ -73,5 +76,71 @@ describe('결과 화면의 마을 안내', () => {
       expect(villageLine()).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe('결과 화면의 씅코인', () => {
+  beforeEach(() => coinChime.mockClear());
+  afterEach(cleanup);
+
+  const show = (patch: Partial<MinigameOutcome>) => {
+    cleanup();
+    useSessionStore.setState({ lastOutcome: outcome(patch) });
+    render(<MinigameResult />);
+  };
+  const coinLine = () => screen.getByTestId('result-coin').textContent;
+  const tiers = () =>
+    Array.from(screen.getByRole('list', { name: '씅코인 기준' }).children, (li) =>
+      li.textContent?.replace('·', ''),
+    );
+
+  test('0개면 +0과 기준만 보이고 ✓도 소리도 없다', () => {
+    show({ score: 30, coin: 0 });
+    expect(coinLine()).toBe('🪙 +0');
+    expect(tiers()).toEqual(['150회 1개', '250회 2개', '400회 3개']);
+    expect(coinChime).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [215, 1, ['150회 1개 ✓', '250회 2개', '400회 3개']],
+    [250, 2, ['150회 1개', '250회 2개 ✓', '400회 3개']],
+    [431, 3, ['150회 1개', '250회 2개', '400회 3개 ✓']],
+  ])('%i회는 받은 %i개의 칸 하나에만 ✓', (score, coin, expected) => {
+    show({ score, coin });
+    expect(coinLine()).toBe(`🪙 +${coin}`);
+    expect(tiers()).toEqual(expected);
+    expect(coinChime).toHaveBeenCalledTimes(1);
+  });
+
+  test('기준 문구는 게임 단위에 맞춘다(찾기는 "이내")', () => {
+    show({ id: 'flee366', score: 210, coin: 2 });
+    expect(tiers()).toEqual(['200일 2개 ✓', '500일 4개', '900일 6개']);
+    show({ id: 'findSeungjil', score: 33.21, coin: 2 });
+    expect(tiers()).toEqual(['90초 이내 1개', '45초 이내 2개 ✓', '20초 이내 3개']);
+    // 시간 초과(180초)
+    show({ id: 'findSeungjil', score: 180, coin: 0 });
+    expect(coinLine()).toBe('🪙 +0');
+    expect(tiers()).toEqual(['90초 이내 1개', '45초 이내 2개', '20초 이내 3개']);
+  });
+
+  test('기준 문구는 MINIGAMES에서 만든다', () => {
+    const first = MINIGAMES.patChallenge.coinTiers[0] as CoinTier;
+    const before = first.score;
+    first.score = 123;
+    show({ coin: 0 });
+    expect(tiers()[0]).toBe('123회 1개');
+    first.score = before;
+  });
+
+  test('전송 중·거른 판은 +N 대신 -이고 ✓가 없다. 오프라인은 그대로 받는다', () => {
+    for (const submit of ['sending', 'rejected'] as const) {
+      show({ submit, score: 500, coin: 0 });
+      expect(coinLine()).toBe('🪙 -');
+      expect(document.body.textContent).not.toContain('✓');
+    }
+    expect(screen.getByRole('status').textContent).toBe('기록이 인정되지 않았어요');
+    show({ submit: 'offline', score: 260, coin: 2 });
+    expect(coinLine()).toBe('🪙 +2');
+    expect(tiers()[1]).toBe('250회 2개 ✓');
   });
 });

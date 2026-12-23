@@ -2,7 +2,9 @@ import { createProgress } from '@psv/shared';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { flyCoins } from '@/render/coinFly';
 import { useCatStore } from '@/store/cat';
+import { useHomeStore } from '@/store/home';
 import { floatEl, setFloatHandler, useSandboxHud } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import type * as roomStore from '@/store/room';
@@ -11,6 +13,8 @@ import { useSessionStore } from '@/store/session';
 import { SandboxHud } from './SandboxHud';
 
 const press = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('@/ui/components/Toast', () => ({ toast }));
 vi.mock('@/store/room', async (importOriginal) => ({
   ...(await importOriginal<typeof roomStore>()),
   pressSandboxAction: press,
@@ -192,6 +196,39 @@ describe('SandboxHud', () => {
     expect(screen.queryByRole('button', { name: '눕기' })).toBeNull();
     expect(floatEl('furn_bed')).toBeUndefined();
     setFloatHandler(null);
+  });
+
+  test('날아가던 코인은 연출·꾸미기로 화면이 바뀌면 함께 사라진다', () => {
+    vi.useFakeTimers();
+    // jsdom에는 animate가 없다
+    HTMLElement.prototype.animate = () => ({}) as Animation;
+    render(<SandboxHud />);
+    const coins = () => document.querySelectorAll('[data-coin-fx]');
+    const drop = () => {
+      flyCoins('action', 1);
+      vi.advanceTimersByTime(20);
+      // 받은 곳(행동 버튼)이 없으면 +N만 뜬다
+      expect(coins()).toHaveLength(1);
+    };
+    drop();
+    act(() => useSandboxHud.setState({ reveal: { phase: 'title', canSkip: true } }));
+    expect(coins()).toHaveLength(0);
+    act(() => useSandboxHud.setState({ reveal: null }));
+    drop();
+    act(() => useHomeStore.setState({ editing: true }));
+    expect(coins()).toHaveLength(0);
+    act(() => useHomeStore.setState({ editing: false }));
+    vi.useRealTimers();
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+  });
+
+  test('마을 안내 토스트는 씅코인 칩을 덮지 않게 아래 가운데에 띄우고 터치를 막지 않는다', () => {
+    render(<SandboxHud />);
+    act(() => useCatStore.setState({ toasts: [{ key: 1, text: '이장님이 기분 좋아 보인다' }] }));
+    expect(toast).toHaveBeenCalledWith('이장님이 기분 좋아 보인다', {
+      position: 'bottom-center',
+      style: { pointerEvents: 'none' },
+    });
   });
 
   test('이름표를 탭한 주민 메뉴를 띄운다', () => {

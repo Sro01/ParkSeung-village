@@ -46,7 +46,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'minigameGate',
-    text: '미니게임을 한 판 마치면 씅코인을 받고, 친구 마을이 있으면 장식이 하나씩 생겨요',
+    text: '미니게임에서 좋은 기록을 내면 씅코인을 받아요. 친구 마을이 있으면 한 판마다 장식도 생겨요',
     when: ({ status }) => status.entrance !== null && !status.chased,
   },
   {

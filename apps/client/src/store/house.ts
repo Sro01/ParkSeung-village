@@ -162,8 +162,10 @@ function recheckWindows(): void {
   if (now?.kind === confirm.offer.kind && now.price === confirm.offer.price && now.missing === 0)
     return;
   closeHouseWindows();
-  const neighbor = residents.some((r) => r.house === confirm.house && r.homeId !== homeId);
-  if (now?.kind !== confirm.offer.kind && neighbor) notify(TAKEN_TEXT);
+  const here = residents.filter((r) => r.house === confirm.house);
+  // 내 문패가 걸렸으면 같이 살기에 성공한 것이라 빼앗겼다고 알리지 않는다
+  const lost = here.length > 0 && !here.some((r) => r.homeId === homeId);
+  if (now?.kind !== confirm.offer.kind && lost) notify(TAKEN_TEXT);
 }
 
 /** 방에 들어가면(`@/store/room`의 bind) 부른다. 반환값은 해제 */
