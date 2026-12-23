@@ -178,7 +178,9 @@ const FLOAT_ENTER_M = 0.15;
 const FLOAT_KEEP_M = 0.3;
 // 앉는 면·바닥에서 버튼 아래 끝까지
 const SEAT_FLOAT_LIFT = 0.4;
+// 켜고 끄는 버튼 아래 끝의 높이. 화면이 있는 것은 화면을 가리지 않게 그 위에 둔다
 const SWITCH_FLOAT_Y = 1.3;
+const SCREEN_FLOAT_Y: Readonly<Record<string, number>> = { furn_tv: 1.55, furn_billboard: 1.92 };
 
 /** prev(지금 떠 있는 것)를 받는 것은 걷는 동안 버튼이 깜빡이거나 바뀌지 않게 붙들기 위해서다 */
 export function floatsNear(
@@ -211,7 +213,7 @@ export function floatsNear(
       kind,
       target: item.id,
       ...furnitureCenter(item),
-      y: SWITCH_FLOAT_Y,
+      y: SCREEN_FLOAT_Y[item.id] ?? SWITCH_FLOAT_Y,
     } as const;
     add(
       float,

@@ -319,7 +319,8 @@ export const FURNITURE = [
     price: 35,
     solid: true,
     perch: null,
-    note: '장식이에요. 씅질이는 쓰지 않아요',
+    switchable: true,
+    note: '켜고 끌 수 있어요. 씅질이는 쓰지 않아요',
   },
 ] as const satisfies readonly FurnitureDef[];
 

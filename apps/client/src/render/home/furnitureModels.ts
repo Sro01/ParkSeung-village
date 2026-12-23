@@ -1,6 +1,8 @@
 import {
+  BufferGeometry,
   Color,
   ExtrudeGeometry,
+  Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -14,7 +16,6 @@ import {
   SRGBColorSpace,
   TextureLoader,
   WebGLRenderer,
-  type BufferGeometry,
   type Material,
   type Texture,
 } from 'three';
@@ -84,6 +85,47 @@ function extruded(shape: Shape, depth: number, z: number): BufferGeometry {
   const g = toCreasedNormals(flat, 0.6);
   if (g !== flat) flat.dispose();
   return g.translate(0, 0, z);
+}
+
+const BOARD_Y = 1.22;
+const BOARD_STARS = [
+  [-0.65, 1.52, 0.09],
+  [0.66, 1.45, 0.07],
+  [-0.62, 0.92, 0.06],
+  [0.64, 0.95, 0.09],
+] as const;
+
+function starShape(r: number): Shape {
+  const star = new Shape().moveTo(r, 0);
+  for (let i = 1; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const d = i % 2 ? r * 0.35 : r;
+    star.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+  }
+  return star;
+}
+
+/** 전광판 화면: 왼쪽 위 from에서 오른쪽 아래 to로 */
+function boardScreen(k: ShapeKit, from: string, to: string, z: number): void {
+  const screen = new PlaneGeometry(1.7, 1.02, 8, 6);
+  screen.translate(0, BOARD_Y, z);
+  const a = new Color(from);
+  const b = new Color(to);
+  k.add(screen, (p) => a.clone().lerp(b, (p.x + 0.85) / 3.4 + (1.73 - p.y) / 2.04));
+}
+
+/** 전광판 테두리를 도는 네온관 두 줄(바깥, 안쪽). r = 관 반지름 */
+function neonFrame(k: ShapeKit, outer: string, inner: string, r: number): void {
+  for (const [color, w, h, t] of [
+    [outer, 1.81, 1.13, r],
+    [inner, 1.7, 1.02, r * 0.6],
+  ] as const) {
+    for (const s of SIDES) {
+      const y = BOARD_Y - t;
+      k.box(color, [w + t * 2, t * 2, t * 2], [0, y + (s * h) / 2, 0.09], { r: t });
+      k.box(color, [t * 2, h, t * 2], [(s * w) / 2, BOARD_Y - h / 2, 0.09], { r: t });
+    }
+  }
 }
 
 const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
@@ -514,34 +556,14 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
       k.box(INK, [0.42, 0.07, 0.72], [s * 0.6, 0, 0], { r: 0.03 });
       k.cyl('#6b6577', 0.05, 0.05, 0.7, [s * 0.6, 0.05, -0.02], { seg: 12 });
     }
-    k.box('#ffe9a8', [1.92, 1.24, 0.16], [0, 0.6, 0], { r: 0.06 });
-    const board = new PlaneGeometry(1.7, 1.02, 8, 6);
-    board.translate(0, 1.22, 0.083);
-    const from = new Color('#ff6fbf');
-    const to = new Color('#8f4bff');
-    k.add(board, (p) => from.clone().lerp(to, (p.x + 0.85) / 1.7 / 2 + (1.73 - p.y) / 1.02 / 2));
-    for (let i = 0; i < 9; i++)
-      for (const y of [0.655, 1.785])
-        k.ball(i % 2 ? '#ffffff' : '#ff9ad1', 0.028, [-0.84 + i * 0.21, y, 0.08], { seg: 8 });
-    for (const [x, y, r] of [
-      [-0.65, 1.52, 0.09],
-      [0.66, 1.45, 0.07],
-      [-0.62, 0.92, 0.06],
-      [0.64, 0.95, 0.09],
-    ] as const) {
-      const star = new Shape();
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const d = i % 2 ? r * 0.35 : r;
-        if (i === 0) star.moveTo(d, 0);
-        else star.lineTo(Math.cos(a) * d, Math.sin(a) * d);
-      }
-      k.shape('#fff6c4', star, [x, y, 0.09]);
-    }
+    k.box('#2b2440', [1.92, 1.24, 0.16], [0, 0.6, 0], { r: 0.06 });
+    boardScreen(k, '#4a3558', '#372a5c', 0.083);
+    neonFrame(k, '#a98aa6', '#7f97a8', 0.02);
+    for (const [x, y, r] of BOARD_STARS) k.shape('#6f6488', starShape(r), [x, y, 0.085]);
   },
 };
 
-/** 켜져 있을 때만 보이는 빛나는 면(스탠드 갓, 텔레비전 화면). 몸통은 꺼진 모습이다 */
+/** 켜져 있을 때만 보이는 빛나는 면(스탠드 갓, 텔레비전·전광판 화면). 몸통은 꺼진 모습이다 */
 const GLOW: Partial<Record<FurnitureId, (k: ShapeKit) => void>> = {
   furn_lamp(k) {
     k.cyl('#fff0ae', 0.203, 0.363, 0.424, [0, 1.219, 0], { seg: 24 });
@@ -559,13 +581,11 @@ const GLOW: Partial<Record<FurnitureId, (k: ShapeKit) => void>> = {
     addCatFace(k, [-0.12, 0.93, -0.015], 0.2, BLACK_CAT, 0.08);
     k.ball('#7dff8a', 0.012, [0.72, 0.585, -0.028], { seg: 6 });
   },
-};
-
-/** 씅질이 누끼 사진(배경이 투명하다)이 붙는 면 */
-const PHOTO: Partial<Record<FurnitureId, () => BufferGeometry>> = {
-  // 어깨가 화면 아래 테두리에서 잘리게 놓고, 얼굴이 가운데 오게 왼쪽으로 민다
-  furn_billboard: () =>
-    new PlaneGeometry(0.98 * PORTRAIT_ASPECT, 0.98).translate(-0.08, 1.2, 0.087),
+  furn_billboard(k) {
+    boardScreen(k, '#ff6fbf', '#8f4bff', 0.089);
+    neonFrame(k, '#ff8fe0', '#a6fbff', 0.024);
+    for (const [x, y, r] of BOARD_STARS) k.shape('#fffbd6', starShape(r), [x, y, 0.092]);
+  },
 };
 
 const PORTRAIT_URL = '/images/seungjil-portrait.webp';
@@ -578,21 +598,81 @@ export async function loadPortrait(): Promise<Texture> {
   return texture;
 }
 
-/** 가구에 붙는 누끼 사진의 재질. 사진이 올 때까지 그리지 않는다 */
-export function photoMaterial(): MeshLambertMaterial {
-  const m = new MeshLambertMaterial({ transparent: true, depthWrite: false, visible: false });
-  m.name = 'FurniturePhoto';
-  return m;
+/** 어깨가 화면 아래 테두리에서 잘리게 놓고, 얼굴이 가운데 오게 왼쪽으로 민다 */
+const boardPhoto = (z: number) =>
+  new PlaneGeometry(0.98 * PORTRAIT_ASPECT, 0.98).translate(-0.08, 1.2, z);
+
+/** 네온관에서 바깥으로 번지는 빛: 둥근 네모 띠를 겹쳐 점점 옅어진다 */
+function haloGeometry(): BufferGeometry {
+  const rings = [
+    [0, 0.6],
+    [0.08, 0.32],
+    [0.2, 0.12],
+    [0.38, 0],
+  ] as const;
+  const corner = 6;
+  const around = 4 * (corner + 1);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const index: number[] = [];
+  const pink = new Color('#ff5fd0');
+  rings.forEach(([r, alpha], ring) => {
+    for (let i = 0; i < around; i++) {
+      const q = Math.floor(i / (corner + 1));
+      const a = ((q + (i % (corner + 1)) / corner) * Math.PI) / 2;
+      const sx = q === 0 || q === 3 ? 1 : -1;
+      const sy = q < 2 ? 1 : -1;
+      pos.push(sx * 0.905 + Math.cos(a) * r, BOARD_Y + sy * 0.565 + Math.sin(a) * r, 0.1);
+      col.push(pink.r, pink.g, pink.b, alpha);
+      if (ring === 0) continue;
+      const next = (i + 1) % around;
+      const [o, p] = [ring * around, (ring - 1) * around];
+      index.push(p + i, o + i, o + next, p + i, o + next, p + next);
+    }
+  });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new Float32BufferAttribute(col, 4));
+  g.setIndex(index);
+  return g;
 }
 
-export function setPhoto(m: MeshLambertMaterial, texture: Texture): void {
-  m.map = texture;
-  m.visible = true;
-  m.needsUpdate = true;
+/** 전광판에만 쓰는 재질. 방마다 하나씩 만들고, 사진이 올 때까지 사진 면은 그리지 않는다 */
+export interface BoardLook {
+  readonly off: MeshLambertMaterial;
+  readonly on: MeshBasicMaterial;
+  readonly halo: MeshBasicMaterial;
+  setPhoto(texture: Texture): void;
+  dispose(): void;
+}
+
+export function createBoardLook(): BoardLook {
+  const print = { transparent: true, depthWrite: false, visible: false };
+  const off = new MeshLambertMaterial({ ...print, color: '#8a86a0' });
+  const on = new MeshBasicMaterial(print);
+  const halo = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  // 가구를 치울 때 풀리지 않게 하고 방을 떠날 때 dispose로 푼다
+  markShared(off, on, halo);
+  return {
+    off,
+    on,
+    halo,
+    setPhoto(texture) {
+      for (const m of [off, on]) {
+        m.map = texture;
+        m.visible = true;
+        m.needsUpdate = true;
+      }
+    },
+    dispose() {
+      for (const m of [off, on, halo]) m.dispose();
+    },
+  };
 }
 
 export const BODY_NAME = 'Body';
 export const GLOW_NAME = 'Glow';
+export const HALO_NAME = 'Halo';
 
 let material: MeshLambertMaterial | null = null;
 let glow: MeshBasicMaterial | null = null;
@@ -630,24 +710,30 @@ function glowGeometry(id: FurnitureId): BufferGeometry | null {
   return kit.build({ bake: true });
 }
 
-/** 원점 = 차지하는 칸의 바닥 가운데, 앞 = +z. 모르는 id면 빈 그룹. 해제는 disposeObject */
-export function createFurnitureModel(id: string, photo: Material): Group {
+function assemble(id: FurnitureId, body: Material, lit: Material, board: BoardLook): Group {
   const group = new Group();
   group.name = id;
-  const def = furnitureDef(id);
-  if (!def) return group;
-  const body = new Mesh(buildGeometry(def.id), furnitureMaterial());
-  body.name = BODY_NAME;
-  group.add(body);
-  const print = PHOTO[def.id]?.();
-  if (print) group.add(new Mesh(print, photo));
-  const lit = glowGeometry(def.id);
-  if (lit) {
-    const mesh = new Mesh(lit, glowMaterial());
-    mesh.name = GLOW_NAME;
-    group.add(mesh);
+  const base = new Mesh(buildGeometry(id), body);
+  base.name = BODY_NAME;
+  group.add(base);
+  const geometry = glowGeometry(id);
+  if (!geometry) return group;
+  const shine = new Mesh(geometry, lit);
+  shine.name = GLOW_NAME;
+  group.add(shine);
+  if (id === 'furn_billboard') {
+    base.add(new Mesh(boardPhoto(0.086), board.off));
+    const halo = new Mesh(haloGeometry(), board.halo);
+    halo.name = HALO_NAME;
+    shine.add(new Mesh(boardPhoto(0.095), board.on), halo);
   }
   return group;
+}
+
+/** 원점 = 차지하는 칸의 바닥 가운데, 앞 = +z. 모르는 id면 빈 그룹. 해제는 disposeObject */
+export function createFurnitureModel(id: string, board: BoardLook): Group {
+  const def = furnitureDef(id);
+  return def ? assemble(def.id, furnitureMaterial(), glowMaterial(), board) : new Group();
 }
 
 const THUMB_SIZE = 128;
@@ -662,8 +748,10 @@ async function renderThumbnails(): Promise<Map<string, string>> {
   // 공유 재질을 쓰면 버려질 렌더러가 재질의 dispose 리스너로 남는다
   const own = furnitureMaterial().clone();
   const ownGlow = glowMaterial().clone();
-  const ownPhoto = photoMaterial();
-  if (portrait) setPhoto(ownPhoto, portrait);
+  const board = createBoardLook();
+  // 투명한 그림 위에서는 번지는 빛이 얼룩으로 남는다
+  board.halo.visible = false;
+  if (portrait) board.setPhoto(portrait);
   try {
     renderer.setPixelRatio(1);
     renderer.setSize(THUMB_SIZE, THUMB_SIZE, false);
@@ -671,8 +759,8 @@ async function renderThumbnails(): Promise<Map<string, string>> {
     scene.add(createDefaultLights());
     const camera = new PerspectiveCamera(THUMB_FOV, 1, 0.1, 60);
     for (const { id, solid } of FURNITURE) {
-      const mesh = new Mesh(buildGeometry(id), own);
-      const sphere = mesh.geometry.boundingSphere ?? new Sphere();
+      const model = assemble(id, own, ownGlow, board);
+      const sphere = (model.children[0] as Mesh).geometry.boundingSphere ?? new Sphere();
       const { center, radius } = sphere;
       const pitch = solid ? 0.42 : 0.95;
       const dist = (radius * 1.06) / Math.sin((THUMB_FOV * Math.PI) / 360);
@@ -682,22 +770,16 @@ async function renderThumbnails(): Promise<Map<string, string>> {
         center.z + Math.cos(0.55) * Math.cos(pitch) * dist,
       );
       camera.lookAt(center);
-      const lit = glowGeometry(id);
-      if (lit) mesh.add(new Mesh(lit, ownGlow));
-      const print = PHOTO[id]?.();
-      if (print) mesh.add(new Mesh(print, ownPhoto));
-      scene.add(mesh);
+      scene.add(model);
       renderer.render(scene, camera);
       out.set(id, canvas.toDataURL('image/webp', 0.9));
-      scene.remove(mesh);
-      mesh.geometry.dispose();
-      lit?.dispose();
-      print?.dispose();
+      scene.remove(model);
+      model.traverse((o) => o instanceof Mesh && o.geometry.dispose());
     }
   } finally {
     own.dispose();
     ownGlow.dispose();
-    ownPhoto.dispose();
+    board.dispose();
     portrait?.dispose();
     disposeObject(scene);
     renderer.dispose();

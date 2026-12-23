@@ -31,19 +31,18 @@ import {
   type MapDef,
   type PlacedFurniture,
 } from '@psv/shared';
-import { disposeObject, markShared } from '../dispose';
+import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
 import { createPropFader } from '../sandbox/propFader';
 import {
   BODY_NAME,
+  createBoardLook,
   createFurnitureModel,
   furnitureMaterial,
   GLOW_NAME,
   loadPortrait,
-  photoMaterial,
   PORTRAIT_ASPECT,
-  setPhoto,
 } from './furnitureModels';
 import { addFloor, addWallpaper, styleIdFor } from './homeStyles';
 import { ShapeKit } from './shapeKit';
@@ -61,7 +60,7 @@ export interface HomeView extends MapView {
   pick(ray: Raycaster): string | null;
   /** 벽지·바닥을 바꾼다. 모르는 id는 기본으로 본다 */
   setStyle(style: HomeStyle): void;
-  /** 꺼진 불의 id(ROOM_LIGHT_ID, furn_lamp, furn_tv) */
+  /** 꺼진 불의 id(ROOM_LIGHT_ID, 켜고 끄는 가구) */
   setLightsOff(off: ReadonlySet<string>): void;
 }
 
@@ -101,6 +100,7 @@ const GLOW_RADIUS = 4.5;
 const LAMPS = [
   { id: 'furn_lamp', color: '#ffc070', y: 1.35, forward: 0, power: 4, glow: 1.5 },
   { id: 'furn_tv', color: '#78aeff', y: 1.0, forward: 0.45, power: 3.2, glow: 1.2 },
+  { id: 'furn_billboard', color: '#ff62cf', y: 1.2, forward: 0.5, power: 3.2, glow: 1.3 },
 ] as const;
 
 interface Room {
@@ -375,12 +375,12 @@ function dayGeometry(room: Room): BufferGeometry {
 interface ShellLight {
   /** 방 불을 껐을 때 남는 밝기. 켜면 흰색 1 */
   readonly ambient: Color;
-  /** 스탠드·텔레비전 빛의 자리와 색(꺼지면 검정) */
-  readonly at: readonly [Vector3, Vector3];
-  readonly glow: readonly [Color, Color];
+  /** 스탠드·텔레비전·전광판 빛의 자리와 색(꺼지면 검정) */
+  readonly at: readonly Vector3[];
+  readonly glow: readonly Color[];
 }
 
-/** 조명 없는 재질이라 스탠드·텔레비전 둘레의 빛은 셰이더에서 직접 더한다 */
+/** 조명 없는 재질이라 스탠드·텔레비전·전광판 둘레의 빛은 셰이더에서 직접 더한다 */
 function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasicMaterial {
   const material = new MeshBasicMaterial({
     vertexColors: true,
@@ -411,15 +411,15 @@ function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasic
         '#include <common>',
         `#include <common>
         uniform vec3 homeAmbient;
-        uniform vec3 homeLightAt[2];
-        uniform vec3 homeGlow[2];
+        uniform vec3 homeLightAt[${LAMPS.length}];
+        uniform vec3 homeGlow[${LAMPS.length}];
         varying vec4 vHome;`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 homeLit = homeAmbient;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < ${LAMPS.length}; i++) {
           float k = max(0.0, 1.0 - distance(vHome.xyz, homeLightAt[i]) / ${GLOW_RADIUS.toFixed(1)});
           homeLit += homeGlow[i] * k * k;
         }
@@ -587,8 +587,8 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   furniture.name = 'Furniture';
   const shellLight: ShellLight = {
     ambient: new Color(FULL_LIGHT),
-    at: [new Vector3(), new Vector3()],
-    glow: [new Color(0), new Color(0)],
+    at: LAMPS.map(() => new Vector3()),
+    glow: LAMPS.map(() => new Color(0)),
   };
   const roomMaterial = shellMaterial(shellLight);
   const roomMesh = (name: string, geometry: BufferGeometry) => {
@@ -604,8 +604,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     wallGeometry(wallSides(room).north, (k) => addSky(k, true), true),
   );
   night.visible = false;
-  const photo = photoMaterial();
-  markShared(photo);
+  const board = createBoardLook();
   loadPortrait().then(
     (texture) => {
       if (disposed) {
@@ -616,7 +615,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
       const picture = new Mesh(portraitGeometry(room), shellMaterial(shellLight, texture));
       picture.name = 'HomePortrait';
       root.add(picture);
-      setPhoto(photo, texture);
+      board.setPhoto(texture);
     },
     () => undefined,
   );
@@ -625,7 +624,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const flooring = roomMesh('HomeFlooring', flooringGeometry(room, style.floor));
   root.add(grid, furniture, portal.group);
 
-  // 조명 수가 바뀌면 모든 재질의 셰이더를 다시 컴파일하므로 늘 두 개를 두고 세기만 바꾼다
+  // 조명 수가 바뀌면 모든 재질의 셰이더를 다시 컴파일하므로 늘 모두 두고 세기만 바꾼다
   const pointLights = LAMPS.map(({ id, color }) => {
     const light = new PointLight(color, 0, 6, 1);
     light.name = `Light_${id}`;
@@ -662,8 +661,9 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const add = (item: PlacedFurniture, home: PlacedFurniture | null): Piece | null => {
     const def = furnitureDef(item.id);
     if (!def) return null;
-    const model = createFurnitureModel(item.id, photo);
-    const height = new Box3().setFromObject(model).max.y;
+    const model = createFurnitureModel(item.id, board);
+    // 몸통만 잰다. 전광판에서 번지는 빛은 높이가 아니다
+    const height = new Box3().setFromObject(model.children[0] ?? model).max.y;
     const piece: Piece = { model, height, solid: def.solid, home, shown: item };
     pieces.set(item.id, piece);
     furniture.add(model);
@@ -759,6 +759,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
       const k = 0.8 + 0.2 * Math.sin(clock / 400);
       portal.material.opacity = k;
       outline.material.opacity = k;
+      board.halo.opacity = 0.78 + 0.22 * Math.sin(clock / 620);
     },
     setLayout(layout) {
       if (disposed) return;
@@ -845,7 +846,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
       disposeObject(root);
       okMaterial.dispose();
       badMaterial.dispose();
-      photo.dispose();
+      board.dispose();
       pieces.clear();
     },
   });

@@ -57,8 +57,13 @@ describe('buildHome', () => {
     const v = await build();
     v.setLayout([board]);
     const shown = () => {
-      const m = (model(v, 'furn_billboard')?.children[1] as Mesh).material as MeshLambertMaterial;
-      return m.visible && m.map === texture;
+      const looks: boolean[] = [];
+      model(v, 'furn_billboard')?.traverse((o) => {
+        const m = (o as Mesh).material as MeshLambertMaterial | undefined;
+        if (m?.map === texture) looks.push(m.visible);
+      });
+      // 꺼진 화면과 켜진 화면
+      return looks.length === 2 && looks.every(Boolean);
     };
     expect(shown()).toBe(false);
     await new Promise((r) => setTimeout(r));
@@ -132,7 +137,7 @@ describe('buildHome', () => {
     v.dispose();
   });
 
-  it('방 불을 끄면 켜진 스탠드만 둘레를 밝히고 조명 수는 그대로다', async () => {
+  it('방 불을 끄면 켜진 스탠드와 전광판만 둘레를 밝히고 조명 수는 그대로다', async () => {
     const v = await build();
     const power = () =>
       v.root.children.filter((o) => o instanceof PointLight).map((l) => l.intensity > 0);
@@ -140,14 +145,19 @@ describe('buildHome', () => {
     v.setLayout([
       { id: 'furn_lamp', x: 2, z: 2, rot: 0 },
       { id: 'furn_tv', x: 5, z: 2, rot: 0 },
+      { id: 'furn_billboard', x: 7, z: 2, rot: 0 },
     ]);
-    expect(power()).toEqual([false, false]);
+    expect(power()).toEqual([false, false, false]);
     expect(glows('furn_lamp')).toBe(true);
     v.setLightsOff(new Set(['room', 'furn_tv']));
-    expect(power()).toEqual([true, false]);
+    expect(power()).toEqual([true, false, true]);
     expect(glows('furn_tv')).toBe(false);
+    expect(glows('furn_billboard')).toBe(true);
+    v.setLightsOff(new Set(['room', 'furn_tv', 'furn_billboard']));
+    expect(power()).toEqual([true, false, false]);
+    expect(glows('furn_billboard')).toBe(false);
     v.setLayout([]);
-    expect(power()).toEqual([false, false]);
+    expect(power()).toEqual([false, false, false]);
     v.dispose();
   });
 
