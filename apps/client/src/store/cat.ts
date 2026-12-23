@@ -155,7 +155,6 @@ function floatsCovered(): boolean {
   return (
     actionCovered() ||
     hud.scene !== 'ready' ||
-    hud.chatOpen ||
     hud.playerMenu !== null ||
     useCatStore.getState().menuOpen ||
     useRoomStore.getState().status !== 'connected'

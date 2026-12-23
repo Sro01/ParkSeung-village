@@ -30,7 +30,7 @@ function usePaused(): boolean {
   const background = useSyncExternalStore(onVisibility, () => document.hidden);
   const settings = useSessionStore((s) => s.settingsOpen);
   const hud = useSandboxHud(
-    (s) => s.scene !== 'ready' || s.travel !== null || s.menuOpen || s.chatOpen || s.villageOpen,
+    (s) => s.scene !== 'ready' || s.travel !== null || s.menuOpen || s.villageOpen,
   );
   // 단계 상승 카드는 폭이 넓어 말풍선 자리까지 걸친다
   const cat = useCatStore((s) => s.menuOpen || s.patMash !== null || s.levelUp !== null);
@@ -50,6 +50,7 @@ export function HintBubble() {
   const sittable = useSandboxHud((s) => s.floats.some((f) => f.kind === 'sit' || f.kind === 'lie'));
   const seen = usePrefsStore((s) => s.seenHints);
   const paused = usePaused();
+  const chatOpen = useSandboxHud((s) => s.chatOpen);
   const [shownId, setShownId] = useState<string | null>(null);
 
   const due =
@@ -77,7 +78,11 @@ export function HintBubble() {
     // 쫓김 배너(아래 끝 110px)보다 아래에서 시작하고, 화면 가운데 주민(반폭 40px)의 왼쪽에서 끝난다
     <div
       role="status"
-      className="mt-6 w-[min(300px,calc(var(--app-w,100vw)/2-var(--safe-left)-var(--edge)-48px))]"
+      className={cn(
+        'w-[min(300px,calc(var(--app-w,100vw)/2-var(--safe-left)-var(--edge)-48px))]',
+        // 채팅을 펴 두면 그 아래 빈 자리로 내려간다
+        chatOpen ? 'absolute bottom-0 left-0' : 'mt-6',
+      )}
     >
       <button
         key={hint.id}

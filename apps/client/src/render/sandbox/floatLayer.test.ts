@@ -37,7 +37,11 @@ it('물건 위에 놓고, 카메라 뒤로 가면 숨기고, 새로 걸린 요�
     return el;
   };
   let el = make();
-  const layer = createFloatLayer(camera, () => el);
+  const layer = createFloatLayer(
+    camera,
+    () => el,
+    () => null,
+  );
   const float = { key: 'a', kind: 'sit', target: 'a:0', x: 0, y: 0 } as const;
   const view = { width: 844, height: 390 };
   layer.set([{ ...float, z: -5 }]);

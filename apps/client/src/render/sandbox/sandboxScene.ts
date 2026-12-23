@@ -92,6 +92,8 @@ export interface SandboxHooks extends HomeEditHooks {
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
   floatEl(key: string): HTMLElement | undefined;
+  /** 펼친 채팅 패널(접었으면 null) */
+  chatEl(): HTMLElement | null;
   /** 행동 키(E·Space) */
   pressAction(): void;
   /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
@@ -234,7 +236,7 @@ export async function createSandbox(
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
-  const floatLayer = createFloatLayer(camera, hooks.floatEl);
+  const floatLayer = createFloatLayer(camera, hooks.floatEl, hooks.chatEl);
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAMERA_HEIGHT,

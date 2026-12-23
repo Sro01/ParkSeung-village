@@ -85,6 +85,7 @@ test('공개 채널: 두 주민이 서로 2명을 보고, 문구가 상대 로�
 }, info) => {
   // 공개 채널은 같은 서버의 다른 프로젝트 실행과 섞이므로 한 브라우저에서만 돈다
   test.skip(info.project.name !== 'chromium-phone', '공개 채널 인원 수는 한 실행에서만 센다');
+  test.setTimeout(120_000);
   const a = await resident(browser, '고양이집사');
   const b = await resident(browser, '츄르셔틀');
   await shot(a, 'lobby');

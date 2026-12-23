@@ -65,7 +65,7 @@ export function placeFloat(
 const TOP_ROW_PX = 44;
 const TOP_RIGHT = { w: 200, h: 100 };
 // 조이스틱을 잡는 엄지 자리
-const THUMB = { w: 180, h: 160 };
+const THUMB_W = 180;
 
 /** 버튼을 둘 수 있는 곳. 크기는 theme.css의 변수를 따른다 */
 function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
@@ -81,7 +81,7 @@ function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
     blocks: [
       { x0: x1 - TOP_RIGHT.w, y0: 0, x1: width, y1: top + TOP_RIGHT.h },
       { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
-      { x0: 0, y0: y1 - THUMB.h, x1: x0 + THUMB.w, y1: height },
+      { x0: 0, y0: y1 - px('--thumb-h'), x1: x0 + THUMB_W, y1: height },
     ],
   };
 }
@@ -106,6 +106,7 @@ export interface FloatLayer {
 export function createFloatLayer(
   camera: Camera,
   elementOf: (key: string) => HTMLElement | undefined,
+  chatEl: () => HTMLElement | null,
 ): FloatLayer {
   const placed = new Map<string, Placed>();
   const viewProj = new Matrix4();
@@ -138,6 +139,8 @@ export function createFloatLayer(
       camera.updateMatrixWorld();
       viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const blocks = [...area.blocks];
+      const chat = chatEl()?.getBoundingClientRect();
+      if (chat) blocks.push({ x0: chat.left, y0: chat.top, x1: chat.right, y1: chat.bottom });
       for (const { key, x, y, z } of floats) {
         const el = elementOf(key);
         if (!el) continue;

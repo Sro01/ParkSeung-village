@@ -258,10 +258,9 @@ describe('씅질이 흐름 저장소', () => {
     expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
   });
 
-  test('채팅·주민 메뉴가 열렸거나 끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
+  test('주민 메뉴가 열렸거나 끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
     setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
     const covers: [() => void, () => void][] = [
-      [() => hud({ chatOpen: true }), () => hud({ chatOpen: false })],
       [
         () => hud({ playerMenu: { id: 'b', nickname: '츄르셔틀' } }),
         () => hud({ playerMenu: null }),
@@ -277,10 +276,8 @@ describe('씅질이 흐름 저장소', () => {
       close();
     }
     expect(net.sent).toEqual([]);
-    hud({ chatOpen: true });
     setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
     pressActKey();
-    hud({ chatOpen: false });
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 

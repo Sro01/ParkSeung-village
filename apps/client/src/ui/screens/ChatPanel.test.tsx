@@ -111,14 +111,28 @@ describe('채팅 패널', () => {
     expect(useRoomStore.getState().blocked).toEqual([]);
   });
 
-  test('접으면 아무것도 그리지 않는다', async () => {
+  test('밖을 누르면 입력창에서 포커스가 빠지고, 누른 문구 버튼에도 포커스가 남지 않는다', async () => {
+    room('friend');
+    const user = userEvent.setup();
+    render(<ChatPanel />);
+    const input = screen.getByRole('textbox', { name: '채팅 입력' });
+    await user.click(input);
+    expect(document.activeElement).toBe(input);
+    fireEvent.pointerDown(document.body);
+    expect(document.activeElement).toBe(document.body);
+    await user.click(screen.getByRole('button', { name: PRESET_PHRASES[0]?.text }));
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole('log')).toBeTruthy();
+  });
+
+  test('접으면 여는 버튼만 남는다', async () => {
     room('friend');
     const user = userEvent.setup();
     render(<ChatPanel />);
     await user.click(screen.getByRole('button', { name: '채팅 접기' }));
     expect(screen.queryByRole('log')).toBe(null);
     expect(screen.queryByRole('textbox')).toBe(null);
-    expect(screen.queryByRole('dialog')).toBe(null);
+    expect(screen.getByRole('button', { name: '이모티콘·채팅' })).toBeTruthy();
     expect(useSandboxHud.getState().chatOpen).toBe(false);
   });
 });

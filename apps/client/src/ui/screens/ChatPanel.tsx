@@ -5,10 +5,11 @@ import {
   EMOTES,
   PRESET_PHRASES,
 } from '@psv/shared';
-import { ChevronDown, Send, Smile, Type } from 'lucide-react';
+import { MessageCircle, Send, Smile, Type, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { closeCatMenu } from '@/store/cat';
-import { useSandboxHud } from '@/store/hud';
+import { useVisualViewportSize } from '@/platform/viewport';
+import { useCatStore } from '@/store/cat';
+import { registerChatEl, useSandboxHud } from '@/store/hud';
 import {
   sendChat,
   sendEmote,
@@ -21,69 +22,103 @@ import { cn } from '@/ui/cn';
 import { BUTTON_BASE, GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { IconButton } from '@/ui/components/IconButton';
-import { Sheet, SheetContent } from '@/ui/components/Sheet';
 import { PlayerMenu } from './PlayerMenu';
 
 /** 서버는 이 간격에 1번만 받는다. 그동안 보내기 버튼을 막아 버려지는 글을 줄인다 */
 const CHAT_COOLDOWN_MS = CHAT_INTERVAL_MS;
 
-const CHAT_BUTTON = '[aria-label="이모티콘·채팅"]';
+/** 화면이 이보다 낮으면 키보드가 올라온 것으로 보고 대화와 입력창만 남긴다 */
+const KEYBOARD_UP_PX = 240;
 
 /**
- * 샌드박스 채팅: 💬 버튼으로 여는 좁은 세로 패널(오른쪽 아래 행동 묶음 바로 위. 가운데 캐릭터와 왼쪽 조이스틱을 피한다).
- * 공개 채널은 정해진 문구·이모티콘 칩만, 친구 마을은 자유 입력창도. 닫혀 있으면 아무것도 그리지 않는다.
- * 자리는 이 패널이 정한다.
+ * 샌드박스 채팅: 왼쪽 위 칩 아래의 버튼이 같은 자리에서 패널로 펼쳐진다.
+ * 걷기·카메라·씅질이 메뉴·맵 이동에도 그대로 남고, 닫기 버튼으로만 닫힌다. 아래쪽은 조이스틱 엄지 자리로 비운다.
+ * 공개 채널은 정해진 문구·이모티콘 칩만, 친구 마을은 자유 입력창도.
  */
 export function ChatPanel() {
   const open = useSandboxHud((s) => s.chatOpen);
   const setOpen = useSandboxHud((s) => s.setChatOpen);
+  // 쫓기거나 연타하는 동안은 상시 버튼을 줄인다. 펼쳐 둔 패널은 그대로 둔다
+  const busy = useCatStore((s) => s.chasedSince !== null || s.patMash !== null);
+  if (open) return <OpenChat onClose={() => setOpen(false)} />;
+  if (busy) return null;
+  return (
+    <IconButton
+      label="이모티콘·채팅"
+      data-ui
+      aria-expanded={false}
+      className="pointer-events-auto"
+      onClick={() => setOpen(true)}
+    >
+      <MessageCircle />
+    </IconButton>
+  );
+}
+
+function OpenChat({ onClose }: { onClose: () => void }) {
   const kind = useRoomStore((s) => s.kind);
   const chatLog = useRoomStore((s) => s.chatLog);
   const blocked = useRoomStore((s) => s.blocked);
   const visible = chatLog.filter((e) => !blocked.includes(e.from));
   const [menu, setMenu] = useState<{ id: string; name: string } | null>(null);
+  const typing = useVisualViewportSize().height < KEYBOARD_UP_PX;
+  const ref = useRef<HTMLElement>(null);
 
-  // 패널 둘이 겹치지 않게: 채팅을 열면 씅질이 메뉴를 접는다
   useEffect(() => {
-    if (open) closeCatMenu();
-  }, [open]);
+    registerChatEl(ref.current);
+    // 캔버스는 누름의 기본 동작을 막아 포커스가 저절로 빠지지 않는다. 그대로 두면 걷는 키가 입력창으로 간다
+    const release = (e: PointerEvent) => {
+      const { activeElement: el } = document;
+      if (!(el instanceof HTMLElement) || !ref.current?.contains(el)) return;
+      if (!(e.target instanceof Node) || !ref.current.contains(e.target)) el.blur();
+    };
+    document.addEventListener('pointerdown', release, true);
+    return () => {
+      registerChatEl(null);
+      document.removeEventListener('pointerdown', release, true);
+    };
+  }, []);
 
-  if (!open) return null;
   return (
-    <Sheet open onOpenChange={setOpen}>
-      <SheetContent
-        side="bottom"
-        title="채팅"
-        showCloseButton={false}
-        className="right-[calc(var(--safe-right)+var(--edge))] bottom-[calc(var(--safe-bottom)+var(--edge)+var(--cluster-h))] left-auto max-h-[min(calc(var(--app-h,100dvh)*0.6),calc(var(--app-h,100dvh)-var(--cluster-h)-var(--edge)-88px))] w-[min(260px,calc(var(--app-w,100vw)*0.4))] gap-1.5"
-        // 💬 버튼을 다시 눌러 접을 때 바깥 탭으로 먼저 닫혔다가 다시 열리지 않게
-        onInteractOutside={(e) => {
-          if (e.target instanceof Element && e.target.closest(CHAT_BUTTON)) e.preventDefault();
-        }}
+    <section
+      ref={ref}
+      data-ui
+      aria-label="채팅"
+      className={cn(
+        'pointer-events-auto relative flex min-h-0 flex-col gap-1.5 rounded-panel border border-line bg-glass-strong p-2 text-body text-fg shadow-sheet',
+        'max-h-60 w-[min(280px,calc(var(--app-w,100vw)*0.34))] animate-fade-in touch-pan-y overflow-y-auto overscroll-contain',
+        !typing && 'mb-(--thumb-h)',
+      )}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && e.target instanceof HTMLElement) e.target.blur();
+      }}
+      // 누른 문구 버튼에 포커스가 남으면 스페이스를 누를 때마다 또 보낸다(detail 0은 키보드로 누른 것)
+      onClick={(e) => {
+        const { activeElement: el } = document;
+        if (e.detail > 0 && el instanceof HTMLButtonElement) el.blur();
+      }}
+    >
+      <IconButton
+        label="채팅 접기"
+        variant="ghost"
+        className="absolute top-1 right-1"
+        onClick={onClose}
       >
-        <IconButton
-          label="채팅 접기"
-          variant="ghost"
-          aria-expanded
-          className="absolute top-1 right-1"
-          onClick={() => setOpen(false)}
-        >
-          <ChevronDown />
-        </IconButton>
-        {menu && (
-          <PlayerMenu
-            playerId={menu.id}
-            nickname={menu.name}
-            onClose={() => setMenu(null)}
-            className="mr-12 bg-panel-item shadow-none"
-          />
-        )}
-        <ChatLog entries={visible} onName={(e) => setMenu({ id: e.from, name: e.name })} />
-        <BlockedList />
-        <Picker />
-        {kind === 'friend' && <ChatInput />}
-      </SheetContent>
-    </Sheet>
+        <X />
+      </IconButton>
+      {menu && (
+        <PlayerMenu
+          playerId={menu.id}
+          nickname={menu.name}
+          onClose={() => setMenu(null)}
+          className="mr-12 bg-panel-item shadow-none"
+        />
+      )}
+      <ChatLog entries={visible} onName={(e) => setMenu({ id: e.from, name: e.name })} />
+      {!typing && <BlockedList />}
+      {!typing && <Picker />}
+      {kind === 'friend' && <ChatInput />}
+    </section>
   );
 }
 
@@ -105,7 +140,7 @@ function ChatLog({
       ref={ref}
       role="log"
       aria-label="최근 대화"
-      className="min-h-10 flex-1 basis-16 touch-pan-y overflow-y-auto overscroll-contain pr-12 text-body"
+      className="min-h-5 flex-1 basis-16 touch-pan-y overflow-y-auto overscroll-contain pr-12 text-body"
     >
       {entries.length === 0 && <li className="text-fg-mute">아직 대화가 없어요</li>}
       {entries.map((e) => (

@@ -208,6 +208,17 @@ export function floatEl(key: string): HTMLElement | undefined {
   return floatEls.get(key);
 }
 
+let chatPanel: HTMLElement | null = null;
+
+/** 펼친 채팅 패널. 떠 있는 버튼이 그 밑에 깔리지 않게 비켜 간다 */
+export function registerChatEl(el: HTMLElement | null): void {
+  chatPanel = el;
+}
+
+export function chatEl(): HTMLElement | null {
+  return chatPanel;
+}
+
 export function setFloatHandler(fn: ((float: FloatAction) => void) | null): void {
   floatHandler = fn;
 }

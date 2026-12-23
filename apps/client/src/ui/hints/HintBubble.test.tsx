@@ -125,16 +125,12 @@ describe('처음 안내 말풍선', () => {
     Reflect.deleteProperty(document, 'hidden');
   });
 
-  test('메뉴·채팅·패널·설정·연타·단계 상승·연결 끊김: 2초 전에 가려지면 다시 뜬다', () => {
+  test('메뉴·패널·설정·연타·단계 상승·연결 끊김: 2초 전에 가려지면 다시 뜬다', () => {
     render(<HintBubble />);
     const blockers: [() => void, () => void][] = [
       [
         () => useSandboxHud.setState({ menuOpen: true }),
         () => useSandboxHud.setState({ menuOpen: false }),
-      ],
-      [
-        () => useSandboxHud.setState({ chatOpen: true }),
-        () => useSandboxHud.setState({ chatOpen: false }),
       ],
       [
         () => useSandboxHud.setState({ villageOpen: true }),

@@ -209,12 +209,14 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
       );
   }
   expect(gave).toBe(true);
-  await expect(page.getByText('친밀도 +4 💗')).toBeAttached();
+  // 북어를 달라신 뒤 12초를 넘기면 쫓긴다. 그때 드린 북어는 친밀도 대신 추격을 푼다
+  const chased = await page.getByText('이장님에게 쫓기는 중').isVisible();
+  if (!chased) await expect(page.getByText('친밀도 +4 💗')).toBeAttached();
 
   // 북어를 드린 뒤 곧바로 궁디팡팡 연타 UI(서버 팡팡 창 8초 안)
   const mash = page.getByTestId('pat-mash');
   await expect(mash).toBeVisible();
-  await expect(mash).toContainText('이제 궁디팡팡!');
+  if (!chased) await expect(mash).toContainText('이제 궁디팡팡!');
   await shot(page, 'pat-mash');
   // 손가락 10번을 페이지 안에서 곧바로 보낸다: 다른 3D spec과 함께 돌면 Playwright tap 한 번이 2초 넘게 걸려
   // 3초 창을 넘긴다(실패하면 연타 UI가 닫히는 것까지가 정상 동작)
@@ -231,7 +233,9 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
     }
   });
   await expect(mash).toBeHidden();
-  await expect(page.getByText('이장님이 기분 좋아 보인다')).toBeVisible();
+  await expect(
+    page.getByText(chased ? '이장님이 만족하셨다' : '이장님이 기분 좋아 보인다'),
+  ).toBeVisible();
   expect(await bugeoCount(page)).toBe(2);
   await shot(page, 'after-pat');
   expect(errors).toEqual([]);

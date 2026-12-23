@@ -37,7 +37,7 @@ test('조이스틱을 쥔 채 채팅·씅질이 버튼을 누르면 한 번씩 �
   const pressWhileHolding = async (name: string, dx: number, during?: () => Promise<void>) => {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox();
     if (!box) return;
-    const thumb = { id: 1, x: 120 + dx, y: 260 };
+    const thumb = { id: 1, x: 120 + dx, y: 320 };
     const finger = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await send('touchStart', [{ ...thumb, x: 120 }]);
     await send('touchMove', [thumb]);
@@ -47,6 +47,8 @@ test('조이스틱을 쥔 채 채팅·씅질이 버튼을 누르면 한 번씩 �
     await send('touchEnd', [thumb]);
   };
 
+  // 스폰 자리는 매번 달라 가로등 바로 옆일 수 있다: 막힌 것이 없는 길 가운데에서 민다
+  await walkTo(page, { x: 12, z: 20 }, { radius: 0.8 });
   // 두 번 눌리면 열렸다가 도로 닫힌다
   const closeChat = page.getByRole('button', { name: '채팅 접기' });
   await pressWhileHolding('이모티콘·채팅', 50, async () => {

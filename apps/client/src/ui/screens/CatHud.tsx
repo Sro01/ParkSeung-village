@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { useSandboxHud } from '@/store/hud';
 import { finishPatMash, takeCatToasts, useCatStore } from '@/store/cat';
 import { toast } from '@/ui/components/Toast';
 import { AffinityToast, GainPop } from './AffinityToast';
@@ -21,11 +20,6 @@ const PAT_TITLES = {
  */
 export function CatHud() {
   const levelUp = useCatStore((s) => s.levelUp !== null);
-  const menuOpen = useCatStore((s) => s.menuOpen);
-  // 패널 둘이 겹치지 않게: 씅질이 메뉴가 열리면 채팅을 접는다
-  useEffect(() => {
-    if (menuOpen) useSandboxHud.getState().setChatOpen(false);
-  }, [menuOpen]);
   return (
     <>
       {levelUp ? <AffinityToast className={SECOND_ROW} /> : <ChaseBanner className={SECOND_ROW} />}

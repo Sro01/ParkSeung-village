@@ -117,16 +117,18 @@ describe('SandboxHud', () => {
     expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull();
   });
 
-  test('채팅 버튼은 채팅을 펴고 접는다. 쫓기는 동안은 숨는다', async () => {
+  test('채팅은 닫기 버튼으로만 닫힌다: Esc·바깥 누름·씅질이 메뉴·쫓김에도 남는다. 닫혀 있으면 쫓기는 동안 버튼을 숨긴다', async () => {
     const user = userEvent.setup();
     render(<SandboxHud />);
-    const chat = screen.getByRole('button', { name: '이모티콘·채팅' });
-    await user.click(chat);
-    expect(useSandboxHud.getState().chatOpen).toBe(true);
+    await user.click(screen.getByRole('button', { name: '이모티콘·채팅' }));
     expect(screen.getByRole('log')).toBeTruthy();
-    await user.click(chat);
-    expect(useSandboxHud.getState().chatOpen).toBe(false);
-    act(() => useCatStore.setState({ chasedSince: 1 }));
+    await user.keyboard('{Escape}');
+    await user.click(document.body);
+    act(() => useCatStore.setState({ menuOpen: true }));
+    act(() => useCatStore.setState({ menuOpen: false, chasedSince: 1 }));
+    expect(screen.getByRole('log')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '채팅 접기' }));
+    expect(screen.queryByRole('log')).toBeNull();
     expect(screen.queryByRole('button', { name: '이모티콘·채팅' })).toBeNull();
   });
 
@@ -174,7 +176,7 @@ describe('SandboxHud', () => {
     expect(screen.getByRole('status').textContent).toContain('다시 연결하는 중');
   });
 
-  test('떠 있는 버튼: 누르면 그 물건의 키로 알리고, 시트가 열리면 숨는다', async () => {
+  test('떠 있는 버튼: 누르면 그 물건의 키로 알리고, 시트가 열리면 숨는다. 채팅을 펴 두어도 남는다', async () => {
     const user = userEvent.setup();
     const onFloat = vi.fn();
     setFloatHandler(onFloat);
@@ -185,6 +187,8 @@ describe('SandboxHud', () => {
     expect(onFloat).toHaveBeenCalledWith(bed);
     expect(floatEl('furn_bed')?.style.transform).toContain('-200vw');
     act(() => useSandboxHud.setState({ chatOpen: true }));
+    expect(screen.getByRole('button', { name: '눕기' })).toBeTruthy();
+    act(() => useSandboxHud.setState({ menuOpen: true }));
     expect(screen.queryByRole('button', { name: '눕기' })).toBeNull();
     expect(floatEl('furn_bed')).toBeUndefined();
     setFloatHandler(null);

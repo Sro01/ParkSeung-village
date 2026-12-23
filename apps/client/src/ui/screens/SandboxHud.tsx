@@ -9,7 +9,6 @@ import {
   Hand,
   LogOut,
   Menu,
-  MessageCircle,
   Settings as SettingsIcon,
   Shirt,
   Trophy,
@@ -45,7 +44,7 @@ import { VillageChip } from './VillagePanel';
 
 /**
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
- * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩, 오른쪽 위 미니맵, 오른쪽 아래 채팅 버튼.
+ * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩과 그 아래 채팅(펴면 닫을 때까지 남는다), 오른쪽 위 미니맵.
  * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
  * 앉기·눕기·그네·켜고 끄기는 물건 위에 떠 있는 버튼(FloatActions)이 맡는다.
  * 마이룸에서는 미니맵 자리에 집 버튼이 오고, 꾸미는 동안에는 아래 스트립만 남긴다.
@@ -95,12 +94,13 @@ export function SandboxHud() {
       data-session-id={selfId ?? undefined}
       className="pointer-events-none relative h-full w-full select-none"
     >
-      <div className="absolute top-(--edge) left-(--edge) flex flex-col items-start gap-0.5">
+      <div className="absolute top-(--edge) bottom-(--edge) left-(--edge) flex flex-col items-start gap-0.5">
         <div className="flex items-center gap-2">
           <MenuDrawer />
           <InfoChip />
         </div>
         {!atHome && <VillageChip />}
+        <ChatPanel />
         <HintBubble />
       </div>
       {/* 서랍이 오른쪽을 덮는 동안은 같은 자리의 미니맵을 내린다(펼침 상태는 그대로) */}
@@ -115,7 +115,6 @@ export function SandboxHud() {
       {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
       {/* 뒤에 오는 패널·버튼이 떠 있는 버튼을 덮고, 말풍선보다는 위에 온다 */}
       <FloatActions />
-      <ChatPanel />
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />
@@ -232,41 +231,24 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   statue: Gift,
 };
 
-/** 오른쪽 아래: 채팅 버튼 + 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */
+/** 오른쪽 아래: 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */
 function ActionArea() {
   const action = useSandboxHud((s) => s.action);
-  const chatOpen = useSandboxHud((s) => s.chatOpen);
-  const setChatOpen = useSandboxHud((s) => s.setChatOpen);
-  const chased = useCatStore((s) => s.chasedSince !== null);
   const mashing = useCatStore((s) => s.patMash !== null);
-  if (mashing) return null;
-  const Icon = action ? ACTION_ICONS[action.kind] : null;
+  if (mashing || !action) return null;
+  const Icon = ACTION_ICONS[action.kind];
   return (
-    <div className="absolute right-(--edge) bottom-(--edge) flex items-end gap-2">
-      {/* 쫓기는 동안은 상시 요소를 줄여 고양이와 행동 버튼만 남긴다 */}
-      {!chased && (
-        <IconButton
-          label="이모티콘·채팅"
-          data-ui
-          aria-expanded={chatOpen}
-          className="pointer-events-auto"
-          onClick={() => setChatOpen(!chatOpen)}
-        >
-          <MessageCircle />
-        </IconButton>
-      )}
-      {action && Icon && (
-        <ActionButton
-          data-ui
-          className="pointer-events-auto"
-          label={action.label}
-          icon={<Icon aria-hidden />}
-          hint={action.hint}
-          keyHint="E"
-          disabled={action.disabled}
-          onClick={pressSandboxAction}
-        />
-      )}
+    <div className="absolute right-(--edge) bottom-(--edge)">
+      <ActionButton
+        data-ui
+        className="pointer-events-auto"
+        label={action.label}
+        icon={<Icon aria-hidden />}
+        hint={action.hint}
+        keyHint="E"
+        disabled={action.disabled}
+        onClick={pressSandboxAction}
+      />
     </div>
   );
 }

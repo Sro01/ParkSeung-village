@@ -32,7 +32,7 @@ import {
   useHomeStore,
 } from './home';
 import type { Destination } from './home';
-import { drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
+import { chatEl, drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
@@ -121,6 +121,7 @@ function openSandbox(h: RoomHandle): void {
         setStatus: setSceneStatus,
         setFloats,
         floatEl,
+        chatEl,
         pressAction: pressActKey,
         isPatting: () => useCatStore.getState().patMash !== null,
         drawMinimap: drawSandboxMinimap,
