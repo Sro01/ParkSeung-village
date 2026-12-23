@@ -13,8 +13,6 @@ import {
   PlaneGeometry,
   PointLight,
   RingGeometry,
-  SRGBColorSpace,
-  TextureLoader,
   Vector3,
   type MeshLambertMaterial,
   type Object3D,
@@ -33,11 +31,20 @@ import {
   type MapDef,
   type PlacedFurniture,
 } from '@psv/shared';
-import { disposeObject } from '../dispose';
+import { disposeObject, markShared } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
 import { createPropFader } from '../sandbox/propFader';
-import { createFurnitureModel, furnitureMaterial, GLOW_NAME } from './furnitureModels';
+import {
+  BODY_NAME,
+  createFurnitureModel,
+  furnitureMaterial,
+  GLOW_NAME,
+  loadPortrait,
+  photoMaterial,
+  PORTRAIT_ASPECT,
+  setPhoto,
+} from './furnitureModels';
 import { addFloor, addWallpaper, styleIdFor } from './homeStyles';
 import { ShapeKit } from './shapeKit';
 
@@ -192,7 +199,6 @@ function addWindow(k: ShapeKit): void {
   });
 }
 
-const PORTRAIT_URL = '/images/seungjil-portrait.webp';
 const PORTRAIT = { x: 3.1, y: 1.74, size: 0.66 };
 
 function addPicture(k: ShapeKit): void {
@@ -204,12 +210,14 @@ function addPicture(k: ShapeKit): void {
   panel('#aeddcf', size, 0.05);
 }
 
-/** 액자 안의 씅질이 얼굴(배경이 투명한 정사각 그림) */
+/** 액자 안의 씅질이 얼굴(누끼 사진의 오른쪽 정사각형) */
 function portraitGeometry(room: Room): BufferGeometry {
   const { x, y, size } = PORTRAIT;
   const { north } = wallSides(room);
   const g = new PlaneGeometry(size, size);
   g.translate(x + north.at[0], y, north.at[1] + 0.062);
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - (1 - uv.getX(i)) / PORTRAIT_ASPECT);
   const white = new Float32Array(g.getAttribute('position').count * 3).fill(1);
   g.setAttribute('color', new BufferAttribute(white, 3));
   return markWall(g, 0, 1, north.at[1]);
@@ -558,7 +566,7 @@ interface Piece {
 
 function setMaterial(piece: Piece, material: MeshLambertMaterial): void {
   for (const child of piece.model.children)
-    if (child instanceof Mesh && child.name !== GLOW_NAME) child.material = material;
+    if (child instanceof Mesh && child.name === BODY_NAME) child.material = material;
 }
 
 function show(piece: Piece, item: PlacedFurniture, lift = 0): void {
@@ -568,7 +576,7 @@ function show(piece: Piece, item: PlacedFurniture, lift = 0): void {
   piece.model.rotation.y = (item.rot * Math.PI) / 2;
 }
 
-/** 마이룸 하나. 액자 그림만 따로 받아 오고, 못 받아도 방은 그대로 뜬다 */
+/** 마이룸 하나. 액자와 전광판에 쓰는 사진만 따로 받아 오고, 못 받아도 방은 그대로 뜬다 */
 export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const room: Room = { x0: 1, z0: 1, x1: map.widthCells - 1, z1: map.depthCells - 1 };
   const root = new Group();
@@ -596,17 +604,19 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     wallGeometry(wallSides(room).north, (k) => addSky(k, true), true),
   );
   night.visible = false;
-  new TextureLoader().loadAsync(PORTRAIT_URL).then(
+  const photo = photoMaterial();
+  markShared(photo);
+  loadPortrait().then(
     (texture) => {
       if (disposed) {
         texture.dispose();
         return;
       }
-      texture.colorSpace = SRGBColorSpace;
       texture.anisotropy = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
       const picture = new Mesh(portraitGeometry(room), shellMaterial(shellLight, texture));
       picture.name = 'HomePortrait';
       root.add(picture);
+      setPhoto(photo, texture);
     },
     () => undefined,
   );
@@ -652,7 +662,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const add = (item: PlacedFurniture, home: PlacedFurniture | null): Piece | null => {
     const def = furnitureDef(item.id);
     if (!def) return null;
-    const model = createFurnitureModel(item.id);
+    const model = createFurnitureModel(item.id, photo);
     const height = new Box3().setFromObject(model).max.y;
     const piece: Piece = { model, height, solid: def.solid, home, shown: item };
     pieces.set(item.id, piece);
@@ -835,6 +845,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
       disposeObject(root);
       okMaterial.dispose();
       badMaterial.dispose();
+      photo.dispose();
       pieces.clear();
     },
   });

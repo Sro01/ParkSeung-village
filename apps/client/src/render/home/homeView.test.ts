@@ -1,4 +1,4 @@
-import type { Mesh } from 'three';
+import type { Mesh, MeshLambertMaterial } from 'three';
 import { AmbientLight, Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAPS, type PlacedFurniture } from '@psv/shared';
@@ -46,6 +46,32 @@ describe('buildHome', () => {
     expect(model(bare, 'HomeShell')).toBeDefined();
     expect(model(bare, 'HomePortrait')).toBeUndefined();
     bare.dispose();
+  });
+
+  it('전광판에 누끼 사진이 붙고, 끌거나 뺐다 다시 놓아도 사진이 남는다', async () => {
+    const texture = new Texture<HTMLImageElement>();
+    const freed = vi.fn();
+    texture.addEventListener('dispose', freed);
+    vi.spyOn(TextureLoader.prototype, 'loadAsync').mockResolvedValueOnce(texture);
+    const board: PlacedFurniture = { id: 'furn_billboard', x: 4, z: 1, rot: 0 };
+    const v = await build();
+    v.setLayout([board]);
+    const shown = () => {
+      const m = (model(v, 'furn_billboard')?.children[1] as Mesh).material as MeshLambertMaterial;
+      return m.visible && m.map === texture;
+    };
+    expect(shown()).toBe(false);
+    await new Promise((r) => setTimeout(r));
+    expect(shown()).toBe(true);
+    v.preview({ ...board, x: 6 }, false);
+    expect(shown()).toBe(true);
+    v.preview(null, true);
+    v.setLayout([]);
+    v.setLayout([board]);
+    expect(shown()).toBe(true);
+    expect(freed).not.toHaveBeenCalled();
+    v.dispose();
+    expect(freed).toHaveBeenCalledTimes(1);
   });
 
   it('배치 차이만 반영한다: 옮긴 가구는 같은 모델을 쓴다', async () => {

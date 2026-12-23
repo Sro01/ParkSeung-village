@@ -11,8 +11,12 @@ import {
   Shape,
   Sphere,
   SphereGeometry,
+  SRGBColorSpace,
+  TextureLoader,
   WebGLRenderer,
   type BufferGeometry,
+  type Material,
+  type Texture,
 } from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FURNITURE, furnitureDef, type FurnitureId } from '@psv/shared';
@@ -516,7 +520,6 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
     const from = new Color('#ff6fbf');
     const to = new Color('#8f4bff');
     k.add(board, (p) => from.clone().lerp(to, (p.x + 0.85) / 1.7 / 2 + (1.73 - p.y) / 1.02 / 2));
-    addCatFace(k, [0, 1.13, 0.09], 0.35, BLACK_CAT, 0.12);
     for (let i = 0; i < 9; i++)
       for (const y of [0.655, 1.785])
         k.ball(i % 2 ? '#ffffff' : '#ff9ad1', 0.028, [-0.84 + i * 0.21, y, 0.08], { seg: 8 });
@@ -558,6 +561,37 @@ const GLOW: Partial<Record<FurnitureId, (k: ShapeKit) => void>> = {
   },
 };
 
+/** 씅질이 누끼 사진(배경이 투명하다)이 붙는 면 */
+const PHOTO: Partial<Record<FurnitureId, () => BufferGeometry>> = {
+  // 어깨가 화면 아래 테두리에서 잘리게 놓고, 얼굴이 가운데 오게 왼쪽으로 민다
+  furn_billboard: () =>
+    new PlaneGeometry(0.98 * PORTRAIT_ASPECT, 0.98).translate(-0.08, 1.2, 0.087),
+};
+
+const PORTRAIT_URL = '/images/seungjil-portrait.webp';
+/** 누끼 사진의 가로/세로. 얼굴은 오른쪽 정사각형에 들어 있다 */
+export const PORTRAIT_ASPECT = 476 / 384;
+
+export async function loadPortrait(): Promise<Texture> {
+  const texture = await new TextureLoader().loadAsync(PORTRAIT_URL);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+/** 가구에 붙는 누끼 사진의 재질. 사진이 올 때까지 그리지 않는다 */
+export function photoMaterial(): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ transparent: true, depthWrite: false, visible: false });
+  m.name = 'FurniturePhoto';
+  return m;
+}
+
+export function setPhoto(m: MeshLambertMaterial, texture: Texture): void {
+  m.map = texture;
+  m.visible = true;
+  m.needsUpdate = true;
+}
+
+export const BODY_NAME = 'Body';
 export const GLOW_NAME = 'Glow';
 
 let material: MeshLambertMaterial | null = null;
@@ -597,12 +631,16 @@ function glowGeometry(id: FurnitureId): BufferGeometry | null {
 }
 
 /** 원점 = 차지하는 칸의 바닥 가운데, 앞 = +z. 모르는 id면 빈 그룹. 해제는 disposeObject */
-export function createFurnitureModel(id: string): Group {
+export function createFurnitureModel(id: string, photo: Material): Group {
   const group = new Group();
   group.name = id;
   const def = furnitureDef(id);
   if (!def) return group;
-  group.add(new Mesh(buildGeometry(def.id), furnitureMaterial()));
+  const body = new Mesh(buildGeometry(def.id), furnitureMaterial());
+  body.name = BODY_NAME;
+  group.add(body);
+  const print = PHOTO[def.id]?.();
+  if (print) group.add(new Mesh(print, photo));
   const lit = glowGeometry(def.id);
   if (lit) {
     const mesh = new Mesh(lit, glowMaterial());
@@ -615,7 +653,8 @@ export function createFurnitureModel(id: string): Group {
 const THUMB_SIZE = 128;
 const THUMB_FOV = 24;
 
-function renderThumbnails(): Map<string, string> {
+async function renderThumbnails(): Promise<Map<string, string>> {
+  const portrait = await loadPortrait().catch(() => null);
   const out = new Map<string, string>();
   const canvas = document.createElement('canvas');
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -623,6 +662,8 @@ function renderThumbnails(): Map<string, string> {
   // 공유 재질을 쓰면 버려질 렌더러가 재질의 dispose 리스너로 남는다
   const own = furnitureMaterial().clone();
   const ownGlow = glowMaterial().clone();
+  const ownPhoto = photoMaterial();
+  if (portrait) setPhoto(ownPhoto, portrait);
   try {
     renderer.setPixelRatio(1);
     renderer.setSize(THUMB_SIZE, THUMB_SIZE, false);
@@ -643,16 +684,21 @@ function renderThumbnails(): Map<string, string> {
       camera.lookAt(center);
       const lit = glowGeometry(id);
       if (lit) mesh.add(new Mesh(lit, ownGlow));
+      const print = PHOTO[id]?.();
+      if (print) mesh.add(new Mesh(print, ownPhoto));
       scene.add(mesh);
       renderer.render(scene, camera);
       out.set(id, canvas.toDataURL('image/webp', 0.9));
       scene.remove(mesh);
       mesh.geometry.dispose();
       lit?.dispose();
+      print?.dispose();
     }
   } finally {
     own.dispose();
     ownGlow.dispose();
+    ownPhoto.dispose();
+    portrait?.dispose();
     disposeObject(scene);
     renderer.dispose();
     renderer.forceContextLoss();
