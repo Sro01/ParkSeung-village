@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { MAX_SCORE_DURATION_MS, flee366Days, isPlausibleScore, patChallengeScore } from './scores';
+import {
+  MAX_SCORE_DURATION_MS,
+  coinReward,
+  flee366Days,
+  isPlausibleScore,
+  patChallengeScore,
+} from './scores';
 
 describe('flee366Days', () => {
   test('초당 6일, 내림', () => {
@@ -63,4 +69,42 @@ describe('isPlausibleScore', () => {
       expect(isPlausibleScore(game, 5, MAX_SCORE_DURATION_MS)).toBe(true);
     },
   );
+});
+
+describe('coinReward', () => {
+  test.each([
+    ['patChallenge', 0, 0],
+    ['patChallenge', 149, 0],
+    ['patChallenge', 150, 1],
+    ['patChallenge', 151, 1],
+    ['patChallenge', 249, 1],
+    ['patChallenge', 250, 2],
+    ['patChallenge', 251, 2],
+    ['patChallenge', 399, 2],
+    ['patChallenge', 400, 3],
+    ['patChallenge', 401, 3],
+    ['flee366', 0, 0],
+    ['flee366', 199, 0],
+    ['flee366', 200, 2],
+    ['flee366', 201, 2],
+    ['flee366', 499, 2],
+    ['flee366', 500, 4],
+    ['flee366', 501, 4],
+    ['flee366', 899, 4],
+    ['flee366', 900, 6],
+    ['flee366', 901, 6],
+    // 180초 = 3분을 다 쓰고 못 찾은 판
+    ['findSeungjil', 180, 0],
+    ['findSeungjil', 90.01, 0],
+    ['findSeungjil', 90, 1],
+    ['findSeungjil', 89.99, 1],
+    ['findSeungjil', 45.01, 1],
+    ['findSeungjil', 45, 2],
+    ['findSeungjil', 44.99, 2],
+    ['findSeungjil', 20.01, 2],
+    ['findSeungjil', 20, 3],
+    ['findSeungjil', 19.99, 3],
+  ] as const)('%s %d → %d개', (game, score, coin) => {
+    expect(coinReward(game, score)).toBe(coin);
+  });
 });

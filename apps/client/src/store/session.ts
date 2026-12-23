@@ -1,7 +1,7 @@
-import { isPlausibleScore } from '@psv/game-core';
+import { coinReward, isPlausibleScore } from '@psv/game-core';
 import { VILLAGE_DECORATIONS, type MapId, type MinigameId, type RoomKind } from '@psv/shared';
 import { create } from 'zustand';
-import { applyPlayReward, coinReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
+import { applyPlayReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
 import { api } from '@/net/api';
 import { useProgressStore } from './progress';
 import { refreshRankings } from './rankings';

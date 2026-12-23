@@ -1,23 +1,5 @@
 import { MINIGAMES, type MinigameId, type PlayerProgress, type RoomKind } from '@psv/shared';
 
-/** 씅코인 2개·3개를 받는 점수 경계. 낮을수록 좋은 게임은 이 값 이하일 때 받는다 */
-export const COIN_BANDS: Readonly<Record<MinigameId, { two: number; three: number }>> = {
-  patChallenge: { two: 60, three: 100 },
-  // 20초(120일)·61초(366일)
-  flee366: { two: 120, three: 366 },
-  findSeungjil: { two: 90, three: 45 },
-};
-
-/** 끝까지 마친 판은 적어도 1개, 점수 구간에 따라 최대 3개 */
-export function coinReward(game: MinigameId, score: number): 1 | 2 | 3 {
-  const { two, three } = COIN_BANDS[game];
-  const reached = (edge: number) =>
-    MINIGAMES[game].higherIsBetter ? score >= edge : score <= edge;
-  if (reached(three)) return 3;
-  if (reached(two)) return 2;
-  return 1;
-}
-
 export function isBetterScore(game: MinigameId, score: number, best: number | undefined): boolean {
   if (best === undefined) return true;
   return MINIGAMES[game].higherIsBetter ? score > best : score < best;

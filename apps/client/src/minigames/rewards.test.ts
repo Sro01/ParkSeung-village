@@ -1,30 +1,6 @@
 import { createProgress } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
-import { applyPlayReward, coinReward, isBetterScore, pickVillageCode } from './rewards';
-
-describe('coinReward', () => {
-  it('궁디팡팡은 많이 칠수록 씅코인이 1→2→3개', () => {
-    expect(coinReward('patChallenge', 0)).toBe(1);
-    expect(coinReward('patChallenge', 59)).toBe(1);
-    expect(coinReward('patChallenge', 60)).toBe(2);
-    expect(coinReward('patChallenge', 99)).toBe(2);
-    expect(coinReward('patChallenge', 100)).toBe(3);
-  });
-
-  it('366일 도망은 버틴 날수 구간', () => {
-    expect(coinReward('flee366', 119)).toBe(1);
-    expect(coinReward('flee366', 120)).toBe(2);
-    expect(coinReward('flee366', 365)).toBe(2);
-    expect(coinReward('flee366', 366)).toBe(3);
-  });
-
-  it('씅질이 찾기는 낮을수록 좋아서 빨리 찾을수록 많이 받는다', () => {
-    expect(coinReward('findSeungjil', 150)).toBe(1);
-    expect(coinReward('findSeungjil', 90)).toBe(2);
-    expect(coinReward('findSeungjil', 45)).toBe(3);
-    expect(coinReward('findSeungjil', 12.34)).toBe(3);
-  });
-});
+import { applyPlayReward, isBetterScore, pickVillageCode } from './rewards';
 
 describe('isBetterScore', () => {
   it('기록이 없으면 무엇이든 신기록', () => {

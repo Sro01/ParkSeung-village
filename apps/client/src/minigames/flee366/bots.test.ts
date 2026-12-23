@@ -1,5 +1,5 @@
+import { coinReward } from '@psv/game-core';
 import { describe, expect, it } from 'vitest';
-import { coinReward } from '../rewards';
 import { createBot, type BotOptions } from './bots';
 import { createCourse } from './course';
 import { createFlee366Rules, daysOf, type Flee366Rules } from './rules';
@@ -67,7 +67,7 @@ describe('난이도(봇이 실제 틱으로 플레이)', () => {
     expect(past366).toBeLessThan(0.1);
   });
 
-  it('보상: 자주 놓치면 1~2개, 가끔 놓치면 2~3개', () => {
+  it('보상: 자주 놓치면 많아야 2개, 가끔 놓치면 2개 이상', () => {
     const casual = { reactMs: 300, jitterMs: 120, throwBelow: 9 };
     const beginner = report('30% 놓침', play(100, { ...casual, lapse: 0.3 }));
     const regular = report('10% 놓침', play(100, { ...casual, lapse: 0.1 }));

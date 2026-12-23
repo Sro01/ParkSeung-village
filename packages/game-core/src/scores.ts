@@ -1,4 +1,4 @@
-import { FLEE_DAYS_PER_SEC, PAT_CHALLENGE_MS } from '@psv/shared';
+import { FLEE_DAYS_PER_SEC, MINIGAMES, PAT_CHALLENGE_MS } from '@psv/shared';
 import type { MinigameId } from '@psv/shared';
 
 // 미니게임은 1~2분이다. 그보다 훨씬 긴 판은 조작으로 본다.
@@ -41,4 +41,11 @@ export function isPlausibleScore(game: MinigameId, score: number, durationMs: nu
         score * 1000 <= durationMs + SCORE_CLOCK_SLACK_MS
       );
   }
+}
+
+/** 한 판의 씅코인: 닿은 칸 중 가장 높은 칸의 개수. 첫 칸에 못 닿으면 0 */
+export function coinReward(game: MinigameId, score: number): number {
+  const { higherIsBetter, coinTiers } = MINIGAMES[game];
+  const reached = coinTiers.filter((t) => (higherIsBetter ? score >= t.score : score <= t.score));
+  return reached.at(-1)?.coin ?? 0;
 }
