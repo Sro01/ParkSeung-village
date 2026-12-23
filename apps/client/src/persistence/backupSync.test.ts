@@ -60,6 +60,25 @@ describe('서버 백업 디바운스', () => {
     expect(backupProgress.mock.calls[1]?.[0].bugeo).toBe(2);
   });
 
+  test('보내는 사이 이전 코드로 다른 사람이 되면, 실패해도 옛 사람의 진행을 다시 보내지 않는다', async () => {
+    let fail = () => undefined as void;
+    backupProgress.mockImplementationOnce(
+      () => new Promise((resolve) => (fail = () => resolve(failed))),
+    );
+    const { scheduleBackup, cancelPendingBackup, installBackupOnHide } = await loadModule();
+    const uninstall = installBackupOnHide();
+    scheduleBackup(progress(1));
+    await vi.advanceTimersByTimeAsync(5000);
+    // 진행 저장소의 replace가 부른다
+    cancelPendingBackup();
+    fail();
+    await vi.advanceTimersByTimeAsync(30_000);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(backupProgress).toHaveBeenCalledTimes(1);
+    expect(sendBackupKeepalive).not.toHaveBeenCalled();
+    uninstall();
+  });
+
   test('api가 예외를 던져도 밖으로 새지 않는다', async () => {
     backupProgress.mockRejectedValue(new Error('boom'));
     const { scheduleBackup } = await loadModule();
