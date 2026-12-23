@@ -38,6 +38,7 @@ import {
   type Outfit,
   type RoomJoinError,
   type RoomKind,
+  type SeatPose,
   type ServerMessages,
   type Vec2,
   type VillagePlay,
@@ -49,13 +50,15 @@ import {
   createRng,
   findPath,
   homeSeats,
+  mapSeats,
   sanitizeLayout,
   sanitizeStyle,
   SEAT_REACH_M,
   seatByKey,
   seatsBlockedByCat,
   type CatPlayerView,
-  type HomeMaps,
+  type GuestHome,
+  type SeatSpot,
 } from '@psv/game-core';
 import { z } from 'zod';
 import type { Db } from '../db/database';
@@ -84,6 +87,8 @@ const MOVE_BUDGET_SEC = 1;
 const PATH_SAMPLE_STEP = 0.25;
 const SPAWN_SCATTER = 2;
 const SPAWN_TRIES = 20;
+// 앉으려는 주민의 마지막 이동이 서버에 늦게 닿을 수 있어 SEAT_REACH_M에 더해 주는 거리(m)
+const SEAT_REACH_SLACK = 0.5;
 const HOME_GUEST_CAPACITY = HOME_CAPACITY - 1;
 
 type MessageType = keyof typeof clientMessageSchemas;
@@ -278,7 +283,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   mapId: MapId = 'parkseung';
   /** 친구 마을의 코드. 마이룸은 여러 마을 주민이 함께 쓰므로 null */
   code: string | null = null;
-  #home: { id: string; ownerId: string; layout: PlacedFurniture[]; maps: HomeMaps } | null = null;
+  #home: (GuestHome & { id: string; ownerId: string; layout: PlacedFurniture[] }) | null = null;
+  /** 이 맵에서 앉을 수 있는 자리 전부. 마이룸은 배치가 바뀔 때 다시 만든다 */
+  #seats: readonly SeatSpot[] = [];
   #channel = 0;
   readonly #reconnections = new Map<string, Deferred<Client>>();
   #catTimer: NodeJS.Timeout | undefined;
@@ -344,9 +351,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       if (this.isHomeOwner(member)) this.setHomeLayout(msg.layout, msg.style);
     });
     this.handle('seat', (client, _member, player, msg) => {
-      if (msg.seat === null || this.canSit(client.sessionId, player, msg.seat)) {
-        this.setSeat(player, msg.seat ?? '');
-      }
+      if (msg.seat === null) this.setSeat(player, '');
+      else if (this.canSit(client.sessionId, player, msg.seat)) this.setSeat(player, msg.seat);
     });
     this.handle('switchLight', (_client, _member, _player, msg) => {
       this.switchLight(msg.id, msg.on);
@@ -366,12 +372,13 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       createRng(this.roomId),
       this.now(),
       this.kind === 'public' ? PUBLIC_SEATED_MAX_MS : undefined,
-      this.#home !== null,
+      this.#home,
     );
   }
 
   private openVillage(map: Exclude<MapId, 'myroom'>, code: string | null): void {
     this.code = code;
+    this.#seats = mapSeats(MAPS[map]);
     const mapLabel = MAP_LABELS[map];
     if (this.code === null) {
       this.#channel = takeChannelNumber(map);
@@ -398,7 +405,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.maxClients = Infinity;
     const saved = getPlayerProgress(this.db, ownerId);
     const layout = saved ? sanitizeLayout(saved.homeLayout, saved.ownedItems) : [];
-    this.#home = { id, ownerId, layout, maps: createHomeMaps(layout) };
+    this.#home = { id, ownerId, layout, occupied: new Set(), maps: createHomeMaps(layout) };
+    this.#seats = homeSeats(layout);
     this.state.homeLayout = JSON.stringify(layout);
     this.setHomeStyle(sanitizeStyle(saved?.homeStyle ?? DEFAULT_HOME_STYLE, saved?.ownedItems));
     this.setHomeOwnerName(saved?.nickname ?? '이웃');
@@ -437,29 +445,35 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.state.homeFloor = floor;
   }
 
-  /** 손이 닿는 빈자리이고 씅질이와 겹치지 않는지. 안거나 산책하는 중에는 못 앉는다 */
+  /** 손이 닿는 빈자리이고 씅질이와 겹치지 않는지. 안거나 산책하거나 쫓기는 중에는 못 앉는다 */
   private canSit(publicId: string, player: PlayerState, key: string): boolean {
-    const layout = this.#home?.layout ?? [];
-    const seat = seatByKey(homeSeats(layout), key);
-    if (!seat || player.exclusive !== '') return false;
-    if (Math.hypot(seat.x - player.x, seat.z - player.z) > SEAT_REACH_M) return false;
+    const seat = seatByKey(this.#seats, key);
+    if (!seat || player.exclusive !== '' || player.chased) return false;
+    const reach = SEAT_REACH_M + SEAT_REACH_SLACK;
+    if (Math.hypot(seat.x - player.x, seat.z - player.z) > reach) return false;
     for (const [other, p] of this.state.players)
       if (other !== publicId && p.seat === key) return false;
     const { cat, catHere } = this.state;
-    return !catHere || !seatsBlockedByCat(layout, cat).has(key);
+    return !this.#home || !catHere || !seatsBlockedByCat(this.#home.layout, cat).has(key);
   }
 
   private setSeat(player: PlayerState, key: string): void {
     if (player.seat === key) return;
     player.seat = key;
-    this.updateHomeMaps();
+    this.updateHome();
   }
 
-  /** 배치와 앉은 사람에 맞춘다 */
-  private updateHomeMaps(): void {
-    if (!this.#home) return;
-    const { layout, maps } = this.#home;
-    maps.setLayout(layout, new Set([...this.state.players.values()].map((p) => p.seat)));
+  private seatOf(player: PlayerState): SeatSpot | null {
+    return player.seat === '' ? null : seatByKey(this.#seats, player.seat);
+  }
+
+  /** 배치와 앉은 사람에 통행 격자와 씅질이를 맞춘다 */
+  private updateHome(): void {
+    const home = this.#home;
+    if (!home) return;
+    home.occupied = new Set([...this.state.players.values()].map((p) => p.seat));
+    home.maps.setLayout(home.layout, home.occupied);
+    if (this.state.catHere) this.cat.homeChanged(this.now());
   }
 
   private switchLight(id: string, on: boolean): void {
@@ -476,21 +490,21 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (!home) return;
     this.setHomeStyle(sanitizeStyle(style));
     const layout = sanitizeLayout(sent);
-    const before = home.layout;
+    const before = this.#seats;
+    this.#seats = homeSeats(layout);
     home.layout = layout;
     this.state.homeLayout = JSON.stringify(layout);
     for (const player of this.state.players.values()) {
-      const was = seatByKey(homeSeats(before), player.seat);
-      const now = seatByKey(homeSeats(layout), player.seat);
+      const was = seatByKey(before, player.seat);
+      const now = this.seatOf(player);
       if (was?.x !== now?.x || was?.z !== now?.z || was?.ry !== now?.ry) player.seat = '';
     }
-    this.updateHomeMaps();
+    this.updateHome();
     const { lightsOff } = this.state;
     for (const id of [...lightsOff]) {
       if (id !== ROOM_LIGHT_ID && !layout.some((item) => item.id === id))
         lightsOff.splice(lightsOff.indexOf(id), 1);
     }
-    if (this.state.catHere) this.cat.layoutChanged();
     const { walk } = home.maps;
     for (const [id, player] of this.state.players) {
       if (findPath(walk, { x: player.x, z: player.z }, walk.spawn)) continue;
@@ -525,15 +539,16 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     for (const [id, member] of this.members) {
       const p = this.state.players.get(id);
       if (!p || !member.connected) continue;
+      const stand = { x: p.x, z: p.z };
+      const seat = this.seatOf(p);
       views.push({
         id,
-        pos: { x: p.x, z: p.z },
+        ...(seat ? { pos: { x: seat.x, z: seat.z }, stand } : { pos: stand }),
         level: p.level,
         exposed: member.exposed,
       });
     }
     this.cat.tick(this.now(), views);
-    for (const p of this.state.players.values()) if (p.exclusive !== '') this.setSeat(p, '');
   }
 
   /** 재접속을 기다리는 자리 수 */
@@ -563,6 +578,10 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     return {
       state: this.state,
       playerIdOf: (publicId: string) => this.members.get(publicId)?.playerId,
+      bodyOf: (player: PlayerState) => this.seatOf(player) ?? player,
+      standUp: (player: PlayerState, keep?: SeatPose) => {
+        if (this.seatOf(player)?.pose !== keep) this.setSeat(player, '');
+      },
       send: <K extends keyof ServerMessages>(
         publicId: string,
         type: K,
@@ -712,7 +731,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.members.delete(sessionId);
     if (this.state.homeOwner === sessionId) this.state.homeOwner = '';
     this.state.players.delete(sessionId);
-    this.updateHomeMaps();
+    this.updateHome();
     if (activeRooms.get(member.playerId) === this) activeRooms.delete(member.playerId);
     this.updateCatTicking();
   }

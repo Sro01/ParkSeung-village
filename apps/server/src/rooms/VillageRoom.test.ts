@@ -1,6 +1,7 @@
 import { defineServer, matchMaker, type AuthContext } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
+import { mapSeats } from '@psv/game-core';
 import {
   CHASE_SPEED_FACTOR,
   createProgress,
@@ -341,6 +342,58 @@ describe('이동', () => {
     await room.waitForMessage('move');
     expect(me.x).toBeCloseTo(start.x + 0.5, 3);
     expect(room.clients).toHaveLength(1);
+  });
+});
+
+describe('벤치·그네에 앉기', () => {
+  test.each([
+    ['parkseung', 'sit'],
+    ['dong101', 'sit'],
+    ['dong101', 'swing'],
+  ] as const)('%s(%s): 두 자리에 한 명씩, 손이 닿을 때만, 움직이면 일어난다', async (map, pose) => {
+    const a = await join({ map });
+    const b = await join({ map });
+    const room = serverRoom(a);
+    let now = Date.now();
+    room.now = () => now;
+    room.autoTick = false;
+    const send = async (c: Client, type: string, message: unknown) => {
+      now += 1000;
+      c.send(type, message);
+      await room.waitForMessage(type);
+    };
+    const [one, two] = mapSeats(MAPS[map]).filter((s) => s.pose === pose);
+    const [pa, pb] = [a, b].map((c) => room.state.players.get(c.sessionId)!);
+    if (!one || !two || !pa || !pb) throw new Error('자리나 주민이 없다');
+    const front = (s: Vec2, d: number) => ({
+      x: s.x + Math.sin(one.ry) * d,
+      z: s.z + Math.cos(one.ry) * d,
+    });
+    Object.assign(pa, front(one, 3));
+    await send(a, 'seat', { seat: one.key });
+    await send(a, 'seat', { seat: 'prop:9999:0' });
+    await send(a, 'seat', { seat: 'furn_sofa:0' });
+    expect(pa.seat).toBe('');
+
+    const stand = front(one, 1.6);
+    Object.assign(pa, stand);
+    Object.assign(pb, front(two, 1.6));
+    await send(a, 'seat', { seat: one.key });
+    expect(pa.seat).toBe(one.key);
+    expect(pa.x).toBeCloseTo(stand.x, 3);
+    await send(b, 'seat', { seat: one.key });
+    expect(pb.seat).toBe('');
+    await send(b, 'seat', { seat: two.key });
+    expect([pa.seat, pb.seat]).toEqual([one.key, two.key]);
+    await send(a, 'move', { ...stand, ry: 0 });
+    expect(pa.seat).toBe('');
+
+    // 끊긴 사람의 자리는 바로 빈다
+    b.reconnection.enabled = false;
+    await b.leave(false);
+    await sleep(100);
+    await send(a, 'seat', { seat: two.key });
+    expect(pa.seat).toBe(two.key);
   });
 });
 

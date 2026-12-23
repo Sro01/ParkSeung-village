@@ -2,20 +2,23 @@ import { describe, expect, test } from 'vitest';
 import {
   EXCLUSIVE_COOLDOWN_MS,
   EXCLUSIVE_MAX_MS,
+  FURNITURE,
   INTERACTIONS,
   MAPS,
   isWalkable,
 } from '@psv/shared';
-import type { MapDef, PlacedFurniture, Vec2 } from '@psv/shared';
+import type { FurnitureRot, MapDef, PlacedFurniture, Vec2 } from '@psv/shared';
 import { dailyCatPlan } from '../catDay';
 import type { CatDayPlan } from '../catDay';
+import { guestSpotByKey, guestSpots } from '../guestSpots';
 import { createHomeMaps, sanitizeLayout } from '../home';
-import type { HomeMaps } from '../home';
 import { findPath } from '../pathfinding';
 import { createRng } from '../rng';
+import { homeSeats, mapSeats, seatByKey } from '../seats';
+import type { SeatSpot } from '../seats';
 import { dayKey } from '../time';
 import { CAT_STATE_NAMES, CAT_TUNING, CatBrain } from './brain';
-import type { CatEvent, CatPlayerView, ExclusiveKind } from './brain';
+import type { CatEvent, CatPlayerView, ExclusiveKind, GuestHome } from './brain';
 
 const map = MAPS.parkseung;
 const DAY_MS = 86_400_000;
@@ -1326,29 +1329,87 @@ describe('마이룸에 초대된 씅질이', () => {
     { id: 'furn_cat_tower', x: 10, z: 8, rot: 0 },
     { id: 'furn_bookshelf', x: 4, z: 3, rot: 0 },
   ];
-  const guest = (maps: HomeMaps, seed: string, day = grumpyStreetDay) =>
-    new CatBrain(maps.cat, day, createRng(seed), Infinity, true);
-
-  test('문 앞에서 시작해 침대·소파·캣타워에 올라가 쉰다', () => {
-    const maps = createHomeMaps(layout);
-    const brain = guest(maps, 'guest');
-    expect(brain.pos).toEqual(maps.cat.spawn);
-    const sim = new Sim(brain, () => []);
-    const rested = new Set<string>();
-    for (let i = 0; i < 6000; i++) {
-      sim.step();
-      if (!['nap', 'loaf', 'groom', 'bellyUp'].includes(brain.state)) continue;
-      for (const [id, spot] of Object.entries(maps.cat.catSpots))
-        if (dist(spot, brain.pos) < 0.1) rested.add(id.split(':')[0] ?? id);
-    }
-    expect([...rested]).toEqual(
-      expect.arrayContaining(['furn_bed', 'furn_sofa', 'furn_cat_tower']),
+  const homeOf = (items: readonly PlacedFurniture[]): GuestHome => ({
+    layout: items,
+    occupied: new Set(),
+    maps: createHomeMaps(items),
+  });
+  const guest = (home: GuestHome, rand: string | (() => number)) =>
+    new CatBrain(
+      home.maps.cat,
+      grumpyStreetDay,
+      typeof rand === 'string' ? createRng(rand) : rand,
+      Infinity,
+      home,
     );
+  /** 서버가 하듯 배치·앉은 사람을 바꾸고 알린다 */
+  function change(
+    home: GuestHome,
+    sim: Sim,
+    next: { layout?: readonly PlacedFurniture[]; seats?: readonly string[] },
+  ) {
+    home.layout = next.layout ?? home.layout;
+    if (next.seats) home.occupied = new Set(next.seats);
+    home.maps.setLayout(home.layout, home.occupied);
+    sim.brain.homeChanged(sim.now);
+  }
+  const seatOf = (home: GuestHome, key: string): SeatSpot => {
+    const seat = seatByKey(homeSeats(home.layout), key);
+    if (!seat) throw new Error(`${key} 자리가 없다`);
+    return seat;
+  };
+  function toSpot(sim: Sim, pred: (key: string) => boolean = () => true): string {
+    for (let i = 0; i < 20_000; i++) {
+      sim.step();
+      if (sim.brain.spot !== '' && pred(sim.brain.spot)) return sim.brain.spot;
+    }
+    throw new Error('가구 자리에 가지 않음');
+  }
+
+  test('문 앞에서 시작해 침대·소파·캣타워·숨숨집에서 쉬고 스크래처를 긁는다', () => {
+    const home = homeOf([
+      ...layout,
+      { id: 'furn_cat_house', x: 8, z: 5, rot: 0 },
+      { id: 'furn_scratcher', x: 2, z: 6, rot: 0 },
+    ]);
+    const brain = guest(home, 'guest');
+    expect(brain.pos).toEqual(home.maps.cat.spawn);
+    const sim = new Sim(brain, () => []);
+    const states = new Map<string, Set<string>>();
+    for (let i = 0; i < 12_000; i++) {
+      sim.step();
+      if (brain.spot === '') continue;
+      const id = brain.spot.split(':')[0] ?? '';
+      states.set(id, (states.get(id) ?? new Set()).add(brain.state));
+    }
+    expect([...states.keys()].sort()).toEqual([
+      'furn_bed',
+      'furn_cat_house',
+      'furn_cat_tower',
+      'furn_scratcher',
+      'furn_sofa',
+    ]);
+    expect([...(states.get('furn_scratcher') ?? [])]).toEqual(['scratch']);
+    expect([...(states.get('furn_cat_house') ?? [])].sort()).toEqual(['loaf', 'nap']);
+    expect(states.get('furn_bed')).toContain('nap');
+  });
+
+  test('긁기는 몇 초면 끝나고 그 자리를 떠난다', () => {
+    const home = homeOf([{ id: 'furn_scratcher', x: 5, z: 4, rot: 0 }]);
+    const sim = new Sim(guest(home, 'scratch'), () => []);
+    toSpot(sim);
+    const at = sim.now;
+    while (sim.brain.spot !== '') {
+      expect(sim.brain.state).toBe('scratch');
+      sim.step();
+    }
+    expect(sim.now - at).toBeGreaterThanOrEqual(4_000);
+    expect(sim.now - at).toBeLessThanOrEqual(7_200);
+    expect(sim.brain.state).toBe('wander');
   });
 
   test('기분 나쁜 날에도 기분이 좋고, 요구·추격·물기·하악질을 하지 않는다', () => {
-    const maps = createHomeMaps(layout);
-    const brain = new CatBrain(maps.cat, grumpyStreetDay, always, Infinity, true);
+    const brain = guest(homeOf(layout), always);
     expect(brain.mood).toBe('good');
     const sim = new Sim(brain, () => [
       pv('a', { x: brain.pos.x, z: brain.pos.z }, { exposed: ['neck', 'leftArm'] }),
@@ -1363,26 +1424,268 @@ describe('마이룸에 초대된 씅질이', () => {
     expect(brain.mood).toBe('good');
   });
 
-  test('돌아다니는 도중 배치가 계속 바뀌어도 늘 다닐 수 있는 칸에 있고 다시 움직인다', () => {
-    const maps = createHomeMaps(layout);
-    const brain = guest(maps, 'remodel');
-    const sim = new Sim(brain, () => []);
-    const rand = createRng('layouts');
+  test('배치·앉은 사람·상호작용이 마구 바뀌어도 자리는 새지 않고, 자리가 아니면 가구 위에 멈추지 않는다', () => {
+    const rand = createRng('leaks');
+    const pick = (n: number) => Math.floor(rand() * n);
+    let onSpot = 0;
     let moved = 0;
-    for (let i = 0; i < 300; i++) {
-      const next = layout.map((f) => ({
-        ...f,
-        x: 1 + Math.floor(rand() * 10),
-        z: 1 + Math.floor(rand() * 8),
-      }));
-      maps.setLayout(sanitizeLayout(next));
-      const before = brain.pos;
-      for (let n = 0; n < 50; n++) {
+    let still = 0;
+    for (let run = 0; run < 25; run++) {
+      const shuffled = () =>
+        sanitizeLayout(
+          FURNITURE.filter(() => rand() < 0.5).map((f) => ({
+            id: f.id,
+            x: 1 + pick(10),
+            z: 1 + pick(8),
+            rot: pick(4) as FurnitureRot,
+          })),
+        );
+      const home = homeOf(shuffled());
+      const brain = guest(home, `leaks:${run}`);
+      const person = { stand: { x: 6, z: 7.5 }, seat: '' };
+      const sim = new Sim(brain, () => {
+        const seat = person.seat ? seatOf(home, person.seat) : null;
+        return [
+          seat
+            ? pv('a', seat, { level: 7, stand: person.stand })
+            : pv('a', person.stand, { level: 7 }),
+        ];
+      });
+      for (let i = 0; i < 3_000; i++) {
+        const r = rand();
+        if (r < 0.004) {
+          person.seat = '';
+          change(home, sim, { layout: shuffled(), seats: [] });
+        } else if (r < 0.015) {
+          const seats = homeSeats(home.layout).filter((s) => dist(s, brain.pos) >= 0.6);
+          person.seat = seats[pick(seats.length)]?.key ?? '';
+          change(home, sim, { seats: [person.seat] });
+        } else if (r < 0.02) {
+          const kinds = [
+            'petHead',
+            'pat',
+            'giveBugeo',
+            'rubLegs',
+            'lapSit',
+            'napTogether',
+          ] as const;
+          brain.react(kinds[pick(kinds.length)] ?? 'pat', 'a', sim.now);
+        } else if (r < 0.022) {
+          person.seat = '';
+          change(home, sim, { seats: [] });
+          brain.requestExclusive('a', rand() < 0.5 ? 'walk' : 'hold', sim.now);
+        } else if (r < 0.024) brain.endExclusive('a', sim.now);
+        else if (r < 0.026) brain.greet('a', sim.now);
+        const before = brain.pos;
         sim.step();
-        expect(isWalkable(maps.cat, brain.pos)).toBe(true);
+        if (dist(before, brain.pos) > 0.05) moved++;
+        const where = `${run}/${i} ${brain.state} ${brain.spot}`;
+        if (brain.targetId === null) expect(isWalkable(home.maps.cat, brain.pos), where).toBe(true);
+        if (brain.spot !== '') {
+          onSpot++;
+          const spot = guestSpotByKey(home.layout, brain.spot);
+          expect(spot, where).not.toBeNull();
+          expect(dist(brain.pos, spot?.at ?? person.stand), where).toBeLessThan(1e-9);
+          expect(brain.facing, where).toBe(spot?.ry);
+          expect(brain.targetId, where).toBeNull();
+          expect(['wander', 'approach', 'follow', 'held', 'lapSit', 'bellyNap']).not.toContain(
+            brain.state,
+          );
+        } else if (['nap', 'loaf', 'groom', 'lickNose', 'idle'].includes(brain.state)) {
+          // 하던 일이 끊긴 바로 그 틱만 빼고
+          still = isWalkable(home.maps.walk, brain.pos) ? 0 : still + 1;
+          expect(still, where).toBeLessThan(2);
+        } else expect(brain.state, where).not.toBe('scratch');
       }
-      if (dist(before, brain.pos) > 0.5) moved++;
     }
-    expect(moved).toBeGreaterThan(50);
+    expect(onSpot).toBeGreaterThan(10_000);
+    expect(moved).toBeGreaterThan(5_000);
+  });
+
+  describe('사람이 앉으면', () => {
+    const bed = { id: 'furn_bed', x: 1, z: 1, rot: 0 } as const;
+    const sofa = { id: 'furn_sofa', x: 7, z: 1, rot: 0 } as const;
+
+    test('네 번에 세 번쯤 곧바로 옆자리로 오고, 옆에서는 더 오래 머문다', () => {
+      let beside = 0;
+      const RUNS = 300;
+      const stays = { beside: [] as number[], alone: [] as number[] };
+      const stay = (sim: Sim) => {
+        const at = sim.now;
+        const key = sim.brain.spot;
+        while (sim.brain.spot === key) sim.step();
+        return sim.now - at;
+      };
+      for (let i = 0; i < RUNS; i++) {
+        const home = homeOf([bed, sofa, ...layout.slice(2)]);
+        const seat = seatOf(home, 'furn_bed:1');
+        const sim = new Sim(guest(home, `beside:${i}`), () => [
+          pv('a', seat, { stand: { x: 3.5, z: 2.5 }, level: 7 }),
+        ]);
+        change(home, sim, { seats: ['furn_bed:1'] });
+        // 첫 결정이 옆자리가 아니면 다른 일을 하느라 이 시간 안에는 못 온다
+        for (let n = 0; n < 60 && sim.brain.spot === ''; n++) sim.step();
+        if (sim.brain.spot === 'furn_bed:0') {
+          beside++;
+          if (stays.beside.length < 30) stays.beside.push(stay(sim));
+        } else if (stays.alone.length < 30) {
+          const key = toSpot(sim);
+          if (key !== 'furn_bed:0') stays.alone.push(stay(sim));
+        }
+      }
+      expect(beside / RUNS).toBeGreaterThan(0.65);
+      expect(beside / RUNS).toBeLessThan(0.9);
+      const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
+      expect(stays.alone.length).toBeGreaterThan(5);
+      expect(mean(stays.beside)).toBeGreaterThan(mean(stays.alone) * 2);
+    });
+
+    test('가던 자리에 먼저 앉으면 그 자리로 가지 않는다', () => {
+      const home = homeOf([{ id: 'furn_armchair', x: 2, z: 2, rot: 0 }, sofa]);
+      const sim = new Sim(guest(home, 'taken'), () => []);
+      const spot = () => sim.brain.spot;
+      // 1인 소파 앞까지 걸어온 순간에 앉는다
+      for (;;) {
+        toSpot(sim, (key) => key.startsWith('furn_sofa'));
+        while (spot() !== '') sim.step();
+        while (spot() === '' && dist(sim.brain.pos, { x: 2.5, z: 2.5 }) > 1.2) sim.step();
+        if (spot() === '') break;
+      }
+      change(home, sim, { seats: ['furn_armchair:0'] });
+      const seen = new Set<string>();
+      for (let i = 0; i < 3_000; i++) {
+        sim.step();
+        if (spot()) seen.add(spot().split(':')[0] ?? '');
+        expect(Math.floor(sim.brain.pos.x) === 2 && Math.floor(sim.brain.pos.z) === 2).toBe(false);
+      }
+      expect([...seen]).toEqual(['furn_sofa']);
+    });
+
+    test('이미 쉬던 자리 곁에 앉으면 자리를 지키고 더 머문다', () => {
+      const home = homeOf([bed]);
+      const sim = new Sim(guest(home, 'joined'), () => []);
+      toSpot(sim, (key) => key === 'furn_bed:0');
+      change(home, sim, { seats: ['furn_bed:1'] });
+      for (let i = 0; i < 400; i++) {
+        sim.step();
+        expect(sim.brain.spot).toBe('furn_bed:0');
+      }
+    });
+
+    test('앉은 사람에게 막혀 나갈 길이 없으면 자리에 머물다가, 일어나면 나온다', () => {
+      // 소파 왼쪽 끝은 벽과 화분에 둘러싸여 가운데 자리로만 드나든다
+      const home = homeOf([
+        { id: 'furn_sofa', x: 1, z: 1, rot: 0 },
+        { id: 'furn_plant', x: 1, z: 2, rot: 0 },
+      ]);
+      const sim = new Sim(guest(home, 'enclosed'), () => []);
+      toSpot(sim, (key) => key === 'furn_sofa:0');
+      change(home, sim, { seats: ['furn_sofa:1'] });
+      expect(guestSpots(home.layout, home.occupied).map((s) => s.key)).toEqual(['furn_sofa:2']);
+      for (let i = 0; i < 2_000; i++) {
+        sim.step();
+        expect(sim.brain.spot).toBe('furn_sofa:0');
+      }
+      change(home, sim, { seats: [] });
+      sim.runFor(120_000);
+      expect(sim.log).toEqual([]);
+      expect(toSpot(sim, (key) => key !== 'furn_sofa:0')).toMatch(/^furn_sofa:/);
+    });
+  });
+
+  test('쉬던 가구를 옮기거나 치우면 바로 자리를 비우고 바닥으로 내려온다', () => {
+    const home = homeOf([{ id: 'furn_cat_tower', x: 3, z: 3, rot: 0 }]);
+    const sim = new Sim(guest(home, 'moved'), () => []);
+    toSpot(sim);
+    // 상관없는 가구가 놓여도 그대로
+    const plant = { id: 'furn_plant', x: 8, z: 2, rot: 0 } as const;
+    change(home, sim, { layout: [...home.layout, plant] });
+    expect(sim.brain.spot).toBe('furn_cat_tower:0');
+    // 같은 칸에 다른 올라앉는 가구가 놓였다
+    change(home, sim, { layout: [plant, { id: 'furn_desk', x: 3, z: 3, rot: 0 }] });
+    expect(sim.brain.spot).toBe('');
+    sim.step();
+    expect(sim.brain.state).toBe('wander');
+  });
+
+  test('쓰다듬기·간식은 가구 위에서 그대로 받고, 숨숨집·스크래처에서는 나와서 받는다', () => {
+    const player = () => [pv('a', { x: 5.5, z: 6 }, { level: 7 })];
+    const at = (id: string): Sim => {
+      const sim = new Sim(guest(homeOf([{ id, x: 5, z: 3, rot: 0 }]), `react:${id}`), player);
+      toSpot(sim);
+      return sim;
+    };
+    for (const kind of ['petHead', 'giveChuru'] as const) {
+      const sim = at('furn_cat_tower');
+      const { pos } = sim.brain;
+      expect(sim.brain.react(kind, 'a', sim.now).accepted).toBe(true);
+      sim.runFor(INTERACTIONS[kind].durationMs - 200);
+      expect(sim.brain).toMatchObject({ spot: 'furn_cat_tower:0', pos });
+      expect(sim.brain.state).toBe(INTERACTIONS[kind].catReaction);
+    }
+    for (const id of ['furn_cat_house', 'furn_scratcher']) {
+      const sim = at(id);
+      const { pos, place } = sim.brain;
+      expect(dist(pos, place)).toBeGreaterThan(0.4);
+      sim.brain.react('petHead', 'a', sim.now);
+      expect(sim.brain).toMatchObject({ spot: '', state: 'reactPet', pos, place: pos });
+    }
+    const lap = at('furn_cat_tower');
+    lap.brain.react('lapSit', 'a', lap.now);
+    expect(lap.brain).toMatchObject({ spot: '', state: 'lapSit' });
+    const held = at('furn_cat_tower');
+    held.brain.requestExclusive('a', 'hold', held.now);
+    held.step();
+    expect(held.brain).toMatchObject({ spot: '', state: 'held' });
+  });
+});
+
+describe('앉은 주민', () => {
+  const bench = mapSeats(MAPS.parkseung)[0];
+  if (!bench) throw new Error('벤치가 없다');
+  const stand = { x: bench.x, z: bench.z + 1.6 };
+  const near = findDay((p) => {
+    const home = map.catSpots[p.homeSpot];
+    return home !== undefined && dist(home, bench) < 5 && p.mood !== 'grumpy';
+  });
+
+  test('벤치에 앉은 주민에게도 다가와 요구하고, 무시하면 쫓는다', () => {
+    expect(isWalkable(map, bench)).toBe(false);
+    const brain = new CatBrain(map, near, always);
+    const sim = new Sim(brain, () => [pv('a', bench, { stand })]);
+    expect(sim.runUntil((e) => e.type === 'demand', 20_000)).not.toBeNull();
+    expect(dist(brain.pos, bench)).toBeLessThan(1.1);
+    brain.ignoreDemand('a', sim.now);
+    expect(sim.step()).toContainEqual({ type: 'chaseStart', playerId: 'a' });
+  });
+
+  test('마중 나와 비비고, 무릎에 올랐다가 일어나면 벤치가 아닌 주민 곁에 내려선다', () => {
+    const brain = new CatBrain(map, near, never);
+    const me = { seated: true };
+    const sim = new Sim(brain, () => [
+      me.seated ? pv('a', bench, { stand, level: 6 }) : pv('a', stand, { level: 6 }),
+    ]);
+    sim.step();
+    brain.greet('a', sim.now);
+    expect(sim.runUntil((e) => e.type === 'meow', 20_000)).not.toBeNull();
+    expect(brain.state).toBe('rub');
+    sim.runFor(5_000);
+    expect(brain.react('lapSit', 'a', sim.now).accepted).toBe(true);
+    sim.runFor(5_000);
+    expect(brain).toMatchObject({ state: 'lapSit', pos: { x: bench.x, z: bench.z } });
+    me.seated = false;
+    sim.step();
+    expect(brain.state).not.toBe('lapSit');
+    expect(isWalkable(map, brain.pos)).toBe(true);
+    expect(brain.pos.z).toBeGreaterThan(bench.z);
+    expect(findPath(map, brain.pos, map.spawn)).not.toBeNull();
+  });
+
+  test('앉은 채 안기에 뽑히면 서 있던 곳에서 안긴다', () => {
+    const brain = new CatBrain(map, near, never);
+    const sim = new Sim(brain, () => [pv('a', bench, { stand, level: 5 })]);
+    brain.requestExclusive('a', 'hold', sim.now);
+    sim.step();
+    expect(brain).toMatchObject({ state: 'held', pos: stand });
   });
 });

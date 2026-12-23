@@ -24,6 +24,10 @@ import type { CatDayPlan } from '../catDay';
 import { chaseOutcome } from '../chase';
 import type { ChaseState } from '../chase';
 import { pickExclusiveWinner } from '../exclusive';
+import { guestSpotByKey, guestSpots } from '../guestSpots';
+import type { GuestSpot } from '../guestSpots';
+import type { HomeMaps } from '../home';
+import type { Layout } from '../homeCells';
 import { findPath, nearestWalkable, segmentClear } from '../pathfinding';
 
 export { CAT_STATE_NAMES } from '@psv/shared';
@@ -31,9 +35,19 @@ export type { CatStateName, CatEventMessage as CatEvent } from '@psv/shared';
 
 export interface CatPlayerView {
   id: string;
+  /** 몸이 있는 곳. 앉거나 누워 있으면 그 자리 */
   pos: Vec2;
+  /** 앉거나 누워 있을 때만: 앉기 전에 서 있던(걸어서 닿는) 곳 */
+  stand?: Vec2;
   level: number;
   exposed: BodyPart[];
+}
+
+/** 씅질이가 초대된 집. layout이나 occupied(사람이 앉은 SeatSpot.key)를 바꾸면 maps도 맞추고 homeChanged를 부른다 */
+export interface GuestHome {
+  layout: Layout;
+  occupied: ReadonlySet<string>;
+  readonly maps: HomeMaps;
 }
 
 export type ExclusiveKind = ExclusiveInteractionId;
@@ -100,7 +114,7 @@ export const CAT_TUNING = {
 type RestState = 'idle' | 'nap' | 'groom' | 'loaf' | 'lickNose' | 'bellyUp';
 /** patrol: 집이 아닌 다른 자리로 산책, sniff: 근처 소품 옆에 가서 냄새 맡기 */
 type FreeChoice = RestState | 'wander' | 'patrol' | 'sniff';
-type FreeState = FreeChoice | 'goHome';
+type FreeState = FreeChoice | 'goHome' | 'scratch';
 
 interface FreeMode {
   state: FreeState;
@@ -110,6 +124,8 @@ interface FreeMode {
   dest?: Vec2;
   /** 냄새 맡을 소품 자리(도착하면 이쪽을 본다) */
   sniffAt?: Vec2;
+  /** 초대된 집에서 걸어가는 가구 자리 */
+  spot?: GuestSpot;
 }
 
 // grumpy인 날은 혼자 있으려고 덜 돌아다니고 오래 눕고, 배를 보이지 않는다.
@@ -149,7 +165,7 @@ const FREE_WEIGHTS: Readonly<Record<CatMood, readonly (readonly [FreeChoice, num
 };
 
 // 마이룸에 초대된 씅질이: 가구를 돌며 쉬는 모습이 자주 보이게 한다
-const GUEST_WEIGHTS: readonly (readonly [FreeChoice, number])[] = [
+const GUEST_WEIGHTS: readonly (readonly [RestState | 'patrol' | 'wander', number])[] = [
   ['patrol', 5],
   ['wander', 2],
   ['idle', 1],
@@ -162,6 +178,17 @@ const GUEST_REST: readonly (readonly [RestState, number])[] = [
   ['groom', 1],
   ['bellyUp', 1],
 ];
+// 숨숨집 안에서는 얼굴이 입구에 보이는 자세만
+const INSIDE_REST: readonly (readonly [RestState, number])[] = [
+  ['loaf', 2],
+  ['nap', 1],
+];
+/** 앉은 사람의 옆자리가 비어 있을 때 거기로 먼저 갈 확률 */
+const BESIDE_CHANCE = 0.75;
+/** 가구 한 자리에 머무는 시간. 사람 옆이면 더 오래 */
+const SPOT_STAY_MS: readonly [number, number] = [12_000, 25_000];
+const BESIDE_STAY_MS: readonly [number, number] = [45_000, 90_000];
+const SCRATCH_MS: readonly [number, number] = [4_000, 7_000];
 
 const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
   idle: [2_000, 4_000],
@@ -216,7 +243,13 @@ interface Reaction {
   state: CatStateName;
   until: number;
   /** 있으면 이 주민이 떠나거나 from에서 벗어나는 순간 반응이 끝난다(비비기·무릎·배 위) */
-  partner: { id: string; from: Vec2; settleUntil: number } | null;
+  partner: {
+    id: string;
+    from: Vec2;
+    /** 무릎·배에서 내려설 곳 */
+    side: Vec2;
+    settleUntil: number;
+  } | null;
 }
 
 /** 앉거나 누운 주민 위에 올라가 있는 상태 */
@@ -231,7 +264,11 @@ export class CatBrain {
   private readonly map: MapDef;
   private readonly rand: () => number;
   private readonly seatedMaxMs: number;
-  private readonly houseGuest: boolean;
+  private readonly guest: GuestHome | null;
+  /** 초대된 집에서 지금 갈 수 있는 가구 자리 */
+  private spots: readonly GuestSpot[] = [];
+  /** 자리를 잡은 가구 자리와 떠날 시각. 있는 동안 _pos는 spot.at, _facing은 spot.ry 그대로다 */
+  private perch: { spot: GuestSpot; until: number } | null = null;
   private plan: CatDayPlan;
   private _pos: Vec2;
   private _facing = 0;
@@ -261,22 +298,23 @@ export class CatBrain {
 
   /**
    * seatedMaxMs: 한 주민이 무릎·배 위에 씅질이를 올려 둘 수 있는 최대 시간.
-   * houseGuest: 마이룸에 초대된 씅질이. 문 앞에서 시작해 늘 기분이 좋고, 요구·물기·하악질 없이 catSpots를 돌며 쉰다.
-   * 이때 map의 격자와 catSpots는 도중에 바뀔 수 있다
+   * guest: 마이룸에 초대됐으면 그 집(map은 guest.maps.cat). 문 앞에서 시작해 늘 기분이 좋고,
+   * 요구·물기·하악질 없이 가구 자리(guestSpots)를 돌며 쉰다
    */
   constructor(
     map: MapDef,
     dayKey: string,
     rand: () => number,
     seatedMaxMs = Infinity,
-    houseGuest = false,
+    guest: GuestHome | null = null,
   ) {
     this.map = map;
     this.rand = rand;
     this.seatedMaxMs = seatedMaxMs;
-    this.houseGuest = houseGuest;
+    this.guest = guest;
+    if (guest) this.spots = guestSpots(guest.layout, guest.occupied);
     this.plan = this.planFor(dayKey);
-    this._pos = houseGuest ? { x: map.spawn.x, z: map.spawn.z } : this.homePos();
+    this._pos = guest ? { x: map.spawn.x, z: map.spawn.z } : this.homePos();
     this.sniffProps = map.props.filter((p) => SNIFF_KINDS.has(p.kind)).map((p) => p.at);
   }
 
@@ -305,6 +343,17 @@ export class CatBrain {
 
   get pos(): Vec2 {
     return { x: this._pos.x, z: this._pos.z };
+  }
+
+  /** 자리를 잡은 가구 자리의 key. 없으면 '' */
+  get spot(): string {
+    return this.perch?.spot.key ?? '';
+  }
+
+  /** 화면에 그려지는 곳: 가구 자리를 잡았으면 그 자리(숨숨집은 집 안) */
+  get place(): Vec2 {
+    const { x, z } = this.perch?.spot.place ?? this._pos;
+    return { x, z };
   }
 
   get facing(): number {
@@ -501,18 +550,53 @@ export class CatBrain {
     this.patWindows.set(playerId, nowMs + CAT_TUNING.patWindowMs);
   }
 
-  /** 배치가 바뀌어 막힌 칸이나 나갈 길 없는 구석에 남았으면 시작 자리로 옮긴다. 안겼거나 앉은 동안은 주민을 따른다 */
-  leaveDeadEnd(): void {
-    const { spawn } = this.map;
-    if (ANCHORED_STATES.has(this.state) || findPath(this.map, this._pos, spawn)) return;
-    this._pos = nearestWalkable(this.map, spawn) ?? this.homePos();
+  /** 초대된 집의 배치나 앉은 사람이 바뀐 뒤: 없어진 자리에서 내려오고, 걷던 길은 새로 정한다 */
+  homeChanged(nowMs: number): void {
+    if (!this.guest) return;
+    const { layout, occupied } = this.guest;
+    this.spots = guestSpots(layout, occupied);
+    if (this.perch) this.keepSpot(this.perch, nowMs);
     this.path = [];
     this.pathGoal = null;
+    if (this.perch) return;
+    if (this.walking()) this.free = { state: 'idle', until: 0, run: false };
+    if (ANCHORED_STATES.has(this.state)) return;
+    this._pos = nearestWalkable(this.map, this._pos) ?? this._pos;
+    this.leaveDeadEnd();
+  }
+
+  /** 가구 자리에서 일어난다. 다음에 할 일은 곧바로 새로 고른다 */
+  leaveSpot(): void {
+    if (!this.perch) return;
+    this.perch = null;
+    this.free = { state: 'idle', until: 0, run: false };
+  }
+
+  /** 자리가 그대로면 머문다(앉은 사람에 둘러싸여 나갈 길이 없어도). 사람이 곁에 앉으면 더 머문다 */
+  private keepSpot({ spot, until }: { spot: GuestSpot; until: number }, nowMs: number): void {
+    const now =
+      this.spots.find((s) => s.key === spot.key) ??
+      (this.guest && guestSpotByKey(this.guest.layout, spot.key));
+    if (!now || dist(now.at, spot.at) > 1e-6 || Math.abs(now.ry - spot.ry) > 1e-6) {
+      this.leaveSpot();
+      return;
+    }
+    const joined = now.beside && !spot.beside;
+    this.perch = {
+      spot: now,
+      until: joined ? Math.max(until, nowMs + this.between(BESIDE_STAY_MS)) : until,
+    };
+  }
+
+  /** 나갈 길 없는 구석에 남았으면 시작 자리로 옮긴다 */
+  private leaveDeadEnd(): void {
+    const { spawn } = this.map;
+    if (findPath(this.map, this._pos, spawn)) return;
+    this._pos = nearestWalkable(this.map, spawn) ?? this.homePos();
   }
 
   private planFor(dayKey: string): CatDayPlan {
-    const plan = dailyCatPlan(dayKey, this.map);
-    return this.houseGuest ? { ...plan, mood: 'good' } : plan;
+    return this.guest ? { mood: 'good', homeSpot: 'middle' } : dailyCatPlan(dayKey, this.map);
   }
 
   private homePos(): Vec2 {
@@ -541,7 +625,7 @@ export class CatBrain {
     const seated = this.seatedWith() !== null;
     const left = this.partnerLeft(r, seated, nowMs);
     if (nowMs < r.until && !left) return;
-    this.reaction = null;
+    this.dropReaction();
     if (seated) {
       this.toFree(nowMs);
       if (left || !r.partner) return;
@@ -549,6 +633,13 @@ export class CatBrain {
       this.rubVisitAt.set(r.partner.id, nowMs + CAT_TUNING.rubVisitCooldownMs);
       this.startWander(this._pos, nowMs);
     } else if (r.state === 'rub') this.endVisitRub(left, nowMs);
+  }
+
+  /** 반응을 끝낸다. 무릎·배 위였으면 주민 곁으로 내려선다 */
+  private dropReaction(): void {
+    const r = this.reaction;
+    if (r?.partner && SEATED_STATES.has(r.state)) this._pos = { ...r.partner.side };
+    this.reaction = null;
   }
 
   /** 마중 나온 비비기의 끝: 상대가 피했으면 다시 따라가고, 끝까지 비볐으면 마무리한다 */
@@ -571,6 +662,7 @@ export class CatBrain {
     if (!p) return true;
     if (seated && nowMs < partner.settleUntil) {
       partner.from = { x: p.pos.x, z: p.pos.z };
+      partner.side = this.sideOf(p);
       return false;
     }
     const leash = seated ? CAT_TUNING.standUpDist : CAT_TUNING.rubLeaveDist;
@@ -595,7 +687,7 @@ export class CatBrain {
     this.greets = this.greets.filter((g) => g.playerId !== playerId);
     this.demandRollAt.delete(playerId);
     this.patWindows.delete(playerId);
-    if (this.reaction?.partner?.id === playerId) this.reaction = null;
+    if (this.reaction?.partner?.id === playerId) this.dropReaction();
     const a = this.activity;
     if (a.kind === 'chase' && a.chase.targetId === playerId) {
       this.endChase(nowMs);
@@ -668,6 +760,8 @@ export class CatBrain {
       playerId !== null && (state === 'rub' || SEATED_STATES.has(state))
         ? this.players.get(playerId)
         : undefined;
+    // 가구 위에서는 그대로 받고, 숨숨집·스크래처에서는 나와서 받는다. 무릎·배에 오르면 자리를 뜬다
+    if (this.perch?.spot.act !== 'rest' || SEATED_STATES.has(state)) this.leaveSpot();
     this.reaction = {
       state,
       until: nowMs + ms,
@@ -675,6 +769,7 @@ export class CatBrain {
         ? {
             id: p.id,
             from: { x: p.pos.x, z: p.pos.z },
+            side: this.sideOf(p),
             settleUntil: nowMs + CAT_TUNING.seatSettleMs,
           }
         : null,
@@ -684,7 +779,7 @@ export class CatBrain {
 
   private touchAs(state: CatStateName, ms: number, playerId: string, nowMs: number): CatEvent[] {
     const exposed = this.players.get(playerId)?.exposed ?? [];
-    const chance = this.houseGuest ? 0 : biteChance(this.plan.mood, exposed);
+    const chance = this.guest ? 0 : biteChance(this.plan.mood, exposed);
     if (chance > 0 && this.rand() < chance) {
       const part = pickBitePart(exposed, this.rand);
       if (part) {
@@ -713,6 +808,7 @@ export class CatBrain {
     const req = requests.find((r) => r.playerId === winner);
     if (winner === null || !req) return;
     this.cancelSoft(nowMs);
+    this.leaveSpot();
     this.reaction = null;
     this.activity = {
       kind: 'exclusive',
@@ -761,6 +857,8 @@ export class CatBrain {
       return;
     }
     for (const p of this.players.values()) {
+      // 집에서 앉아 있는 사람에게는 비비러 가는 대신 옆자리로 가고, 옆에 자리 잡았으면 떠나지 않는다
+      if (this.guest && (p.stand || this.perch?.spot.beside)) continue;
       if (
         p.level < CAT_TUNING.rubVisitMinLevel ||
         dist(p.pos, this._pos) > CAT_TUNING.rubVisitRadius ||
@@ -775,7 +873,7 @@ export class CatBrain {
         return;
       }
     }
-    if (!this.houseGuest && this.free.state !== 'nap' && nowMs >= this.demandGapUntil) {
+    if (!this.guest && this.free.state !== 'nap' && nowMs >= this.demandGapUntil) {
       for (const p of this.players.values()) {
         if (dist(p.pos, this._pos) > CAT_TUNING.demandRadius) continue;
         if (nowMs < (this.demandCooldown.get(p.id) ?? 0)) continue;
@@ -788,9 +886,17 @@ export class CatBrain {
       }
     }
     if (this.free.dest && this.path.length === 0) this.arriveFree(nowMs);
-    if (nowMs >= this.free.until || (this.walking() && this.path.length === 0)) {
+    if (
+      nowMs >= this.free.until ||
+      (this.walking() ? this.path.length === 0 : !this.perch && !this.onFloor(this._pos))
+    ) {
       this.chooseFree(nowMs);
     }
+  }
+
+  /** 초대된 집에서는 가구 위가 아닌 바닥인지. 마을은 다닐 수 있는 칸이 모두 바닥이다 */
+  private onFloor(p: Vec2): boolean {
+    return isWalkable(this.guest?.maps.walk ?? this.map, p);
   }
 
   private walking(): boolean {
@@ -800,11 +906,13 @@ export class CatBrain {
 
   /** 산책 자리에 닿으면 그 자리를 기준점으로, 소품 옆에 닿으면 그쪽을 보고 선다. 길이 끊겨 못 닿았으면 그대로 접힌다 */
   private arriveFree(nowMs: number): void {
-    const { state, dest, sniffAt } = this.free;
+    const { state, dest, sniffAt, spot } = this.free;
     if (!dest || dist(this._pos, dest) > ARRIVE_DIST) return;
-    if (state === 'patrol' && this.houseGuest) {
-      const rest = this.pickWeighted(GUEST_REST);
-      this.free = { state: rest, until: nowMs + this.between(REST_MS[rest]), run: false };
+    if (spot) {
+      this._pos = { x: spot.at.x, z: spot.at.z };
+      this._facing = spot.ry;
+      const stay = spot.beside ? BESIDE_STAY_MS : SPOT_STAY_MS;
+      this.useSpot(spot, nowMs + this.between(stay), nowMs);
       return;
     }
     if (state === 'patrol') {
@@ -824,6 +932,7 @@ export class CatBrain {
     purpose: 'demand' | 'greet' | 'rub',
     nowMs: number,
   ): void {
+    this.leaveSpot();
     this.activity = {
       kind: 'approach',
       playerId,
@@ -837,7 +946,73 @@ export class CatBrain {
     this.running = false;
   }
 
+  /** 자리에 머물며 자세를 하나 고른다. 스크래처는 한 번 긁고 떠난다 */
+  private useSpot(spot: GuestSpot, until: number, nowMs: number): void {
+    if (spot.act === 'scratch') {
+      const end = nowMs + this.between(SCRATCH_MS);
+      this.perch = { spot, until: end };
+      this.free = { state: 'scratch', until: end, run: false };
+      return;
+    }
+    this.perch = { spot, until };
+    const picked = this.pickWeighted(spot.act === 'inside' ? INSIDE_REST : GUEST_REST);
+    const rest = VARIANTS.has(picked) && picked === this.free.state ? 'loaf' : picked;
+    this.free = { state: rest, until: nowMs + this.between(REST_MS[rest]), run: false };
+  }
+
+  /** 초대된 집에서 다음에 할 일. 가구 위에서는 자리를 잡았을 때만 멈춘다 */
+  private chooseGuest(nowMs: number): void {
+    const here = this.perch;
+    if (here && nowMs < here.until) {
+      this.useSpot(here.spot, here.until, nowMs);
+      return;
+    }
+    this.path = [];
+    this.pathGoal = null;
+    if (!here) this.leaveDeadEnd();
+    const others = this.spots.filter((s) => s.key !== here?.spot.key);
+    const beside = others.filter((s) => s.beside);
+    if (!here?.spot.beside && beside.length > 0 && this.rand() < BESIDE_CHANCE) {
+      if (this.goToSpot(beside, nowMs)) return;
+    }
+    const picked = this.pickWeighted(GUEST_WEIGHTS);
+    if (picked === 'patrol' && this.goToSpot(others, nowMs)) return;
+    const resting = picked !== 'patrol' && picked !== 'wander';
+    if (resting && !here && this.onFloor(this._pos)) {
+      const rest = VARIANTS.has(picked) && picked === this.free.state ? 'idle' : picked;
+      this.free = { state: rest, until: nowMs + this.between(REST_MS[rest]), run: false };
+      return;
+    }
+    if (this.startWander(this.homePos(), nowMs)) return;
+    // 갈 곳을 못 찾았다: 자리에서는 더 머물고, 가구 위였으면 가까운 바닥으로 내려온다
+    if (here) {
+      this.useSpot(here.spot, nowMs + this.between(SPOT_STAY_MS), nowMs);
+      return;
+    }
+    const floor = nearestWalkable(this.guest?.maps.walk ?? this.map, this._pos);
+    const down = floor && !this.onFloor(this._pos) ? findPath(this.map, this._pos, floor) : null;
+    this.path = down ?? [];
+    this.free = down
+      ? { state: 'wander', until: nowMs + WANDER_MAX_MS, run: false }
+      : { state: 'idle', until: nowMs + REST_MS.idle[0], run: false };
+  }
+
+  private goToSpot(spots: readonly GuestSpot[], nowMs: number): boolean {
+    const spot = spots[Math.floor(this.rand() * spots.length)];
+    const path = spot && findPath(this.map, this._pos, spot.at);
+    if (!spot || !path) return false;
+    this.leaveSpot();
+    this.path = path;
+    const until = nowMs + TRAVEL_MAX_MS;
+    this.free = { state: 'patrol', until, run: false, dest: spot.at, spot };
+    return true;
+  }
+
   private chooseFree(nowMs: number): void {
+    if (this.guest) {
+      this.chooseGuest(nowMs);
+      return;
+    }
     if (this.patrolStay && nowMs >= this.patrolStay.until) this.patrolStay = null;
     const base = this.patrolStay?.at ?? this.homePos();
     this.path = [];
@@ -850,9 +1025,7 @@ export class CatBrain {
         return;
       }
     }
-    const picked = this.pickWeighted(
-      this.houseGuest ? GUEST_WEIGHTS : FREE_WEIGHTS[this.plan.mood],
-    );
+    const picked = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
     // 대기 변주가 연달아 뽑히면 클라이언트에선 상태가 그대로라 한 번만 재생되고 길게 늘어진다
     const next = VARIANTS.has(picked) && picked === this.free.state ? 'idle' : picked;
     // 산책 간 자리에서는 또 산책을 떠나지 않고 그 주변을 걷는다
@@ -871,17 +1044,18 @@ export class CatBrain {
     const target = this.pickWanderTarget(base);
     const path = target ? findPath(this.map, this._pos, target) : null;
     if (!path) return false;
+    this.leaveSpot();
     this.path = path;
     const run = this.rand() < CAT_TUNING.zoomiesChance[this.plan.mood];
     this.free = { state: 'wander', until: nowMs + WANDER_MAX_MS, run };
     return true;
   }
 
-  /** 집에서 homeRadius 넘게 떨어진(초대된 집에서는 지금 있는 곳만 뺀) 다른 자리 하나로 길을 찾아 떠난다 */
+  /** 집에서 homeRadius 넘게 떨어진 다른 자리 하나로 길을 찾아 떠난다 */
   private startPatrol(nowMs: number): boolean {
     const home = this.homePos();
-    const spots = Object.values(this.map.catSpots).filter((s) =>
-      this.houseGuest ? dist(s, this._pos) > ARRIVE_DIST : dist(s, home) > CAT_TUNING.homeRadius,
+    const spots = Object.values(this.map.catSpots).filter(
+      (s) => dist(s, home) > CAT_TUNING.homeRadius,
     );
     const spot = this.avoidsPeople()
       ? this.farthestFromPlayers(spots)
@@ -944,7 +1118,7 @@ export class CatBrain {
       const angle = this.rand() * 2 * Math.PI;
       const r = 1.5 + this.rand() * (CAT_TUNING.wanderRadius - 1.5);
       const p = { x: base.x + Math.sin(angle) * r, z: base.z + Math.cos(angle) * r };
-      if (isWalkable(this.map, p)) candidates.push(p);
+      if (this.onFloor(p)) candidates.push(p);
       if (!grumpy && candidates.length > 0) break;
     }
     // 기분 나쁜 날은 사람에게서 가장 먼 쪽으로 간다
@@ -982,20 +1156,22 @@ export class CatBrain {
         const p = this.players.get(a.playerId);
         if (!p) return;
         if (ANCHORED_STATES.has(INTERACTIONS[a.interaction].catReaction)) {
-          this._pos = { x: p.pos.x, z: p.pos.z };
+          // 앉은 채 안기를 신청했으면 서버가 이 틱 뒤에 일으킨다
+          const at = p.stand ?? p.pos;
+          this._pos = { x: at.x, z: at.z };
           return;
         }
-        this.pursue(p.pos, this.pace(p.pos, T.followSpeed), dt, nowMs);
+        this.pursue(p, this.pace(p.pos, T.followSpeed), dt, nowMs);
         return;
       }
       case 'chase': {
         const p = this.players.get(a.chase.targetId);
-        if (p) this.pursue(p.pos, this.pace(p.pos, T.chaseSpeed), dt, nowMs);
+        if (p) this.pursue(p, this.pace(p.pos, T.chaseSpeed), dt, nowMs);
         return;
       }
       case 'demand': {
         const p = this.players.get(a.playerId);
-        if (p) this.pursue(p.pos, this.pace(p.pos, T.walkSpeed), dt, nowMs);
+        if (p) this.pursue(p, this.pace(p.pos, T.walkSpeed), dt, nowMs);
         return;
       }
       case 'approach': {
@@ -1004,8 +1180,10 @@ export class CatBrain {
         if (!a.still || dist(p.pos, a.still.at) > T.standUpDist)
           a.still = { at: { x: p.pos.x, z: p.pos.z }, since: nowMs };
         const speed = dist(this._pos, p.pos) > T.approachRunDist ? T.runSpeed : T.walkSpeed;
-        this.pursue(p.pos, speed, dt, nowMs);
-        if (dist(this._pos, p.pos) <= T.stopDist + 0.05) this.arrive(a, p.pos, nowMs, events);
+        this.pursue(p, speed, dt, nowMs);
+        const goal = this.sideOf(p);
+        if (dist(this._pos, goal) <= this.stopDist(p, goal) + 0.05)
+          this.arrive(a, p.pos, nowMs, events);
         return;
       }
     }
@@ -1047,9 +1225,44 @@ export class CatBrain {
     return this.running ? CAT_TUNING.runSpeed : base;
   }
 
+  /** 그 주민에게 다가갈 때의 목적지. 앉아 있으면 서 있던 곳에서 자리 쪽으로 막히기 전까지 */
+  private sideOf({ pos, stand }: CatPlayerView): Vec2 {
+    if (!stand) return { x: pos.x, z: pos.z };
+    const steps = Math.ceil(dist(stand, pos) / 0.1);
+    let side = { x: stand.x, z: stand.z };
+    for (let i = 1; i <= steps; i++) {
+      const next = {
+        x: stand.x + ((pos.x - stand.x) * i) / steps,
+        z: stand.z + ((pos.z - stand.z) * i) / steps,
+      };
+      if (!this.onFloor(next)) break;
+      side = next;
+    }
+    return side;
+  }
+
+  /** 목적지(sideOf) 앞에서 멈추는 거리: 몸과 stopDist만큼 남기되, 집에서는 가구 위에 서지 않게 더 다가간다 */
+  private stopDist(p: CatPlayerView, goal: Vec2): number {
+    let stop = Math.max(0, CAT_TUNING.stopDist - dist(goal, p.pos));
+    if (!this.guest) return stop;
+    const d = dist(this._pos, goal);
+    while (stop > 0) {
+      const k = Math.min(1, stop / Math.max(d, 1e-6));
+      const at = {
+        x: goal.x + (this._pos.x - goal.x) * k,
+        z: goal.z + (this._pos.z - goal.z) * k,
+      };
+      if (this.onFloor(at)) return stop;
+      stop = Math.max(0, stop - 0.1);
+    }
+    return 0;
+  }
+
   /** 움직이는 대상 쪽으로. 대상이 repathDist 넘게 움직였을 때만(최소 간격 repathMinMs) 경로를 다시 구한다. */
-  private pursue(goal: Vec2, speed: number, dt: number, nowMs: number): void {
-    if (dist(this._pos, goal) <= CAT_TUNING.stopDist) {
+  private pursue(p: CatPlayerView, speed: number, dt: number, nowMs: number): void {
+    const goal = this.sideOf(p);
+    const stop = this.stopDist(p, goal);
+    if (dist(this._pos, goal) <= stop) {
       this.path = [];
       return;
     }
@@ -1065,7 +1278,7 @@ export class CatBrain {
       else if (segmentClear(this.map, this._pos, target)) this.path = [target];
       else this.path = findPath(this.map, this._pos, target) ?? [];
     }
-    this.advance(speed * dt, CAT_TUNING.stopDist);
+    this.advance(speed * dt, stop);
   }
 
   /** 경로를 따라 budget(m)만큼 간다. 마지막 점 앞 stopDist에서 멈춘다. */

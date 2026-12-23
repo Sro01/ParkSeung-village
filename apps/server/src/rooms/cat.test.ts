@@ -1,7 +1,7 @@
 import { defineServer } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
-import { dailyCatPlan, dayKey } from '@psv/game-core';
+import { dailyCatPlan, dayKey, mapSeats } from '@psv/game-core';
 import {
   CHASE_GIVEUP_MS,
   CHASE_SPEED_FACTOR,
@@ -651,6 +651,30 @@ describe('추격', () => {
     });
   });
 
+  test('벤치에 앉아 있다가 쫓기기 시작하면 바로 일어나고, 쫓기는 동안에는 못 앉는다', async () => {
+    const a = await join({ level: 2 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    const me = room.state.players.get(a.id)!;
+    for (let i = 0; i < 6000 && room.state.cat.state !== 'demand'; i++) {
+      placeNearCat(room, a.id, 1);
+      clock.tick(500);
+    }
+    expect(room.state.cat).toMatchObject({ state: 'demand', targetId: a.id });
+    const bench = mapSeats(MAPS.parkseung)[0]!;
+    const stand = { x: bench.x, z: bench.z + 1.5 };
+    Object.assign(me, stand);
+    await send(a, room, 'seat', { seat: bench.key });
+    expect(me.seat).toBe(bench.key);
+    await send(a, room, 'ignoreDemand');
+    clock.tick();
+    expect(me).toMatchObject({ chased: true, seat: '' });
+    expect(me.z).toBeCloseTo(stand.z, 3);
+    clock.advance(1000);
+    await send(a, room, 'seat', { seat: bench.key });
+    expect(me.seat).toBe('');
+  });
+
   test('추격 대상의 연결이 끊기면 즉시 풀린다', async () => {
     const a = await join({ level: 2 });
     const room = serverRoom(a);
@@ -858,57 +882,157 @@ test('마이룸 배치가 바뀌어 구석에 갇힌 씅질이는 문 앞으로,
   expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
 });
 
-test('마이룸: 사람이 앉은 가구에는 씅질이가 안 올라가고, 씅질이가 있는 가구·안고 있는 동안에는 못 앉는다', async () => {
-  const code = createVillage(db, 'cat-seat', Date.now(), Math.random);
-  saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
-  const at = { kind: 'friend', map: 'myroom', code } as const;
-  const owner = await join({ ...at, playerId: 'cat-seat', level: 7 });
-  const guest = await join({ ...at, home: homeIdOf('cat-seat'), level: 7 });
-  const room = serverRoom(owner);
-  const clock = fakeClock(room);
-  const o = room.state.players.get(owner.id)!;
-  const g = room.state.players.get(guest.id)!;
+describe('마이룸 가구를 함께 쓰기', () => {
   const bed = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
-  await send(owner, room, 'homeLayout', { layout: [bed], style: DEFAULT_HOME_STYLE });
-  await send(owner, room, 'inviteCat', { here: true });
-  const onBed = () => {
-    const { x, z } = room.state.cat;
-    return x > 1 && x < 3 && z > 1 && z < 4;
-  };
-  const runCat = (untilOnBed: boolean) => {
+  const sofa = { id: 'furn_sofa', x: 7, z: 1, rot: 0 };
+
+  async function home(...layout: object[]) {
+    const ownerId = `cat-share-${seq}`;
+    const code = createVillage(db, ownerId, Date.now(), Math.random);
+    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    const at = { kind: 'friend', map: 'myroom', code } as const;
+    const owner = await join({ ...at, playerId: ownerId, level: 7 });
+    const guest = await join({ ...at, home: homeIdOf(ownerId), level: 7 });
+    const room = serverRoom(owner);
+    const clock = fakeClock(room);
+    const o = room.state.players.get(owner.id)!;
+    const g = room.state.players.get(guest.id)!;
+    const setLayout = async (...items: object[]) => {
+      clock.advance(1000);
+      await send(owner, room, 'homeLayout', { layout: items, style: DEFAULT_HOME_STYLE });
+    };
+    const invite = async (here: boolean) => {
+      clock.advance(1000);
+      await send(owner, room, 'inviteCat', { here });
+    };
+    const sit = async (j: Joined, seat: string | null) => {
+      clock.advance(1000);
+      await send(j, room, 'seat', { seat });
+    };
+    const catTo = (...spots: string[]) => {
+      for (let i = 0; i < 20_000; i++) {
+        clock.tick();
+        if (spots.includes(room.state.cat.spot)) return;
+      }
+      throw new Error(`씅질이가 ${spots.join('·')}에 가지 않음`);
+    };
+    await setLayout(...layout);
+    // 비비러 다니지 않게 멀리 둔다
+    Object.assign(o, { x: 10.5, z: 8.5 });
+    Object.assign(g, { x: 10.5, z: 7.5 });
+    await invite(true);
+    return { owner, guest, room, clock, o, g, setLayout, invite, sit, catTo };
+  }
+
+  test('누운 사람 옆으로 와서 쉬되 그 자리에는 안 올라간다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(bed);
+    Object.assign(g, { x: 3.5, z: 2.5 });
+    await sit(guest, 'furn_bed:1');
+    expect(g.seat).toBe('furn_bed:1');
+    catTo('furn_bed:0');
+    expect(room.state.cat).toMatchObject({ x: 1.5, z: 2.5 });
     for (let i = 0; i < 6000; i++) {
       clock.tick();
-      if (onBed() && untilOnBed) return true;
-      if (onBed()) throw new Error('사람이 앉은 침대에 올라감');
+      const { x, z } = room.state.cat;
+      expect(Math.hypot(x - 2.5, z - 2.5)).toBeGreaterThan(0.5);
     }
-    return false;
-  };
+  });
 
-  // 손님은 앉아 있고 주인은 멀리: 씅질이가 방을 돌아다녀도 침대는 피한다
-  Object.assign(o, { x: 10.5, z: 8.5 });
-  Object.assign(g, { x: 3.5, z: 2.5 });
-  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
-  expect(g.seat).toBe('furn_bed:0');
-  runCat(false);
+  test('씅질이가 쉬는 자리에는 못 앉고 같은 가구의 옆자리에는 앉는다. 앉아도 씅질이는 그대로 있다', async () => {
+    const { guest, room, g, sit, catTo } = await home(sofa);
+    catTo('furn_sofa:1');
+    Object.assign(g, { x: 8.5, z: 3 });
+    await sit(guest, 'furn_sofa:1');
+    expect(g.seat).toBe('');
+    await sit(guest, 'furn_sofa:0');
+    expect(g.seat).toBe('furn_sofa:0');
+    expect(room.state.cat).toMatchObject({ x: 8.5, z: 1.5, spot: 'furn_sofa:1' });
+  });
 
-  await send(guest, room, 'seat', { seat: null });
-  expect(runCat(true)).toBe(true);
-  clock.advance(5000);
-  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
-  expect(g.seat).toBe('');
+  test('앉은 채 상호작용하고 거리는 앉은 자리로 잰다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(sofa, bed);
+    catTo('furn_sofa:1');
+    Object.assign(g, { x: 8.5, z: 3 });
+    await sit(guest, 'furn_sofa:0');
+    // 서 있던 곳은 멀어도 앉은 자리가 가깝다
+    Object.assign(g, { x: 1.5, z: 8.5 });
+    expect(await interact(guest, room, 'petHead')).toMatchObject({ ok: true });
+    expect(g.seat).toBe('furn_sofa:0');
+    expect(room.state.cat).toMatchObject({ state: 'reactPet', spot: 'furn_sofa:1' });
+    // 거꾸로 서 있던 곳이 가까워도 앉은 자리가 멀다
+    clock.advance(1000);
+    Object.assign(g, { x: 3.5, z: 2.5 });
+    await sit(guest, 'furn_bed:0');
+    expect(g.seat).toBe('furn_bed:0');
+    Object.assign(g, { x: 8.5, z: 3 });
+    expect(await interact(guest, room, 'petHead')).toMatchObject({ reason: 'distance' });
+  });
 
-  // 앉은 채 안기를 신청해 뽑히면 일어나고, 안고 있는 동안에는 못 앉는다
-  await send(owner, room, 'inviteCat', { here: false });
-  clock.advance(5000);
-  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
-  expect(g.seat).toBe('furn_bed:0');
-  await send(owner, room, 'inviteCat', { here: true });
-  Object.assign(g, { x: 5, z: 7 });
-  await send(guest, room, 'requestExclusive', { kind: 'hold' });
-  clock.tick();
-  expect(g).toMatchObject({ exclusive: 'hold', seat: '' });
-  Object.assign(g, { x: 3.5, z: 2.5 });
-  clock.advance(5000);
-  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
-  expect(g.seat).toBe('');
+  test('무릎에는 앉은 채 올리고, 자세가 안 맞는 낮잠은 일어나 바닥에서 한다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(sofa);
+    catTo('furn_sofa:1');
+    Object.assign(g, { x: 8.5, z: 3 });
+    await sit(guest, 'furn_sofa:0');
+    clock.tick();
+    expect(await interact(guest, room, 'lapSit')).toMatchObject({ ok: true });
+    for (let i = 0; i < 100; i++) clock.tick();
+    expect(g.seat).toBe('furn_sofa:0');
+    expect(room.state.cat).toMatchObject({ state: 'lapSit', spot: '', targetId: guest.id });
+    expect(room.state.cat.x).toBeCloseTo(7.7, 3);
+    expect(await interact(guest, room, 'napTogether')).toMatchObject({ ok: true });
+    expect(g.seat).toBe('');
+    for (let i = 0; i < 100; i++) clock.tick();
+    expect(room.state.cat).toMatchObject({ state: 'bellyNap', x: 8.5, z: 3 });
+  });
+
+  test('앉은 채 안기를 신청해 뽑히면 일어나고, 안고 있는 동안에는 못 앉는다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(sofa);
+    catTo('furn_sofa:1');
+    Object.assign(g, { x: 8.5, z: 3 });
+    await sit(guest, 'furn_sofa:0');
+    clock.tick();
+    await send(guest, room, 'requestExclusive', { kind: 'hold' });
+    expect(g.seat).toBe('furn_sofa:0');
+    clock.tick();
+    expect(g).toMatchObject({ exclusive: 'hold', seat: '' });
+    expect(room.state.cat).toMatchObject({ state: 'held', spot: '', x: 8.5, z: 3 });
+    await sit(guest, 'furn_sofa:0');
+    expect(g.seat).toBe('');
+  });
+
+  test('배치가 바뀌거나 배웅하면 씅질이 자리가, 끊기거나 나가면 사람 자리가 빈다', async () => {
+    const { owner, guest, room, g, setLayout, invite, sit, catTo, o } = await home(sofa, bed);
+    catTo('furn_sofa:1');
+    await setLayout({ ...sofa, x: 6 }, bed);
+    expect(room.state.cat.spot).toBe('');
+    catTo('furn_sofa:1');
+    await invite(false);
+    expect(room.state.cat.spot).toBe('');
+    // 씅질이가 없는 동안의 상호작용이 옛 자리를 되살리지 않는다
+    await interact(guest, room, 'pat');
+    expect(room.state.cat.spot).toBe('');
+    await invite(true);
+    expect(room.state.cat).toMatchObject({ ...MAPS.myroom.spawn, spot: '' });
+
+    Object.assign(g, { x: 3.5, z: 2.5 });
+    Object.assign(o, { x: 3.5, z: 3 });
+    await sit(guest, 'furn_bed:0');
+    await sit(owner, 'furn_bed:0');
+    expect([g.seat, o.seat]).toEqual(['furn_bed:0', '']);
+    guest.client.reconnection.enabled = false;
+    const token = guest.client.reconnectionToken;
+    await guest.client.leave(false);
+    await sleep(100);
+    expect(g.seat).toBe('');
+    await sit(owner, 'furn_bed:0');
+    expect(o.seat).toBe('furn_bed:0');
+    const back = await colyseus.sdk.reconnect(token);
+    await sleep(100);
+    expect(g.seat).toBe('');
+    await owner.client.leave();
+    await sleep(100);
+    back.send('seat', { seat: 'furn_bed:0' });
+    await room.waitForMessage('seat');
+    expect(g.seat).toBe('furn_bed:0');
+  });
 });

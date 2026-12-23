@@ -1,4 +1,10 @@
-import { CatBrain, dayKey, type CatEvent, type CatPlayerView } from '@psv/game-core';
+import {
+  CatBrain,
+  dayKey,
+  type CatEvent,
+  type CatPlayerView,
+  type GuestHome,
+} from '@psv/game-core';
 import {
   DAILY_BONUS_SOURCES,
   GREETING_RANGE,
@@ -12,6 +18,7 @@ import {
   type InteractionId,
   type InteractRejectReason,
   type MapDef,
+  type SeatPose,
   type ServerMessages,
   type Vec2,
 } from '@psv/shared';
@@ -27,11 +34,21 @@ export interface CatRoomPort {
   readonly state: RoomState;
   /** 공개 id → 원본 playerId(하루 횟수·첫 인사를 재접속해도 이어 가려고) */
   playerIdOf(publicId: string): string | undefined;
+  /** 주민의 몸이 있는 곳(앉아 있으면 그 자리) */
+  bodyOf(player: PlayerState): Vec2;
+  /** 앉아 있으면 일으킨다. keep 자세의 자리면 그대로 둔다 */
+  standUp(player: PlayerState, keep?: SeatPose): void;
   send<K extends keyof ServerMessages>(publicId: string, type: K, message: ServerMessages[K]): void;
   broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
 }
 
 type InteractResult = { ok: true } | { ok: false; reason: InteractRejectReason };
+
+/** 앉은 채 할 수 있는 무릎·배 위 자세와 자리. 나머지 자리에서 하면 일어나 바닥에서 한다 */
+const SEAT_POSES: Partial<Readonly<Record<InteractionId, SeatPose>>> = {
+  lapSit: 'sit',
+  napTogether: 'lie',
+};
 
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
 const isDailyBonus = (s: AffinitySource): s is DailyBonusSource =>
@@ -54,22 +71,22 @@ export class CatController {
   readonly #awaiting = new Map<string, ExclusiveInteractionId>();
   /** 지금 독점이 시작된 시각·종류(끝났을 때 친밀도를 줄지 정하려고) */
   #exclusiveStart: { kind: ExclusiveInteractionId; at: number } | null = null;
-  readonly #houseGuest: boolean;
+  readonly #guest: GuestHome | null;
 
-  /** houseGuest: 마이룸에 초대된 씅질이. 친밀도를 주지 않는다 */
+  /** guest: 마이룸에 초대됐으면 그 집. 친밀도를 주지 않는다 */
   constructor(
     port: CatRoomPort,
     map: MapDef,
     rand: () => number,
     nowMs: number,
     seatedMaxMs?: number,
-    houseGuest = false,
+    guest: GuestHome | null = null,
   ) {
     this.#port = port;
-    this.#houseGuest = houseGuest;
+    this.#guest = guest;
     this.#day = dayKey(nowMs);
     this.#lastTickAt = nowMs;
-    this.brain = new CatBrain(map, this.#day, rand, seatedMaxMs, houseGuest);
+    this.brain = new CatBrain(map, this.#day, rand, seatedMaxMs, guest);
     this.sync();
   }
 
@@ -101,7 +118,7 @@ export class CatController {
   /** 상호작용 거리 안에서만. 받아 줄지(북어·팡팡 직후, 추격 중 북어 뒤)는 CatBrain이 정한다 */
   patResult(publicId: string, taps: number, windowMs: number, nowMs: number): void {
     const player = this.#port.state.players.get(publicId);
-    if (!player || distance(player, this.brain.pos) > REACH) return;
+    if (!player || !this.inReach(player)) return;
     this.apply(this.brain.patResult(publicId, taps, windowMs, nowMs), nowMs, publicId);
     this.sync();
   }
@@ -131,12 +148,20 @@ export class CatController {
   dismiss(nowMs: number): void {
     this.answerExclusiveRequests([]);
     for (const publicId of this.#port.state.players.keys()) this.playerLeft(publicId, nowMs);
+    this.brain.leaveSpot();
+    this.sync();
   }
 
-  /** 마이룸 배치가 바뀐 뒤 */
-  layoutChanged(): void {
-    this.brain.leaveDeadEnd();
+  /** 마이룸 배치나 앉은 사람이 바뀐 뒤 */
+  homeChanged(nowMs: number): void {
+    this.brain.homeChanged(nowMs);
     this.sync();
+  }
+
+  /** 보이는 씅질이(숨숨집 안 등)와 서버 위치 가운데 가까운 쪽이 손에 닿는지 */
+  private inReach(player: PlayerState): boolean {
+    const body = this.#port.bodyOf(player);
+    return Math.min(distance(body, this.brain.pos), distance(body, this.brain.place)) <= REACH;
   }
 
   private rollDay(nowMs: number): void {
@@ -159,7 +184,7 @@ export class CatController {
     if (player.level < def.minLevel) return { ok: false, reason: 'level' };
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.
     if (player.chased && def.needsItem !== 'bugeo') return { ok: false, reason: 'chased' };
-    if (distance(player, this.brain.pos) > REACH) return { ok: false, reason: 'distance' };
+    if (!this.inReach(player)) return { ok: false, reason: 'distance' };
 
     const { events, accepted } = this.brain.react(kind, publicId, nowMs);
     const mine = events.find(
@@ -174,6 +199,8 @@ export class CatController {
     if (mine?.type === 'bite') return { ok: false, reason: 'bitten' };
     if (mine?.type === 'hiss') return { ok: false, reason: 'hissed' };
     if (!accepted) return { ok: false, reason: 'busy' };
+    const pose = SEAT_POSES[kind];
+    if (pose) this.#port.standUp(player, pose);
     // 하루 횟수를 넘겨도 상호작용은 받아 주고 친밀도만 더 주지 않는다
     if (!player.chased && this.used(playerId, kind) < def.dailyLimit) {
       this.grant(publicId, playerId, kind);
@@ -198,7 +225,7 @@ export class CatController {
   }
 
   private grant(publicId: string, playerId: string, source: AffinitySource): void {
-    if (this.#houseGuest) return;
+    if (this.#guest) return;
     if (!isDailyBonus(source)) {
       const key = `${playerId}:${source}`;
       this.#daily.set(key, (this.#daily.get(key) ?? 0) + 1);
@@ -212,7 +239,10 @@ export class CatController {
       this.#port.broadcast('catEvent', e);
       switch (e.type) {
         case 'chaseStart':
-          this.setPlayer(e.playerId, (p) => (p.chased = true));
+          this.setPlayer(e.playerId, (p) => {
+            p.chased = true;
+            this.#port.standUp(p);
+          });
           break;
         case 'chaseEnd':
           this.setPlayer(e.playerId, (p) => (p.chased = false));
@@ -229,7 +259,10 @@ export class CatController {
           }
           break;
         case 'exclusiveStart':
-          this.setPlayer(e.playerId, (p) => (p.exclusive = e.interaction));
+          this.setPlayer(e.playerId, (p) => {
+            p.exclusive = e.interaction;
+            this.#port.standUp(p);
+          });
           this.#exclusiveStart = { kind: e.interaction, at: nowMs };
           break;
         case 'exclusiveEnd':
@@ -258,7 +291,7 @@ export class CatController {
   }
 
   private greetNewcomers(players: readonly CatPlayerView[]): void {
-    if (this.#houseGuest) return;
+    if (this.#guest) return;
     const cat = this.brain.pos;
     for (const view of players) {
       if (distance(view.pos, cat) > GREETING_RANGE) continue;
@@ -289,5 +322,6 @@ export class CatController {
     const target = b.targetId ?? '';
     if (cat.targetId !== target) cat.targetId = target;
     if (cat.mood !== b.mood) cat.mood = b.mood;
+    if (cat.spot !== b.spot) cat.spot = b.spot;
   }
 }
