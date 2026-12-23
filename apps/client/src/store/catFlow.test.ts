@@ -34,6 +34,7 @@ function menuCtx(patch: Partial<MenuContext> = {}): MenuContext {
     chased: false,
     myExclusive: '',
     pending: null,
+    home: false,
     ...patch,
   };
 }
@@ -67,7 +68,7 @@ describe('interactionMenu', () => {
   });
 
   it('아이템이 필요한 것은 보유 수를 보이고 0이면 막는다', () => {
-    const items = interactionMenu(DEFS, menuCtx({ progress: progress({ bugeo: 0 }) }));
+    const items = interactionMenu(DEFS, menuCtx({ progress: progress({ bugeo: 0, coin: 0 }) }));
     expect(item(items, 'giveBugeo')).toMatchObject({
       enabled: false,
       count: 0,
@@ -76,6 +77,15 @@ describe('interactionMenu', () => {
     expect(item(interactionMenu(DEFS, menuCtx()), 'giveBugeo')).toMatchObject({
       enabled: true,
       count: 3,
+    });
+  });
+
+  it('북어가 0이어도 씅코인이 있으면 사서 드릴 수 있다', () => {
+    const items = interactionMenu(DEFS, menuCtx({ progress: progress({ bugeo: 0, coin: 1 }) }));
+    expect(item(items, 'giveBugeo')).toMatchObject({
+      enabled: true,
+      count: 0,
+      note: '🪙1로 사서 드려요',
     });
   });
 
@@ -170,8 +180,19 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   ...patch,
 });
 
+it('마이룸에서는 오르는 친밀도를 0으로 보이고 "내일"이라고 하지 않는다', () => {
+  const pat = item(interactionMenu(DEFS, menuCtx({ home: true })), 'pat');
+  expect(pat).toMatchObject({ gain: 0, note: null, enabled: true });
+});
+
 describe('decideAction', () => {
-  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
+  const ctx = {
+    bugeo: 2,
+    coin: 2,
+    chasePatReady: false,
+    statueReady: true,
+    kind: 'friend',
+  } as const;
 
   it('아무것도 없으면 버튼 없음, 입구 근처면 미니게임', () => {
     expect(decideAction(status(), ctx)).toBeNull();
@@ -210,26 +231,31 @@ describe('decideAction', () => {
       disabled: false,
     });
     expect(
-      decideAction(status({ nearCat: true, demandedMe: true }), { ...ctx, bugeo: 0 }),
+      decideAction(status({ nearCat: true, demandedMe: true }), { ...ctx, bugeo: 0, coin: 0 }),
     ).toMatchObject({
       kind: 'giveBugeo',
       disabled: true,
-      hint: '북어가 없어요… 광장 석상에서 구하자',
+      hint: '북어가 없어요… 석상에서 씅코인을 받아 사자',
     });
     expect(
       decideAction(status({ nearCat: true, chased: true }), {
         ...ctx,
         bugeo: 0,
+        coin: 0,
         statueReady: false,
       }),
-    ).toMatchObject({ disabled: true, hint: '북어가 없어요… 주민에게 부탁하거나 60초 버티자' });
+    ).toMatchObject({
+      disabled: true,
+      hint: '북어가 없어요… 메뉴 → 옷장 → 간식에서 사거나 60초 버티자',
+    });
     expect(
       decideAction(status({ nearCat: true, demandedMe: true }), {
         ...ctx,
         bugeo: 0,
+        coin: 0,
         statueReady: false,
       }),
-    ).toMatchObject({ disabled: true, hint: '북어가 없어요… 주민에게 부탁해 보자' });
+    ).toMatchObject({ disabled: true, hint: '북어가 없어요… 메뉴 → 옷장 → 간식에서 사자' });
   });
 
   it('쫓기는 중: 북어 드리기 → (드린 뒤) 궁디팡팡, 입구는 막힘', () => {
@@ -325,34 +351,34 @@ describe('reduceCatMessage', () => {
       level: 2,
       name: '츄르 셔틀',
       unlocked: ['츄르 주기', '머리 쓰다듬기'],
-      bugeo: 2,
+      coin: 2,
     });
   });
 
-  it('affinityGrant: 단계가 오르면 같은 진행 안에서 북어 보너스(단계 수)를 더하고, 안 오르면 그대로', () => {
-    const same = run(progress({ affinityPoints: 230, bugeo: 3 }), {
+  it('affinityGrant: 단계가 오르면 같은 진행 안에서 씅코인 보너스(단계 수)를 더하고, 안 오르면 그대로', () => {
+    const same = run(progress({ affinityPoints: 230, coin: 3 }), {
       type: 'affinityGrant',
       source: 'pat',
     });
     expect(same.progress.affinityPoints).toBe(233);
-    expect(same.progress.bugeo).toBe(3);
+    expect(same.progress.coin).toBe(3);
     expect(same.notices.some((n) => n.kind === 'levelUp')).toBe(false);
-    const cross = run(progress({ affinityPoints: 238, bugeo: 3 }), {
+    const cross = run(progress({ affinityPoints: 238, coin: 3 }), {
       type: 'affinityGrant',
       source: 'pat',
     });
     expect(cross.progress.affinityPoints).toBe(241);
-    expect(cross.progress.bugeo).toBe(3 + 4);
-    expect(cross.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, bugeo: 4 });
+    expect(cross.progress.coin).toBe(3 + 4);
+    expect(cross.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, coin: 4 });
   });
 
-  it('affinityGrant: 보너스를 이미 받은 단계로 다시 오르면 카드는 뜨되 북어는 더하지 않는다', () => {
-    const r = run(progress({ affinityPoints: 238, bugeo: 3, affinityBonusLevel: 4 }), {
+  it('affinityGrant: 보너스를 이미 받은 단계로 다시 오르면 카드는 뜨되 씅코인은 더하지 않는다', () => {
+    const r = run(progress({ affinityPoints: 238, coin: 3, affinityBonusLevel: 4 }), {
       type: 'affinityGrant',
       source: 'pat',
     });
-    expect(r.progress.bugeo).toBe(3);
-    expect(r.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, bugeo: 0 });
+    expect(r.progress.coin).toBe(3);
+    expect(r.notices.find((n) => n.kind === 'levelUp')).toMatchObject({ level: 4, coin: 0 });
   });
 
   it('쫓기는 중의 affinityGrant는 반영하지 않는다(방어)', () => {
@@ -432,12 +458,18 @@ describe('reduceCatMessage', () => {
 });
 
 describe('석상 버튼', () => {
-  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
+  const ctx = {
+    bugeo: 2,
+    coin: 2,
+    chasePatReady: false,
+    statueReady: true,
+    kind: 'friend',
+  } as const;
 
-  it('석상 곁이면 "북어 받기", 오늘 받았으면 막고 안내', () => {
+  it('석상 곁이면 "씅코인 받기", 오늘 받았으면 막고 안내', () => {
     expect(decideAction(status({ statue: true }), ctx)).toEqual({
       kind: 'statue',
-      label: '북어 받기',
+      label: '씅코인 받기',
       disabled: false,
       hint: null,
     });
@@ -463,13 +495,20 @@ describe('석상 버튼', () => {
     expect(at({ entrance: 'flee366' })).toMatchObject({ kind: 'statue' });
   });
 
-  it('드릴 북어가 없으면 쫓김·요구 중에도 석상 받기를 내주고, 오늘 받았으면 원래 버튼', () => {
-    const empty = { ...ctx, bugeo: 0 };
+  it('북어가 없어도 씅코인이 있으면 사서 드리고, 석상 곁이어도 드리기가 먼저', () => {
     for (const patch of [{ chased: true }, { demandedMe: true }]) {
       const s = status({ statue: true, nearCat: true, ...patch });
-      expect(decideAction(s, empty)).toMatchObject({ kind: 'statue', disabled: false });
-      expect(decideAction(s, { ...empty, statueReady: false })).toMatchObject({
+      expect(decideAction(s, { ...ctx, bugeo: 0, coin: 1 })).toMatchObject({
         kind: 'giveBugeo',
+        label: '북어 사서 드리기',
+        disabled: false,
+        hint: null,
+      });
+      const broke = { ...ctx, bugeo: 0, coin: 0 };
+      expect(decideAction(s, broke)).toMatchObject({ kind: 'statue', disabled: false });
+      expect(decideAction(s, { ...broke, statueReady: false })).toMatchObject({
+        kind: 'giveBugeo',
+        label: '북어 드리기',
         disabled: true,
       });
     }
@@ -477,7 +516,13 @@ describe('석상 버튼', () => {
 });
 
 describe('포털 버튼', () => {
-  const ctx = { bugeo: 2, chasePatReady: false, statueReady: true };
+  const ctx = {
+    bugeo: 2,
+    coin: 2,
+    chasePatReady: false,
+    statueReady: true,
+    kind: 'friend',
+  } as const;
 
   it('포털 앞이면 그 맵으로 가는 버튼', () => {
     expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({
@@ -488,6 +533,21 @@ describe('포털 버튼', () => {
     });
     expect(decideAction(status({ portal: 'parkseung' }), ctx)).toMatchObject({
       label: '박승마을로',
+    });
+  });
+
+  it('마이룸 현관은 친구 마을에서만 열리고, 공개 채널에서는 막고 까닭을 알린다', () => {
+    const door = status({ portal: 'myroom' });
+    expect(decideAction(door, ctx)).toMatchObject({
+      kind: 'portal',
+      map: 'myroom',
+      label: '마이룸',
+      disabled: false,
+      hint: null,
+    });
+    expect(decideAction(door, { ...ctx, kind: 'public' })).toMatchObject({
+      disabled: true,
+      hint: '101동이 열린 친구 마을에서 들어갈 수 있어요',
     });
   });
 

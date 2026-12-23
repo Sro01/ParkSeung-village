@@ -1,5 +1,7 @@
 export const CHANNEL_CAPACITY = 20;
 export const FRIEND_CAPACITY = 20;
+/** 마이룸 하나에 함께 들어갈 수 있는 사람 수(주인 포함) */
+export const HOME_CAPACITY = 8;
 export const VILLAGE_REVEAL_PLAYS = 10;
 export const EXCLUSIVE_MAX_MS = 150_000;
 export const EXCLUSIVE_COOLDOWN_MS = 20_000;
@@ -20,9 +22,9 @@ export const FIND_SUCCESS_AFFINITY = 10;
 export const RECONNECT_GRACE_SEC = 20;
 export const TIME_ZONE = 'Asia/Seoul';
 export const FLEE_DAYS_PER_SEC = 6;
-/** 씅질이 석상에서 사람마다 하루(서울 날짜)에 받는 북어 */
-export const STATUE_DAILY_BUGEO = 5;
-/** 석상 가운데에서 이 거리 안이면 북어를 받을 수 있다 */
+/** 씅질이 석상에서 사람마다 하루(서울 날짜)에 받는 씅코인 */
+export const STATUE_DAILY_COIN = 5;
+/** 석상 가운데에서 이 거리 안이면 씅코인을 받을 수 있다 */
 export const STATUE_RADIUS = 2.5;
 /** 씅질이와 상호작용할 수 있는 거리(m). 서버는 위치 동기화 지연만큼 INTERACT_RANGE_SLACK을 더해 본다 */
 export const INTERACT_RANGE = 3;

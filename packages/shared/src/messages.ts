@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { AFFINITY_LEVELS } from './affinity';
-import { codeInputSchema, playerIdSchema } from './api';
+import { codeInputSchema, homeIdSchema, playerIdSchema } from './api';
 import type { AffinitySource } from './affinity';
 import { PAT_MAX_TAPS_PER_SEC } from './constants';
 import { GENDERS, INTERACTION_IDS, MAP_IDS, ROOM_KINDS } from './ids';
 import type { BodyPart, Gender, InteractionId } from './ids';
 import { isExclusiveInteraction } from './interactions';
 import type { ExclusiveInteractionId } from './interactions';
+import { homeLayoutSchema } from './furniture';
 import { MAPS } from './maps';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
@@ -31,6 +32,8 @@ export const ROOM_JOIN_ERRORS = {
   NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
   /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
   VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
+  /** 그 마을에 그런 집이 없다(주인이 마을 주민이 아님) */
+  NO_HOME: { code: 404, message: 'NO_HOME' },
   /** 같은 주소(없으면 같은 playerId)에서 없는 마을 코드를 너무 자주 넣었다(REST와 함께 센다) */
   RATE_LIMITED: { code: 429, message: 'RATE_LIMITED' },
 } as const;
@@ -71,6 +74,8 @@ export const joinOptionsSchema = z.object({
   kind: z.enum(ROOM_KINDS),
   map: z.enum(MAP_IDS),
   code: codeInputSchema.optional(),
+  /** map이 myroom일 때 들어갈 집(homesSchema의 homeId). 없으면 내 집 */
+  home: homeIdSchema.optional(),
   playerId: playerIdSchema,
   nickname: z.string().max(64),
   gender: z.enum(GENDERS),
@@ -140,6 +145,10 @@ export const clientMessageSchemas = {
   endExclusive: noBody,
   /** 요구("북어!")를 무시하기로 함 → 추격 시작 */
   ignoreDemand: noBody,
+  /** 마이룸 주인만: 가구 배치 전체. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
+  homeLayout: z.object({ layout: homeLayoutSchema }),
+  /** 마이룸 주인만(친밀도 마지막 단계): 씅질이를 부르거나(true) 배웅한다 */
+  inviteCat: z.object({ here: z.boolean() }),
 } as const;
 /** 클라이언트가 보내는 모양. */
 export type ClientMessages = {

@@ -1,6 +1,7 @@
 import { flee366Days } from '@psv/game-core';
 import { useEffect, useRef } from 'react';
 import { useCatStore } from '@/store/cat';
+import { BUGEO_PRICE } from '@psv/game-core';
 import { noBugeoHint } from '@/store/catFlow';
 import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
@@ -24,7 +25,10 @@ export function ChaseBanner({
   const chasedSince = useCatStore((s) => s.chasedSince);
   const demanded = useCatStore((s) => s.status.demandedMe && !s.status.chased);
   const patReady = useCatStore((s) => s.chasePatReady);
-  const hasBugeo = useProgressStore((s) => (s.progress?.bugeo ?? 0) > 0);
+  // 북어가 없어도 씅코인이 있으면 버튼이 사서 드린다
+  const canGive = useProgressStore(
+    (s) => (s.progress?.bugeo ?? 0) > 0 || (s.progress?.coin ?? 0) >= BUGEO_PRICE,
+  );
   const statueReady = useCatStore((s) => s.statueReady);
   const dayRef = useRef<HTMLSpanElement>(null);
 
@@ -58,7 +62,7 @@ export function ChaseBanner({
         <p className="text-caption font-semibold whitespace-nowrap text-fg-dim">
           {patReady
             ? '궁디팡팡으로 달래 드리자!'
-            : hasBugeo
+            : canGive
               ? '북어를 드리고 궁디팡팡!'
               : noBugeoHint(statueReady)}
         </p>

@@ -185,12 +185,21 @@ describe('포털', () => {
     expect(portalOpen('public', 'parkseung', false)).toBe(true);
     expect(portalOpen('public', 'dong101', false)).toBe(true);
     expect(portalOpen('friend', 'dong101', true)).toBe(true);
+    expect(portalOpen('friend', 'myroom', false)).toBe(true);
   });
 
   it('포털 반경 안이면 그 포털이 가는 맵', () => {
     expect(portalNear(MAPS.parkseung, { x: 2.5, z: 20 })).toBe('dong101');
     expect(portalNear(MAPS.parkseung, { x: 9.5, z: 21.5 })).toBeNull();
     expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
+  });
+
+  it('포털에 정한 반경이 있으면 그 거리까지만(마이룸 문)', () => {
+    const door = MAPS.myroom.portals[0];
+    if (!door) throw new Error('마이룸 문이 없다');
+    const r = door.radius ?? 0;
+    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r + 0.05 })).toBe('dong101');
+    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r - 0.05 })).toBeNull();
   });
 });
 

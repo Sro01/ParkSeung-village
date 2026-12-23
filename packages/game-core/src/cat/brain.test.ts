@@ -6,9 +6,11 @@ import {
   MAPS,
   isWalkable,
 } from '@psv/shared';
-import type { MapDef, Vec2 } from '@psv/shared';
+import type { MapDef, PlacedFurniture, Vec2 } from '@psv/shared';
 import { dailyCatPlan } from '../catDay';
 import type { CatDayPlan } from '../catDay';
+import { createHomeMaps, sanitizeLayout } from '../home';
+import type { HomeMaps } from '../home';
 import { findPath } from '../pathfinding';
 import { createRng } from '../rng';
 import { dayKey } from '../time';
@@ -1315,4 +1317,72 @@ test('독점 종류는 exclusive 정의에서 나온다', () => {
   // @ts-expect-error 독점이 아닌 상호작용은 독점 요청이 될 수 없다
   const notExclusive: ExclusiveKind = 'pat';
   expect(notExclusive).toBe('pat');
+});
+
+describe('마이룸에 초대된 씅질이', () => {
+  const layout: PlacedFurniture[] = [
+    { id: 'furn_bed', x: 1, z: 1, rot: 0 },
+    { id: 'furn_sofa', x: 7, z: 1, rot: 0 },
+    { id: 'furn_cat_tower', x: 10, z: 8, rot: 0 },
+    { id: 'furn_bookshelf', x: 4, z: 3, rot: 0 },
+  ];
+  const guest = (maps: HomeMaps, seed: string, day = grumpyStreetDay) =>
+    new CatBrain(maps.cat, day, createRng(seed), Infinity, true);
+
+  test('문 앞에서 시작해 침대·소파·캣타워에 올라가 쉰다', () => {
+    const maps = createHomeMaps(layout);
+    const brain = guest(maps, 'guest');
+    expect(brain.pos).toEqual(maps.cat.spawn);
+    const sim = new Sim(brain, () => []);
+    const rested = new Set<string>();
+    for (let i = 0; i < 6000; i++) {
+      sim.step();
+      if (!['nap', 'loaf', 'groom', 'bellyUp'].includes(brain.state)) continue;
+      for (const [id, spot] of Object.entries(maps.cat.catSpots))
+        if (dist(spot, brain.pos) < 0.1) rested.add(id);
+    }
+    expect([...rested]).toEqual(
+      expect.arrayContaining(['furn_bed', 'furn_sofa', 'furn_cat_tower']),
+    );
+  });
+
+  test('기분 나쁜 날에도 기분이 좋고, 요구·추격·물기·하악질을 하지 않는다', () => {
+    const maps = createHomeMaps(layout);
+    const brain = new CatBrain(maps.cat, grumpyStreetDay, always, Infinity, true);
+    expect(brain.mood).toBe('good');
+    const sim = new Sim(brain, () => [
+      pv('a', { x: brain.pos.x, z: brain.pos.z }, { exposed: ['neck', 'leftArm'] }),
+    ]);
+    sim.runFor(60_000);
+    for (let i = 0; i < 20; i++) {
+      sim.runFor(3_000);
+      expect(brain.react('petHead', 'a', sim.now)).toEqual({ events: [], accepted: true });
+    }
+    expect(sim.log.map((l) => l.e.type)).toEqual([]);
+    brain.setDay(streetDay);
+    expect(brain.mood).toBe('good');
+  });
+
+  test('돌아다니는 도중 배치가 계속 바뀌어도 늘 다닐 수 있는 칸에 있고 다시 움직인다', () => {
+    const maps = createHomeMaps(layout);
+    const brain = guest(maps, 'remodel');
+    const sim = new Sim(brain, () => []);
+    const rand = createRng('layouts');
+    let moved = 0;
+    for (let i = 0; i < 300; i++) {
+      const next = layout.map((f) => ({
+        ...f,
+        x: 1 + Math.floor(rand() * 10),
+        z: 1 + Math.floor(rand() * 8),
+      }));
+      maps.setLayout(sanitizeLayout(next));
+      const before = brain.pos;
+      for (let n = 0; n < 50; n++) {
+        sim.step();
+        expect(isWalkable(maps.cat, brain.pos)).toBe(true);
+      }
+      if (dist(before, brain.pos) > 0.5) moved++;
+    }
+    expect(moved).toBeGreaterThan(50);
+  });
 });

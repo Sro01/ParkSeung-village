@@ -29,6 +29,7 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
     kind: opts.kind,
     map: opts.map,
     code: opts.kind === 'friend' ? (opts.code ?? '').toUpperCase().replace(/[\s-]/g, '') : null,
+    home: opts.home ?? null,
     sessionId: 's-me',
     state: {
       players: new Map(),

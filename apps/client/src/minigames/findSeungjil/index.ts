@@ -146,7 +146,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   };
 
   const onFound = () => {
-    // 하루에 한 번만 오르는 것과 단계 상승 북어 보너스는 applyAffinity가 처리한다
+    // 하루에 한 번만 오르는 것과 단계 상승 씅코인 보너스는 applyAffinity가 처리한다
     useProgressStore.getState().update((p) => applyAffinity(p, 'findSuccess', Date.now()).progress);
     faceCat(pos);
     playCat('meow');

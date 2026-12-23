@@ -122,7 +122,7 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
     d: 1.5,
     h: 2.6,
     walkable: false,
-    label: '씅질이 석상(받침대 + 앉은 검은 고양이). 하루 북어를 주는 자리',
+    label: '씅질이 석상(받침대 + 앉은 검은 고양이). 하루 씅코인을 주는 자리',
   },
   apt_101: {
     w: 40,
@@ -234,10 +234,14 @@ export interface MapDef {
   hideSpots: readonly Vec2[];
   /** 인덱스 = 장식 slot(VILLAGE_DECORATIONS). 장식은 충돌이 없다 */
   decorationSlots: readonly Vec2[];
-  /** 하루 북어를 주는 씅질이 석상 자리. 없는 맵은 null */
+  /** 하루 씅코인을 주는 씅질이 석상 자리. 없는 맵은 null */
   statue: Vec2 | null;
   props: readonly MapProp[];
   /** 다른 맵으로 가는 자리(통행 칸). 열림 조건은 클라이언트·서버가 판단 */
-  portals: readonly { to: MapId; at: Vec2 }[];
+  portals: readonly {
+    to: MapId;
+    at: Vec2;
+    /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
+  }[];
   surfaces: readonly Surface[];
 }

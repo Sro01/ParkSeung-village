@@ -3,6 +3,7 @@ import { Lock, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { chooseInteraction, closeCatMenu, useCatStore } from '@/store/cat';
 import { interactionMenu, type MenuItem } from '@/store/catFlow';
+import { useHomeStore } from '@/store/home';
 import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
@@ -53,6 +54,7 @@ export function InteractionMenu({
   const myExclusive = useCatStore((s) => s.status.exclusive);
   const grumpy = useCatStore((s) => s.status.mood === 'grumpy');
   const pending = useCatStore((s) => s.pending);
+  const home = useHomeStore((s) => s.room !== null);
   const progress = useProgressStore((s) => s.progress);
   const [showLocked, setShowLocked] = useState(false);
   const rowRef = useRef<HTMLUListElement>(null);
@@ -63,7 +65,14 @@ export function InteractionMenu({
   }, [showLocked]);
   if (!open || !progress) return null;
 
-  const items = interactionMenu(defs, { progress, nowMs: now(), chased, myExclusive, pending });
+  const items = interactionMenu(defs, {
+    progress,
+    nowMs: now(),
+    chased,
+    myExclusive,
+    pending,
+    home,
+  });
   const available = items.filter((i) => !i.locked);
   const locked = items.filter((i) => i.locked);
   return (

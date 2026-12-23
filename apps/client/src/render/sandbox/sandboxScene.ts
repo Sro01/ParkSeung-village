@@ -1,3 +1,4 @@
+import { createHomeMaps, perchHeight } from '@psv/game-core';
 import {
   CHASE_SPEED_FACTOR,
   EMOTES,
@@ -10,6 +11,7 @@ import {
   type Gender,
   type MapId,
   type Outfit,
+  type PlacedFurniture,
   type Vec2,
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
@@ -18,6 +20,7 @@ import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow, createDefaultLights } from '../engine';
 import { createCameraZoom, createFollowCamera } from '../followCamera';
+import { createRoomDoor } from '../home/roomDoor';
 import { getStage } from '../stage';
 import {
   RESIDENT_LABEL_HEIGHT,
@@ -31,8 +34,10 @@ import {
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
 import { CAT_URL, createCatView } from './catView';
 import { createDecorationAppear, createDecorationTracker } from './decorations';
+import { createHomeEditor, type HomeEditHooks } from './homeEditor';
 import { createLabelLayer } from './labels';
 import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
+import { createPerchHop } from './perchHop';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   EMPTY_STATUS,
@@ -57,7 +62,7 @@ export interface SandboxLook {
 }
 
 /** 씬이 저장소·화면에 알리는 통로(렌더 레이어가 저장소를 직접 가져오지 않게 조립 쪽이 넣어 준다) */
-export interface SandboxHooks {
+export interface SandboxHooks extends HomeEditHooks {
   /** 화면이 샌드박스이고 대화상자가 닫혀 있다 → 이동·행동 키를 받는다 */
   isActive(): boolean;
   /** 내 주변 상태(입구·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
@@ -103,6 +108,10 @@ export interface SandboxScene {
   playReveal(): Promise<void>;
   /** 3초 뒤부터 건너뛸 수 있다 */
   skipReveal(): void;
+  /** 마이룸의 가구 배치(다른 맵에서는 아무 일도 하지 않는다) */
+  setHomeLayout(layout: readonly PlacedFurniture[]): void;
+  /** 꾸미기 모드: 내 이동·이름표를 멈추고 방 전체를 내려다보며 가구를 끌어 옮긴다 */
+  setHomeEdit(editing: boolean, selectedId: string | null): void;
   /** 씬·부품을 모두 해제하고 무대에서 내린다. 방 연결은 건드리지 않는다(방은 `@/store/room`이 닫는다) */
   dispose(): void;
 }
@@ -114,14 +123,22 @@ const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
 const CAMERA_RETURN_TAU_MS = 350;
 const SPEED_TAU_MS = 120;
-// 처음 카메라가 바라볼 방향: 박승마을은 입구에서 광장(동쪽), 101동은 로비에서 놀이터(북쪽)
-const START_YAW: Readonly<Record<MapId, number>> = { parkseung: -Math.PI / 2, dong101: 0 };
+// 처음 카메라가 바라볼 방향: 박승마을은 입구에서 광장(동쪽), 101동은 로비에서 놀이터(북쪽), 마이룸은 문에서 방 안(북쪽)
+const START_YAW: Readonly<Record<MapId, number>> = {
+  parkseung: -Math.PI / 2,
+  dong101: 0,
+  myroom: 0,
+};
+// 방이 좁아 마을만큼 멀어지면 벽 밖에서 보게 된다(저장된 줌은 그대로 둔다)
+const HOME_MAX_DISTANCE = 7;
+// 현관문은 포털 북쪽 화단에 등을 붙여 세운다
+const ROOM_DOOR_OFFSET_Z = -2;
 
 /** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
 export async function preloadSandbox(mapId: MapId): Promise<void> {
   await Promise.all([
     getStage(),
-    loadGltf(propsUrl(MAPS[mapId])),
+    mapId === 'myroom' ? import('../home/homeView') : loadGltf(propsUrl(MAPS[mapId])),
     loadGltf(residentUrl('male')),
     loadGltf(residentUrl('female')),
     loadGltf(CAT_URL),
@@ -142,8 +159,10 @@ export async function createSandbox(
   const map = MAPS[handle.map];
   const stage = await getStage();
   const { engine, input } = stage;
+  const homeLoad =
+    map.id === 'myroom' ? import('../home/homeView').then((m) => m.buildHome(engine, map)) : null;
   const loads = await Promise.allSettled([
-    buildMap(engine, map),
+    homeLoad ?? buildMap(engine, map),
     createResidentView(look.gender, look.outfit),
     createCatView(),
   ] as const);
@@ -160,6 +179,7 @@ export async function createSandbox(
   const mapView = mapLoad.value;
   let me = meLoad.value;
   const cat = catLoad.value;
+  const homeView = await homeLoad;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
@@ -168,6 +188,12 @@ export async function createSandbox(
   me.root.add(createBlobShadow(0.4));
   const marks = createBiteMarkLayer();
   scene.add(lights, mapView.root, avatars.root, me.root, cat.root);
+  for (const portal of map.portals) {
+    if (portal.to !== 'myroom') continue;
+    const door = createRoomDoor();
+    door.position.set(portal.at.x, groundHeight(map, portal.at), portal.at.z + ROOM_DOOR_OFFSET_Z);
+    scene.add(door);
+  }
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
@@ -184,6 +210,16 @@ export async function createSandbox(
     yaw: START_YAW[map.id],
   });
 
+  let homeLayout: readonly PlacedFurniture[] = [];
+  const home = homeView && {
+    view: homeView,
+    maps: createHomeMaps(),
+    hop: createPerchHop(),
+    editor: createHomeEditor(engine.renderer.domElement, camera, homeView, () => homeLayout, hooks),
+  };
+  const walkMap = home?.maps.walk ?? map;
+  const maxDistance = home ? HOME_MAX_DISTANCE : Infinity;
+
   // ---- 상태(프레임 콜백에서 새 객체를 만들지 않도록 재사용) ----
   const players = new Map<string, ResidentSnapshot>();
   const remote: ResidentSnapshot[] = [];
@@ -195,7 +231,7 @@ export async function createSandbox(
   const focus = { x: 0, y: 0, z: 0 };
   const eye = { x: 0, y: 0, z: 0 };
   const back = { x: 0, y: 0, z: 0 };
-  let cameraDistance = zoom.distance;
+  let cameraDistance = Math.min(zoom.distance, maxDistance);
   const catPos = { x: 0, z: 0 };
   const minimapOthers: Vec2[] = [];
   const minimapFrame = {
@@ -229,9 +265,12 @@ export async function createSandbox(
   let nextWailAt = 0;
   let disposed = false;
   let onTop = true;
+  // 마이룸은 초대 전까지 비어 있다. 첫 상태가 오면 서버 값이 된다
+  let catHere = !home;
   let now = 0;
 
   const ground = (p: Vec2) => groundHeight(map, p);
+  const showLabels = () => labels.setVisible(onTop && !cutscene && !home?.editor.active);
   const near = (d: number) => Math.hypot(catPos.x - pos.x, catPos.z - pos.z) <= d;
 
   const applySelf = (p: PlayerView) => {
@@ -338,7 +377,7 @@ export async function createSandbox(
     cutscene = null;
     c.run.finish();
     c.apt.dispose();
-    labels.setVisible(onTop);
+    showLabels();
     hooks.revealPhase(null, false);
     c.resolve();
     flushDecorations();
@@ -409,6 +448,14 @@ export async function createSandbox(
       portalVisible = portalOpen(handle.kind, map.id, r);
       mapView.setPortalVisible(portalVisible);
     }),
+    handle.on('catHere', (here) => {
+      catHere = here;
+      cat.root.visible = here;
+      if (here) return;
+      cat.attachTo(null);
+      // 다시 초대하면 떠날 때 있던 가구 높이가 아니라 새 자리의 높이에서 시작한다
+      if (home) home.hop = createPerchHop();
+    }),
     handle.onEvent('position', (p) => {
       pos.x = p.x;
       pos.z = p.z;
@@ -421,7 +468,7 @@ export async function createSandbox(
     handle.onEvent('chat', (m) => labels.say(m.from, m.text, 'chat')),
     handle.onEvent('catEvent', (e) => {
       if (e.type === 'meow') {
-        if (onTop) meow('welcome', catPos);
+        if (onTop && catHere) meow('welcome', catPos);
       } else if (e.type === 'bite') onBite(e.playerId, e.part);
     }),
     handle.onEvent('interactResult', (r) => {
@@ -443,7 +490,7 @@ export async function createSandbox(
 
   offs.push(
     input.on('act', () => {
-      if (!disposed && hooks.isActive()) hooks.pressAction();
+      if (!disposed && hooks.isActive() && !home?.editor.active) hooks.pressAction();
     }),
     input.on('minimap', () => {
       if (hooks.isActive()) hooks.toggleMinimap();
@@ -507,7 +554,7 @@ export async function createSandbox(
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
     const zoomFactor = input.zoom;
-    if (hooks.isActive() && !cutscene) {
+    if (hooks.isActive() && !cutscene && !home?.editor.active) {
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
       const c = Math.cos(rig.yaw);
@@ -515,7 +562,7 @@ export async function createSandbox(
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
       const max = PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1);
-      stepPlayer(map, pos, dir, max, dt, next);
+      stepPlayer(walkMap, pos, dir, max, dt, next);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
       const turn = 1 - Math.exp(-dt / TURN_TAU_MS);
       const wasPatting = patting;
@@ -558,7 +605,7 @@ export async function createSandbox(
     eye.x = pos.x;
     eye.y = y + rig.height;
     eye.z = pos.z;
-    const clear = occluder.clearDistance(eye, back, zoom.distance);
+    const clear = occluder.clearDistance(eye, back, Math.min(zoom.distance, maxDistance));
     cameraDistance =
       clear < cameraDistance
         ? clear
@@ -567,7 +614,10 @@ export async function createSandbox(
     // 반전 연출 동안은 연출이 카메라를 쥔다
     if (cutscene) {
       if (cutscene.run.update(dt)) endCutscene();
-    } else rig.update(focus, dt, delta);
+    } else {
+      rig.update(focus, dt, delta);
+      home?.editor.updateCamera(dt);
+    }
     mapView.fader.update(dt, cutscene ? null : camera.position, focus);
     lights.rotation.y = rig.yaw;
 
@@ -578,12 +628,13 @@ export async function createSandbox(
     avatars.update(dt, camera);
 
     // 씅질이
-    const info = handle.state.cat;
+    const info = catHere ? handle.state.cat : undefined;
     const cp = handle.sampleCat(now);
     if (info && cp) {
       catPos.x = cp.x;
       catPos.z = cp.z;
-      cat.setPose(catPos, ground(catPos), cp.ry);
+      const catY = home ? home.hop(perchHeight(homeLayout, catPos), dt) : ground(catPos);
+      cat.setPose(catPos, catY, cp.ry);
       cat.setState(info.state);
       const spot = info.state === 'held' ? 'held' : restKindOf(info.state);
       const target =
@@ -626,15 +677,18 @@ export async function createSandbox(
       minimapOthers.length = 0;
       for (const r of remote) if (!blocked.has(r.id)) minimapOthers.push(r);
       minimapFrame.cat = info && cp ? catPos : null;
-      hooks.drawMinimap(minimapFrame);
+      if (!home) hooks.drawMinimap(minimapFrame);
     }
   };
 
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
-    ? exposeForE2e(pose, minimapFrame, handle, zoom, cat, mapView.fader)
+    ? exposeForE2e(pose, minimapFrame, handle, zoom, cat, mapView.fader, () =>
+        home ? { layout: homeLayout, catHere } : null,
+      )
     : null;
   offs.push(stage.onFrame(tick));
+  cat.root.visible = catHere;
   mapView.setPortalVisible(portalVisible);
   mapView.setDecorations([...handle.state.decorations]);
 
@@ -647,7 +701,7 @@ export async function createSandbox(
       onTop = next;
       // 미니게임이 같은 줌 값을 이어 쓰게 덮이기 전에 저장해 둔다
       if (!next) zoom.flush();
-      labels.setVisible(next && !cutscene);
+      showLabels();
       flushDecorations();
     },
     playReveal,
@@ -661,11 +715,22 @@ export async function createSandbox(
       myMarkList = { marks: list, show };
       refreshMyMarks();
     },
+    setHomeLayout(layout) {
+      if (!home) return;
+      homeLayout = layout;
+      home.maps.setLayout(layout);
+      home.view.setLayout(layout);
+    },
+    setHomeEdit(editing, selectedId) {
+      home?.editor.set(editing, selectedId);
+      showLabels();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const off of offs) off();
       offDebug?.();
+      home?.editor.dispose();
       zoom.flush();
       endCutscene();
       hooks.setStatus(EMPTY_STATUS);
@@ -689,6 +754,8 @@ interface SandboxProbe {
   cameraDistance: number;
   /** 지금 반투명한 소품 수 */
   ghosts: number;
+  /** 마이룸에 보이는 배치와 초대한 씅질이 */
+  home: { layout: readonly PlacedFurniture[]; catHere: boolean } | null;
 }
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
@@ -699,6 +766,7 @@ function exposeForE2e(
   zoom: { readonly distance: number },
   cat: { readonly clip: string },
   fader: { readonly ghostCount: number },
+  home: () => SandboxProbe['home'],
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
   const read = (): SandboxProbe => ({
@@ -709,6 +777,7 @@ function exposeForE2e(
         : null,
     cameraDistance: zoom.distance,
     ghosts: fader.ghostCount,
+    home: home(),
   });
   w.__psvSandbox = read;
   return () => {

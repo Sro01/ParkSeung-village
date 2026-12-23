@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { AFFINITY_SOURCES } from './affinity';
 import { BODY_PARTS, GENDERS, MINIGAME_IDS } from './ids';
 import type { Gender } from './ids';
+import { homeLayoutSchema } from './furniture';
 import { DEFAULT_OUTFIT } from './wardrobe';
 import type { Outfit } from './wardrobe';
 
 const count = z.number().int().nonnegative();
 
 // 기기 저장·서버 백업·이전 코드 병합이 모두 이 모양으로 검증한다. 타입도 여기서 나온다.
-export const playerProgressSchema = z.object({
+const storedProgressSchema = z.object({
   version: z.literal(1),
   playerId: z.string().min(1).max(64),
   nickname: z.string(),
@@ -18,12 +19,14 @@ export const playerProgressSchema = z.object({
     bottom: z.string(),
     hat: z.string().nullable(),
   }) satisfies z.ZodType<Outfit>,
+  /** 씅코인. 북어가 돈이던 때의 저장에는 없다 */
+  coin: count.optional(),
   bugeo: count,
   churu: count,
   affinityPoints: count,
-  // 단계 상승 북어 보너스를 이미 받은 가장 높은 단계. 벌점으로 내려갔다 다시 올라도 같은 단계 보너스는 한 번만
+  // 단계 상승 씅코인 보너스를 이미 받은 가장 높은 단계. 벌점으로 내려갔다 다시 올라도 같은 단계 보너스는 한 번만
   affinityBonusLevel: count.default(0),
-  // 석상에서 마지막으로 북어를 받은 서울 날짜(dayKey). 빈 값 = 받은 적 없음
+  // 석상에서 마지막으로 씅코인을 받은 서울 날짜(dayKey). 빈 값 = 받은 적 없음
   statueDay: z.string().max(10).default(''),
   affinityDay: z.object({
     dayKey: z.string(),
@@ -35,13 +38,21 @@ export const playerProgressSchema = z.object({
   villageCodes: z.array(z.string()),
   revealSeen: z.array(z.string()),
   bestScores: z.partialRecord(z.enum(MINIGAME_IDS), z.number()),
+  /** 마이룸 가구 배치(가진 가구는 ownedItems) */
+  homeLayout: homeLayoutSchema.default([]),
   updatedAt: z.number(),
 });
 
-export type PlayerProgress = z.infer<typeof playerProgressSchema>;
-
 // 처음 만난 씅질이에게 바로 북어를 드려 볼 수 있게 몇 개 쥐여 준다.
 export const STARTING_BUGEO = 3;
+export const STARTING_COIN = 3;
+
+// 북어가 돈이던 때의 저장: 가진 북어를 그대로 씅코인으로 바꾸고, 간식 북어는 처음 몫을 준다
+export const playerProgressSchema = storedProgressSchema.transform(({ coin, ...p }) =>
+  coin === undefined ? { ...p, coin: p.bugeo, bugeo: STARTING_BUGEO } : { ...p, coin },
+);
+
+export type PlayerProgress = z.infer<typeof playerProgressSchema>;
 
 export function createProgress(
   playerId: string,
@@ -55,6 +66,7 @@ export function createProgress(
     nickname,
     gender,
     outfit: { ...DEFAULT_OUTFIT },
+    coin: STARTING_COIN,
     bugeo: STARTING_BUGEO,
     churu: 0,
     affinityPoints: 0,
@@ -66,6 +78,7 @@ export function createProgress(
     villageCodes: [],
     revealSeen: [],
     bestScores: {},
+    homeLayout: [],
     updatedAt: nowMs,
   };
 }

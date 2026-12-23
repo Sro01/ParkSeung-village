@@ -1,9 +1,9 @@
 import { createProgress, exposedParts, OUTFIT_ITEMS, type OutfitItemDef } from '@psv/shared';
+import { CHURU_PRICE } from '@psv/game-core';
 import { describe, expect, test } from 'vitest';
 import {
   buy,
   buyChuru,
-  CHURU_PRICE,
   isOwned,
   itemsFor,
   wear,
@@ -11,9 +11,9 @@ import {
   type RuleResult,
 } from './wardrobeRules';
 
-const base = (bugeo: number, gender: 'male' | 'female' = 'female') => ({
+const base = (coin: number, gender: 'male' | 'female' = 'female') => ({
   ...createProgress('p1', '테스터', gender, 1),
-  bugeo,
+  coin,
 });
 
 function ok(r: RuleResult) {
@@ -22,14 +22,14 @@ function ok(r: RuleResult) {
 }
 
 describe('buy', () => {
-  test('북어가 모자라면 살 수 없다', () => {
+  test('씅코인이 모자라면 살 수 없다', () => {
     const r = buy(base(5), 'top_short_white');
-    expect(r).toEqual({ ok: false, error: 'NOT_ENOUGH_BUGEO' });
+    expect(r).toEqual({ ok: false, error: 'NOT_ENOUGH_COIN' });
   });
 
-  test('사면 북어가 가격만큼 줄고 보유에 더해진다', () => {
+  test('사면 씅코인이 가격만큼 줄고 보유에 더해진다', () => {
     const p = ok(buy(base(10), 'top_short_white'));
-    expect(p.bugeo).toBe(4);
+    expect(p.coin).toBe(4);
     expect(p.ownedItems).toContain('top_short_white');
   });
 
@@ -88,15 +88,15 @@ describe('wear', () => {
 });
 
 describe('buyChuru', () => {
-  test('북어 3개로 츄르 1개를 산다', () => {
+  test('씅코인 3개로 츄르 1개를 산다', () => {
     expect(CHURU_PRICE).toBe(3);
     const p = ok(buyChuru(base(7)));
-    expect(p.bugeo).toBe(4);
+    expect(p.coin).toBe(4);
     expect(p.churu).toBe(1);
   });
 
-  test('북어가 모자라면 살 수 없다', () => {
-    expect(buyChuru(base(2))).toEqual({ ok: false, error: 'NOT_ENOUGH_BUGEO' });
+  test('씅코인이 모자라면 살 수 없다', () => {
+    expect(buyChuru(base(2))).toEqual({ ok: false, error: 'NOT_ENOUGH_COIN' });
   });
 });
 
@@ -124,7 +124,7 @@ describe('itemsFor', () => {
     const all = [...OUTFIT_ITEMS, extra];
     expect(itemsFor('male', 'top', all).map((i) => i.id)).toContain('top_test_new');
     const p = ok(buy(base(5), 'top_test_new', all));
-    expect(p.bugeo).toBe(3);
+    expect(p.coin).toBe(3);
     expect(isOwned(p, extra)).toBe(true);
   });
 });

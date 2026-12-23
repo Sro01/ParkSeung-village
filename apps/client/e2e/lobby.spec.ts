@@ -20,6 +20,7 @@ function progressFor(nickname: string) {
     nickname,
     gender: 'female',
     outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+    coin: 3,
     bugeo: 3,
     churu: 0,
     affinityPoints: 0,
@@ -29,6 +30,7 @@ function progressFor(nickname: string) {
     villageCodes: [],
     revealSeen: [],
     bestScores: {},
+    homeLayout: [],
     updatedAt: 1,
   };
 }

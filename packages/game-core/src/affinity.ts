@@ -56,8 +56,8 @@ export function affinityProgress(points: number): AffinityProgress {
   };
 }
 
-/** 단계가 오를 때 한 번 주는 북어 */
-export function levelUpBugeo(level: number): number {
+/** 단계가 오를 때 한 번 주는 씅코인 */
+export function levelUpCoin(level: number): number {
   return level;
 }
 
@@ -104,15 +104,15 @@ export function applyAffinity(
   progress: PlayerProgress;
   gained: number;
   levelUp: AffinityLevelDef | null;
-  /** 이번에 progress에 더한 단계 상승 북어(이미 받은 단계로 다시 오르면 0) */
-  bonusBugeo: number;
+  /** 이번에 progress에 더한 단계 상승 씅코인(이미 받은 단계로 다시 오르면 0) */
+  bonusCoin: number;
 } {
   const { day, isNewDay } = currentDay(p, nowMs);
   const gained = gainFor(day, source);
 
   if (gained === 0) {
     const progress = isNewDay ? { ...p, affinityDay: day, updatedAt: nowMs } : p;
-    return { progress, gained: 0, levelUp: null, bonusBugeo: 0 };
+    return { progress, gained: 0, levelUp: null, bonusCoin: 0 };
   }
 
   const affinityPoints = p.affinityPoints + gained;
@@ -120,14 +120,14 @@ export function applyAffinity(
   const after = levelForPoints(affinityPoints);
   const levelUp = after.level > before.level ? after : null;
   // 벌점으로 내려갔다 다시 오른 단계는 보너스를 이미 받았으니 다시 주지 않는다
-  const bonusBugeo =
-    levelUp && levelUp.level > p.affinityBonusLevel ? levelUpBugeo(levelUp.level) : 0;
+  const bonusCoin =
+    levelUp && levelUp.level > p.affinityBonusLevel ? levelUpCoin(levelUp.level) : 0;
   return {
     progress: {
       ...p,
       affinityPoints,
-      bugeo: p.bugeo + bonusBugeo,
-      affinityBonusLevel: bonusBugeo > 0 ? after.level : p.affinityBonusLevel,
+      coin: p.coin + bonusCoin,
+      affinityBonusLevel: bonusCoin > 0 ? after.level : p.affinityBonusLevel,
       affinityDay: {
         dayKey: day.dayKey,
         gained: day.gained + gained,
@@ -137,7 +137,7 @@ export function applyAffinity(
     },
     gained,
     levelUp,
-    bonusBugeo,
+    bonusCoin,
   };
 }
 

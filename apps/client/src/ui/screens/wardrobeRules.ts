@@ -5,9 +5,7 @@ import {
   type OutfitSlot,
   type PlayerProgress,
 } from '@psv/shared';
-
-/** 츄르 한 개의 북어 값(shared 상수로 옮길 후보) */
-export const CHURU_PRICE = 3;
+import { buyBugeo as payBugeo, buyChuru as payChuru } from '@psv/game-core';
 
 export type WardrobeError =
   | 'UNKNOWN_ITEM'
@@ -15,7 +13,7 @@ export type WardrobeError =
   | 'WRONG_SLOT'
   | 'ALREADY_OWNED'
   | 'NOT_OWNED'
-  | 'NOT_ENOUGH_BUGEO'
+  | 'NOT_ENOUGH_COIN'
   | 'CANNOT_REMOVE';
 
 export type RuleResult =
@@ -49,12 +47,12 @@ export function buy(
   if (!item) return fail('UNKNOWN_ITEM');
   if (!fitsGender(item, progress.gender)) return fail('WRONG_GENDER');
   if (isOwned(progress, item)) return fail('ALREADY_OWNED');
-  if (progress.bugeo < item.price) return fail('NOT_ENOUGH_BUGEO');
+  if (progress.coin < item.price) return fail('NOT_ENOUGH_COIN');
   return {
     ok: true,
     progress: {
       ...progress,
-      bugeo: progress.bugeo - item.price,
+      coin: progress.coin - item.price,
       ownedItems: [...progress.ownedItems, item.id],
     },
   };
@@ -79,13 +77,11 @@ export function wear(
   return { ok: true, progress: { ...progress, outfit: { ...progress.outfit, [slot]: item.id } } };
 }
 
-export function buyChuru(progress: PlayerProgress): RuleResult {
-  if (progress.bugeo < CHURU_PRICE) return fail('NOT_ENOUGH_BUGEO');
-  return {
-    ok: true,
-    progress: { ...progress, bugeo: progress.bugeo - CHURU_PRICE, churu: progress.churu + 1 },
-  };
-}
+const paid = (next: PlayerProgress | null): RuleResult =>
+  next ? { ok: true, progress: next } : fail('NOT_ENOUGH_COIN');
+
+export const buyBugeo = (progress: PlayerProgress): RuleResult => paid(payBugeo(progress));
+export const buyChuru = (progress: PlayerProgress): RuleResult => paid(payChuru(progress));
 
 /** 받침 있는 말 뒤에는 "이", 없으면 "가" */
 export function withSubject(word: string): string {

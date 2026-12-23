@@ -57,3 +57,17 @@ describe('AFFINITY_SOURCES', () => {
     expect(playerProgressSchema.safeParse(bad).success).toBe(false);
   });
 });
+
+describe('씅코인 이전', () => {
+  const fresh = createProgress('p1', '집사', 'female', 1);
+
+  test('coin이 없는 옛 저장은 가진 북어를 씅코인으로 바꾸고 북어는 처음 몫을 준다', () => {
+    const { coin: _coin, homeLayout: _layout, ...old } = { ...fresh, bugeo: 17 };
+    expect(playerProgressSchema.parse(old)).toMatchObject({ coin: 17, bugeo: 3, homeLayout: [] });
+  });
+
+  test('coin이 있으면 그대로 둔다', () => {
+    const p = { ...fresh, coin: 0, bugeo: 17 };
+    expect(playerProgressSchema.parse(p)).toMatchObject({ coin: 0, bugeo: 17 });
+  });
+});

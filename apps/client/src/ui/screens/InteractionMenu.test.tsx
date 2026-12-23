@@ -110,7 +110,7 @@ describe('InteractionMenu', () => {
   });
 
   test('북어가 없으면 막고 보유 수 0을 보인다', () => {
-    seed({ bugeo: 0 });
+    seed({ bugeo: 0, coin: 0 });
     render(<InteractionMenu />);
     expect(button(/^북어 드리기 \(북어가 없어요\)/).disabled).toBe(true);
     expect(screen.getByText(/🐟 0/)).toBeTruthy();

@@ -2,6 +2,7 @@ import {
   affinityGain,
   applyAffinity,
   applyChaseGiveUpPenalty,
+  BUGEO_PRICE,
   levelForPoints,
 } from '@psv/game-core';
 import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
@@ -52,6 +53,8 @@ export interface MenuContext {
   myExclusive: SceneStatus['exclusive'];
   /** 답을 기다리는 상호작용 */
   pending: InteractionId | null;
+  /** 마이룸 안(친밀도가 오르지 않는다) */
+  home: boolean;
 }
 
 export interface MenuItem {
@@ -84,14 +87,15 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     let block: string | null = null;
     const locked = level < def.minLevel;
     if (locked) block = `${levelName(def.minLevel)}부터`;
-    else if (!ending && count === 0 && def.needsItem)
+    const buys = !locked && def.needsItem === 'bugeo' && count === 0 && p.coin >= BUGEO_PRICE;
+    if (!locked && !ending && count === 0 && def.needsItem && !buys)
       block = `${ITEM_NAMES[def.needsItem]}가 없어요`;
     // 하루 횟수나 하루 상한을 다 써도 할 수 있다. 친밀도만 더 오르지 않는다는 것을 알린다.
-    // 쫓기는 중에는 친밀도가 오르지 않으니(서버도 주지 않는다) 안내하지 않는다
-    const counted = !ending && !locked && !chased;
+    // 쫓기는 중과 마이룸에서는 친밀도가 오르지 않으니(서버도 주지 않는다) 안내하지 않는다
+    const counted = !ending && !locked && !chased && !ctx.home;
     const gain = counted ? affinityGain(p, def.id, ctx.nowMs) : 0;
     const spent = counted && gain === 0;
-    let note = block ?? (spent ? '친밀도는 내일' : null);
+    let note = block ?? (buys ? `🪙${BUGEO_PRICE}로 사서 드려요` : spent ? '친밀도는 내일' : null);
     if (pending) note = pending === def.id ? '요청 중…' : note;
     items.push({
       id: def.id,
@@ -133,30 +137,39 @@ export type SandboxAction =
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
 const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
+const PUBLIC_MYROOM_HINT = '101동이 열린 친구 마을에서 들어갈 수 있어요';
 const PORTAL_LABELS: Readonly<Record<MapId, string>> = {
   dong101: '101동 앞마당으로',
   parkseung: '박승마을로',
+  myroom: '마이룸',
 };
 
-/** 요구·추격 중에 드릴 북어가 없을 때의 안내(버튼·배너 공용). statueReady = 지금 맵 석상에서 오늘 받을 수 있다 */
+/** 북어도 살 씅코인도 없을 때의 안내(버튼·배너 공용). statueReady = 지금 맵 석상에서 오늘 받을 수 있다 */
 export function noBugeoHint(statueReady: boolean, chased = true): string {
-  if (statueReady) return '북어가 없어요… 광장 석상에서 구하자';
+  if (statueReady) return '북어가 없어요… 석상에서 씅코인을 받아 사자';
   // 요구는 버티면 추격으로 바뀌므로 버티라고 하지 않는다
   return chased
-    ? `북어가 없어요… 주민에게 부탁하거나 ${CHASE_GIVEUP_MS / 1000}초 버티자`
-    : '북어가 없어요… 주민에게 부탁해 보자';
+    ? `북어가 없어요… 메뉴 → 옷장 → 간식에서 사거나 ${CHASE_GIVEUP_MS / 1000}초 버티자`
+    : '북어가 없어요… 메뉴 → 옷장 → 간식에서 사자';
 }
 
-const giveBugeoAction = (bugeo: number, statueReady: boolean, chased: boolean): SandboxAction => ({
-  kind: 'giveBugeo',
-  label: '북어 드리기',
-  disabled: bugeo <= 0,
-  hint: bugeo <= 0 ? noBugeoHint(statueReady, chased) : null,
-});
+function giveBugeoAction(
+  { bugeo, coin, statueReady }: { bugeo: number; coin: number; statueReady: boolean },
+  chased: boolean,
+): SandboxAction {
+  const canBuy = bugeo <= 0 && coin >= BUGEO_PRICE;
+  const empty = bugeo <= 0 && !canBuy;
+  return {
+    kind: 'giveBugeo',
+    label: canBuy ? '북어 사서 드리기' : '북어 드리기',
+    disabled: empty,
+    hint: empty ? noBugeoHint(statueReady, chased) : null,
+  };
+}
 
 const statueAction = (ready: boolean): SandboxAction => ({
   kind: 'statue',
-  label: '북어 받기',
+  label: '씅코인 받기',
   disabled: !ready,
   hint: ready ? null : '내일 또 받을 수 있어요',
 });
@@ -164,18 +177,24 @@ const statueAction = (ready: boolean): SandboxAction => ({
 /**
  * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 석상 > 미니게임 입구
  * (포털·석상·입구는 맵에서 반경이 겹치지 않는다).
- * 드릴 북어가 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서 아직 받을 수 있으면 받기를 먼저 내준다.
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
  * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
   s: SceneStatus,
-  ctx: { bugeo: number; chasePatReady: boolean; statueReady: boolean },
+  ctx: {
+    bugeo: number;
+    coin: number;
+    chasePatReady: boolean;
+    statueReady: boolean;
+    kind: RoomKind;
+  },
 ): SandboxAction | null {
+  // 북어도 씅코인도 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서는 받기를 먼저 내준다
   const giveOrClaim = () =>
-    ctx.bugeo <= 0 && s.statue && ctx.statueReady
+    ctx.bugeo <= 0 && ctx.coin < BUGEO_PRICE && s.statue && ctx.statueReady
       ? statueAction(true)
-      : giveBugeoAction(ctx.bugeo, ctx.statueReady, s.chased);
+      : giveBugeoAction(ctx, s.chased);
   if (s.chased && s.nearCat) {
     return ctx.chasePatReady
       ? { kind: 'patMash', label: '궁디팡팡!', disabled: false, hint: null }
@@ -183,12 +202,13 @@ export function decideAction(
   }
   if (!s.chased && s.nearCat && s.demandedMe) return giveOrClaim();
   if (s.portal) {
+    const closed = s.portal === 'myroom' && ctx.kind === 'public';
     return {
       kind: 'portal',
       map: s.portal,
       label: PORTAL_LABELS[s.portal],
-      disabled: s.chased,
-      hint: s.chased ? CHASED_PORTAL_HINT : null,
+      disabled: s.chased || closed,
+      hint: s.chased ? CHASED_PORTAL_HINT : closed ? PUBLIC_MYROOM_HINT : null,
     };
   }
   if (!s.chased && s.nearCat) {
@@ -266,7 +286,7 @@ export type CatMessage =
 export type CatNotice =
   | { kind: 'toast'; text: string }
   | { kind: 'gain'; amount: number }
-  | { kind: 'levelUp'; level: number; name: string; unlocked: string[]; bugeo: number }
+  | { kind: 'levelUp'; level: number; name: string; unlocked: string[]; coin: number }
   /** 팡팡 창이 열렸다: 연타 UI를 띄운다 */
   | { kind: 'patMash'; reason: 'pat' | 'bugeo' };
 
@@ -332,7 +352,7 @@ export function reduceCatMessage(
         unlocked: Object.values(INTERACTIONS)
           .filter((d) => d.minLevel === level)
           .map((d) => d.label),
-        bugeo: r.bonusBugeo,
+        coin: r.bonusCoin,
       });
       return { progress: r.progress, notices };
     }

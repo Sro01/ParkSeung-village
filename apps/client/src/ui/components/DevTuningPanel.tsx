@@ -103,7 +103,7 @@ loadSaved();
 
 const MAX_LEVEL = AFFINITY_LEVELS.at(-1)!;
 
-/** 마지막 단계로 올린다. 건너뛴 단계의 북어 보너스는 주지 않고, 나중에도 다시 나오지 않게 받은 것으로 둔다 */
+/** 마지막 단계로 올린다. 건너뛴 단계의 씅코인 보너스는 주지 않고, 나중에도 다시 나오지 않게 받은 것으로 둔다 */
 function maxAffinity() {
   useProgressStore.getState().update((p) => ({
     ...p,

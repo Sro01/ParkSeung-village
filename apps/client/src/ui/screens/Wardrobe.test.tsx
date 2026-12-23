@@ -22,9 +22,9 @@ vi.mock('@/render/wardrobePreview', () => ({
   openWardrobePreview: preview.open,
 }));
 
-function start(bugeo: number, gender: Gender = 'female', patch: object = {}) {
+function start(coin: number, gender: Gender = 'female', patch: object = {}) {
   useProgressStore.setState({
-    progress: { ...createProgress('p1', '테스터', gender, 1), bugeo, ...patch },
+    progress: { ...createProgress('p1', '테스터', gender, 1), coin, ...patch },
   });
 }
 
@@ -46,7 +46,7 @@ describe('Wardrobe', () => {
   });
   afterEach(cleanup);
 
-  test('북어가 모자라면 사기 버튼이 꺼져 있다', () => {
+  test('씅코인이 모자라면 사기 버튼이 꺼져 있다', () => {
     start(5);
     render(<Wardrobe />);
     expect(row('흰 반팔').getByRole('button', { name: /사기/ })).toHaveProperty('disabled', true);
@@ -76,12 +76,12 @@ describe('Wardrobe', () => {
     expect(row('브이넥 반팔').getByText(/팔·목이 드러나요/)).toBeTruthy();
   });
 
-  test('사면 북어가 줄고 보유가 되며, 입으면 진행의 옷이 바뀐다', async () => {
+  test('사면 씅코인이 줄고 보유가 되며, 입으면 진행의 옷이 바뀐다', async () => {
     const user = userEvent.setup();
     start(10);
     render(<Wardrobe />);
     await user.click(row('흰 반팔').getByRole('button', { name: /사기/ }));
-    expect(progress().bugeo).toBe(4);
+    expect(progress().coin).toBe(4);
     expect(progress().ownedItems).toContain('top_short_white');
     expect(progress().outfit.top).toBe('top_basic');
 
@@ -105,7 +105,7 @@ describe('Wardrobe', () => {
       top: 'top_short_white',
     });
     expect(progress().outfit.top).toBe('top_basic');
-    expect(progress().bugeo).toBe(0);
+    expect(progress().coin).toBe(0);
   });
 
   test('성별에 맞는 하의만 보인다', async () => {
@@ -129,24 +129,34 @@ describe('Wardrobe', () => {
     expect(progress().outfit.hat).toBeNull();
   });
 
-  test('간식 탭: 츄르를 북어 3개로 사고 보유 수가 보인다', async () => {
+  test('간식 탭: 츄르를 씅코인 3개로 사고 보유 수가 보인다', async () => {
     const user = userEvent.setup();
     start(7, 'female', { churu: 1 });
     render(<Wardrobe />);
     await user.click(screen.getByRole('tab', { name: '간식' }));
-    expect(screen.getByLabelText('북어 7개, 츄르 1개')).toBeTruthy();
+    expect(screen.getByLabelText('씅코인 7개, 북어 3개, 츄르 1개')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /츄르 사기/ }));
-    expect(progress().bugeo).toBe(4);
+    expect(progress().coin).toBe(4);
     expect(progress().churu).toBe(2);
-    expect(screen.getByLabelText('북어 4개, 츄르 2개')).toBeTruthy();
+    expect(screen.getByLabelText('씅코인 4개, 북어 3개, 츄르 2개')).toBeTruthy();
   });
 
-  test('간식 탭: 북어가 3개 미만이면 못 산다', async () => {
+  test('간식 탭: 씅코인이 3개 미만이면 못 산다', async () => {
     const user = userEvent.setup();
     start(2);
     render(<Wardrobe />);
     await user.click(screen.getByRole('tab', { name: '간식' }));
     expect(screen.getByRole('button', { name: /츄르 사기/ })).toHaveProperty('disabled', true);
+  });
+
+  test('간식 탭: 북어를 씅코인 1개로 산다', async () => {
+    const user = userEvent.setup();
+    start(1);
+    render(<Wardrobe />);
+    await user.click(screen.getByRole('tab', { name: '간식' }));
+    await user.click(screen.getByRole('button', { name: '북어 사기' }));
+    expect(progress()).toMatchObject({ coin: 0, bugeo: 4 });
+    expect(screen.getByRole('button', { name: '북어 사기' })).toHaveProperty('disabled', true);
   });
 
   test('츄르 셔틀 전에는 쓸 수 있는 때를 안내한다', async () => {

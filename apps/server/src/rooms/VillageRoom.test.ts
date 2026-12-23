@@ -3,6 +3,7 @@ import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import {
   CHASE_SPEED_FACTOR,
+  createProgress,
   DEFAULT_OUTFIT,
   isWalkable,
   MAPS,
@@ -10,14 +11,22 @@ import {
   ROOM_CLOSE_REPLACED,
   VILLAGE_ROOM,
   type JoinOptions,
+  type PlacedFurniture,
   type Vec2,
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { createVillage, villageCodesOf } from '../db/villages';
+import { putPlayerProgress } from '../db/players';
+import {
+  addVillageMember,
+  createVillage,
+  saveVillageProgress,
+  villageCodesOf,
+} from '../db/villages';
+import { homeIdOf } from '../homeId';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from '../rateLimit';
 import type { RoomState } from './state';
-import { defineVillageRoom, type VillageRoom } from './VillageRoom';
+import { countHomeVisitors, defineVillageRoom, type VillageRoom } from './VillageRoom';
 
 let db: Db;
 let colyseus: ColyseusTestServer;
@@ -537,5 +546,154 @@ describe('재접속·중복 입장', () => {
     expect(await left).toBe(ROOM_CLOSE_REPLACED);
     await sleep(100);
     expect([...oldRoom.state.players.keys()]).toEqual([other.sessionId]);
+  });
+});
+
+describe('마이룸', () => {
+  const plant: PlacedFurniture = { id: 'furn_plant', x: 2, z: 2, rot: 0 };
+  const tv: PlacedFurniture = { id: 'furn_tv', x: 8, z: 1, rot: 0 };
+
+  function revealedVillage(ownerId: string): string {
+    const code = createVillage(db, ownerId, Date.now(), Math.random);
+    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    return code;
+  }
+  /** 화분은 가졌고 텔레비전은 가지지 않은 채 둘 다 놓았다고 저장한 주인 */
+  function saveOwner(playerId: string, nickname = '집주인') {
+    putPlayerProgress(db, {
+      ...createProgress(playerId, nickname, 'female', 1000),
+      ownedItems: ['furn_plant'],
+      homeLayout: [plant, tv],
+    });
+  }
+  const enter = (code: string, playerId: string, patch: Record<string, unknown> = {}) =>
+    join({ kind: 'friend', map: 'myroom', code, playerId, ...patch });
+
+  test('주인과 이웃이 한 방: 저장된 배치·이름·주인 표시, 원본 playerId는 새지 않는다', async () => {
+    const code = revealedVillage('home-owner-1');
+    saveOwner('home-owner-1');
+    const home = homeIdOf('home-owner-1');
+    const guest = await enter(code, 'home-guest-1', { home });
+    const room = serverRoom(guest);
+    expect(room.maxClients).toBe(8);
+    expect(room.state).toMatchObject({
+      channelLabel: '집주인네 집',
+      homeOwnerName: '집주인',
+      homeOwner: '',
+      catHere: false,
+      code: '',
+      revealed: true,
+    });
+    expect(JSON.parse(room.state.homeLayout)).toEqual([plant]);
+    expect(room.catTicking).toBe(false);
+
+    const owner = await enter(code, 'home-owner-1', { nickname: '새이름' });
+    expect(owner.roomId).toBe(guest.roomId);
+    expect(room.state.homeOwner).toBe(owner.sessionId);
+    expect(room.state.channelLabel).toBe('새이름네 집');
+    expect(countHomeVisitors(home)).toBe(2);
+    expect(JSON.stringify(room.state.toJSON())).not.toContain('home-owner-1');
+
+    const got = received<{ text: string }>(guest, 'chat');
+    owner.send('chat', { text: '어서 와' });
+    await sleep(150);
+    expect(got).toEqual([{ from: owner.sessionId, text: '어서 와' }]);
+
+    owner.reconnection.enabled = false;
+    const token = owner.reconnectionToken;
+    await owner.leave(false);
+    await sleep(100);
+    expect(room.state.homeOwner).toBe('');
+    expect(countHomeVisitors(home)).toBe(1);
+    const back = await colyseus.sdk.reconnect(token);
+    await sleep(100);
+    expect(room.state.homeOwner).toBe(back.sessionId);
+    await back.leave();
+    await sleep(100);
+    expect(room.state.homeOwner).toBe('');
+    expect((await enter(code, 'home-owner-1')).roomId).toBe(guest.roomId);
+  });
+
+  test('다른 마을에서 온 이웃도 같은 방이고, 각자 자기 마을의 주민으로 남는다', async () => {
+    const codeA = revealedVillage('home-owner-2');
+    const codeB = revealedVillage('someone');
+    addVillageMember(db, codeB, 'home-owner-2', 1);
+    const home = homeIdOf('home-owner-2');
+    const a = await enter(codeA, 'home-a', { home });
+    const b = await enter(codeB, 'home-b', { home });
+    const owner = await enter(codeB, 'home-owner-2');
+    expect(new Set([a.roomId, b.roomId, owner.roomId]).size).toBe(1);
+    expect(villageCodesOf(db, 'home-a')).toEqual([codeA]);
+    expect(villageCodesOf(db, 'home-b')).toEqual([codeB]);
+    // 같은 마을이라도 자기 집은 다른 방
+    expect((await enter(codeA, 'home-c')).roomId).not.toBe(a.roomId);
+  });
+
+  test('반전 전 마을·공개 채널·주민이 아닌 사람의 집은 거절, 정원이 차면 새 방을 만들지 않는다', async () => {
+    const hidden = createVillage(db, 'home-owner-3', Date.now(), Math.random);
+    const at = { kind: 'friend', map: 'myroom' } as const;
+    expect(await joinError({ ...at, code: hidden })).toBe('NOT_REVEALED');
+    expect(await joinError({ map: 'myroom' })).toBe('BAD_OPTIONS');
+    const code = revealedVillage('home-owner-3');
+    expect(await joinError({ ...at, code, home: homeIdOf('stranger') })).toBe('NO_HOME');
+    const home = homeIdOf('home-owner-3');
+    const guests: Client[] = [];
+    for (let i = 0; i < 7; i++) guests.push(await enter(code, `home-full-${i}`, { home }));
+    expect(await joinError({ ...at, code, home })).toBe('VILLAGE_FULL');
+    // 재접속을 기다리는 손님의 자리도 센다
+    guests[0]!.reconnection.enabled = false;
+    await guests[0]!.leave(false);
+    await sleep(100);
+    expect(await joinError({ ...at, code, home })).toBe('VILLAGE_FULL');
+
+    const { roomId } = guests[0]!;
+    const owner = await enter(code, 'home-owner-3');
+    expect(owner.roomId).toBe(roomId);
+    expect(await joinError({ ...at, code, home })).toBe('VILLAGE_FULL');
+    // 8자리가 다 찬 방에 주인이 다른 연결로, 또 끊긴 자리를 두고 다시 들어와도 같은 방이다
+    const again = await enter(code, 'home-owner-3');
+    expect(again.roomId).toBe(roomId);
+    again.reconnection.enabled = false;
+    await again.leave(false);
+    await sleep(100);
+    const back = await enter(code, 'home-owner-3');
+    expect(back.roomId).toBe(roomId);
+    expect(serverRoom(back).state.homeOwner).toBe(back.sessionId);
+    expect(serverRoom(back).members.size).toBe(8);
+  });
+
+  test('배치는 주인만 바꾸고, 규칙에 어긋난 가구는 빠지며, 갇힌 주민은 문 앞으로 옮긴다', async () => {
+    const code = revealedVillage('home-owner-4');
+    const owner = await enter(code, 'home-owner-4');
+    const guest = await enter(code, 'home-guest-4', { home: homeIdOf('home-owner-4') });
+    const room = serverRoom(owner);
+    const moved = received<Vec2>(guest, 'position');
+    const ownerMoved = received<Vec2>(owner, 'position');
+    guest.send('homeLayout', { layout: [plant] });
+    await room.waitForMessage('homeLayout');
+    expect(room.state.homeLayout).toBe('[]');
+
+    const g = room.state.players.get(guest.sessionId)!;
+    const o = room.state.players.get(owner.sessionId)!;
+    Object.assign(o, { x: 6, z: 5 });
+    // 북서쪽 구석이 두 가구로 막힌다: 칸은 비었지만 나갈 길이 없다
+    Object.assign(g, { x: 1.5, z: 1.5 });
+    const desk = { id: 'furn_desk', x: 1, z: 2, rot: 0 };
+    const lamp = { id: 'furn_lamp', x: 2, z: 1, rot: 0 };
+    owner.send('homeLayout', { layout: [desk, lamp, { ...plant, x: 5, z: 8 }] });
+    await room.waitForMessage('homeLayout');
+    expect(JSON.parse(room.state.homeLayout)).toEqual([desk, lamp]);
+    const { spawn } = MAPS.myroom;
+    expect({ x: g.x, z: g.z }).toEqual(spawn);
+    await sleep(100);
+    expect(moved).toEqual([{ ...spawn, ry: 0 }]);
+    expect(ownerMoved).toEqual([]);
+
+    // 가구가 놓인 칸으로는 걸어 들어갈 수 없다
+    Object.assign(o, { x: 1.5, z: 3.5 });
+    await sleep(300);
+    owner.send('move', { x: 1.5, z: 2.8, ry: 0 });
+    await room.waitForMessage('move');
+    expect(o.z).toBe(3.5);
   });
 });

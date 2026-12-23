@@ -1,4 +1,4 @@
-import { levelForPoints } from '@psv/game-core';
+import { BUGEO_PRICE, CHURU_PRICE, levelForPoints } from '@psv/game-core';
 import {
   AFFINITY_LEVELS,
   type BodyPart,
@@ -7,8 +7,8 @@ import {
   type OutfitSlot,
   type PlayerProgress,
 } from '@psv/shared';
-import { Candy, Fish, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Candy, Coins, Fish, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
@@ -21,8 +21,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 import { BODY_PART_INFO } from './Collection';
 import {
   buy,
+  buyBugeo,
   buyChuru,
-  CHURU_PRICE,
   isOwned,
   itemsFor,
   wear,
@@ -51,7 +51,7 @@ const ERROR_TEXT: Record<WardrobeError, string> = {
   WRONG_SLOT: '입을 수 없는 자리예요',
   ALREADY_OWNED: '이미 가지고 있어요',
   NOT_OWNED: '먼저 사야 입을 수 있어요',
-  NOT_ENOUGH_BUGEO: '북어가 모자라요',
+  NOT_ENOUGH_COIN: '씅코인이 모자라요',
   CANNOT_REMOVE: '벗을 수 없어요',
 };
 
@@ -181,9 +181,13 @@ function Wallet({ progress }: { progress: PlayerProgress }) {
   return (
     <div
       role="group"
-      aria-label={`북어 ${progress.bugeo}개, 츄르 ${progress.churu}개`}
+      aria-label={`씅코인 ${progress.coin}개, 북어 ${progress.bugeo}개, 츄르 ${progress.churu}개`}
       className="flex gap-2"
     >
+      <HudChip aria-hidden>
+        <Coins />
+        씅코인 <b className="font-extrabold">{progress.coin}</b>
+      </HudChip>
       <HudChip aria-hidden>
         <Fish />
         북어 <b className="font-extrabold">{progress.bugeo}</b>
@@ -252,11 +256,11 @@ function ItemRow({
         <GameButton
           variant="secondary"
           size="sm"
-          disabled={progress.bugeo < item.price}
+          disabled={progress.coin < item.price}
           onClick={onBuy}
           className={ACTION}
         >
-          <Fish aria-hidden />
+          <Coins aria-hidden />
           {item.price} 사기
         </GameButton>
       )}
@@ -304,34 +308,72 @@ function SnackTab({ progress }: { progress: PlayerProgress }) {
   const unlockName = AFFINITY_LEVELS.find((l) => l.level === CHURU_MIN_LEVEL)?.name;
   return (
     <ul className="flex flex-col gap-1">
-      <li aria-label="츄르" className={cn(ROW, 'flex-wrap bg-panel-item')}>
-        <span
-          aria-hidden
-          className="grid size-7 shrink-0 place-items-center rounded-ui bg-accent text-on-accent [&_svg]:size-4"
-        >
-          <Candy />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-body font-semibold">츄르</span>
-          <span className="text-caption text-fg-dim">씅질이가 제일 좋아하는 간식</span>
-        </span>
-        <GameButton
-          variant="secondary"
-          size="sm"
-          aria-label="츄르 사기"
-          disabled={progress.bugeo < CHURU_PRICE}
-          onClick={() => commit(buyChuru) && toast.success('츄르 구매 완료')}
-          className={ACTION}
-        >
-          <Fish aria-hidden />
-          {CHURU_PRICE} 사기
-        </GameButton>
-        {level < CHURU_MIN_LEVEL && unlockName && (
-          <p className="w-full px-1 text-caption font-semibold text-danger">
-            {withSubject(unlockName)} 되면 드릴 수 있어요
-          </p>
-        )}
-      </li>
+      <SnackRow
+        name="북어"
+        description="씅질이가 달라고 하는 간식"
+        icon={<Fish />}
+        price={BUGEO_PRICE}
+        coin={progress.coin}
+        onBuy={() => commit(buyBugeo) && toast.success('북어 구매 완료')}
+      />
+      <SnackRow
+        name="츄르"
+        description="씅질이가 제일 좋아하는 간식"
+        icon={<Candy />}
+        price={CHURU_PRICE}
+        coin={progress.coin}
+        onBuy={() => commit(buyChuru) && toast.success('츄르 구매 완료')}
+        note={
+          level < CHURU_MIN_LEVEL && unlockName
+            ? `${withSubject(unlockName)} 되면 드릴 수 있어요`
+            : null
+        }
+      />
     </ul>
+  );
+}
+
+function SnackRow({
+  name,
+  description,
+  icon,
+  price,
+  coin,
+  note,
+  onBuy,
+}: {
+  name: string;
+  description: string;
+  icon: ReactNode;
+  price: number;
+  coin: number;
+  note?: string | null;
+  onBuy(): void;
+}) {
+  return (
+    <li aria-label={name} className={cn(ROW, 'flex-wrap bg-panel-item')}>
+      <span
+        aria-hidden
+        className="grid size-7 shrink-0 place-items-center rounded-ui bg-accent text-on-accent [&_svg]:size-4"
+      >
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-body font-semibold">{name}</span>
+        <span className="text-caption text-fg-dim">{description}</span>
+      </span>
+      <GameButton
+        variant="secondary"
+        size="sm"
+        aria-label={`${name} 사기`}
+        disabled={coin < price}
+        onClick={onBuy}
+        className={ACTION}
+      >
+        <Coins aria-hidden />
+        {price} 사기
+      </GameButton>
+      {note && <p className="w-full px-1 text-caption font-semibold text-danger">{note}</p>}
+    </li>
   );
 }

@@ -8,6 +8,7 @@ export * from './social';
 export * from './minigames';
 export * from './wardrobe';
 export * from './decorations';
+export * from './furniture';
 export * from './progress';
 export * from './codes';
 export * from './maps';

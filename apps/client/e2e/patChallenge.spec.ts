@@ -14,6 +14,7 @@ const progress = {
   nickname: '팡팡러',
   gender: 'female',
   outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+  coin: 3,
   bugeo: 3,
   churu: 0,
   affinityPoints: 0,
@@ -23,6 +24,7 @@ const progress = {
   villageCodes: ['OLDV22', 'ABC234'],
   revealSeen: [],
   bestScores: {},
+  homeLayout: [],
   updatedAt: 1,
 };
 
@@ -118,7 +120,7 @@ test('궁디팡팡 챌린지: 카운트다운 → 연타 → 결과·랭킹 → 
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}'),
   );
-  expect(saved).toMatchObject({ bugeo: 4, bestScores: { patChallenge: 30 } });
+  expect(saved).toMatchObject({ coin: 4, bestScores: { patChallenge: 30 } });
 
   // 결과 화면의 모든 버튼이 노치·홈 막대 밖으로 나가지 않는다
   for (const box of await page
@@ -166,7 +168,7 @@ test('서버에 못 보내도 기록은 기기에 남고 안내한다', async ({
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}'),
   );
-  expect(saved).toMatchObject({ bugeo: 4, bestScores: { patChallenge: 5 } });
+  expect(saved).toMatchObject({ coin: 4, bestScores: { patChallenge: 5 } });
 });
 
 test('로비의 랭킹 버튼: 게임·범위 탭, 내 줄 강조, 씅질이 찾기 오늘/누적', async ({ page }) => {

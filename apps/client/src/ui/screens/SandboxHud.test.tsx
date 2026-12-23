@@ -26,6 +26,7 @@ describe('SandboxHud', () => {
     useProgressStore.setState({
       progress: {
         ...createProgress('p1', '고양이집사', 'female', 1),
+        coin: 9,
         bugeo: 7,
         affinityPoints: 130,
       },
@@ -53,6 +54,7 @@ describe('SandboxHud', () => {
     render(<SandboxHud />);
     expect(screen.getByTestId('channel-label').textContent).toBe('박승마을 1채널');
     expect(screen.getByTestId('player-count').textContent).toBe('3명');
+    expect(screen.getByLabelText('씅코인 9개')).toBeTruthy();
     expect(screen.getByLabelText('북어 7개')).toBeTruthy();
     expect(screen.getByRole('button', { name: '메뉴' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '미니맵 크게 보기' })).toBeTruthy();
@@ -86,6 +88,7 @@ describe('SandboxHud', () => {
     const drawer = screen.getByRole('dialog', { name: '메뉴' });
     expect(drawer.textContent).toContain('북어 셔틀');
     expect(drawer.textContent).toContain('다음 ‘캔따개’까지 110');
+    expect(drawer.textContent).toContain('씅코인 9개');
     expect(drawer.textContent).toContain('북어 7개');
     expect(screen.getByRole('progressbar', { name: '친밀도 진행' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '미니맵 크게 보기' })).toBeNull();

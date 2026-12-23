@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
 import { useCatStore } from '@/store/cat';
+import { useHomeStore } from '@/store/home';
 import { useSandboxHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useRoomStore } from '@/store/room';
@@ -45,12 +46,15 @@ function usePaused(): boolean {
 export function HintBubble() {
   const kind = useRoomStore((s) => s.kind);
   const status = useCatStore((s) => s.status);
+  const home = useHomeStore((s) => s.room?.mine ?? null);
   const seen = usePrefsStore((s) => s.seenHints);
   const paused = usePaused();
   const [shownId, setShownId] = useState<string | null>(null);
 
   const due =
-    paused || !kind ? [] : HINTS.filter((h) => !seen.includes(h.id) && h.when({ kind, status }));
+    paused || !kind
+      ? []
+      : HINTS.filter((h) => !seen.includes(h.id) && h.when({ kind, status, home }));
   const held = shownId !== null && !seen.includes(shownId) ? shownId : null;
   const nextId = paused ? null : (due.find((h) => h.urgent)?.id ?? held ?? due[0]?.id ?? null);
   if (nextId !== shownId) setShownId(nextId);

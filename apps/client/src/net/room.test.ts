@@ -144,6 +144,7 @@ vi.mock('@colyseus/sdk', () => ({
 }));
 
 const { joinVillage, JoinError, ROOM_TOKEN_KEY } = await import('./room');
+const { resumableRoom } = await import('./roomToken');
 
 const options: JoinOptions = {
   kind: 'public',
@@ -337,6 +338,53 @@ describe('방 상태 구독', () => {
     off();
     room.message('phrase', { from: 's-b', id: 'bye' });
     expect(phrases).toEqual(['s-b:hi']);
+  });
+});
+
+describe('마이룸', () => {
+  const home = '0123456789abcdef';
+  const homeOptions: JoinOptions = {
+    ...options,
+    kind: 'friend',
+    code: 'ABC234',
+    map: 'myroom',
+    home,
+  };
+
+  test('들어간 집을 토큰에 남겨 같은 집일 때만 그 자리로 재접속한다', async () => {
+    sdk.joinOrCreate.mockImplementation(() => Promise.resolve(new FakeRoom('r1', 's-me')));
+    const handle = await joinVillage(homeOptions);
+    expect(handle.home).toBe(home);
+    expect(resumableRoom(1000)).toEqual({ kind: 'friend', map: 'myroom', code: 'ABC234', home });
+    await joinVillage({ ...homeOptions, home: undefined });
+    expect(sdk.reconnect).not.toHaveBeenCalled();
+    expect(resumableRoom(1000)?.home).toBeNull();
+  });
+
+  test('주인·배치·씅질이가 있는지를 알리고, 읽을 수 없는 배치는 빈 방으로 본다', async () => {
+    const { room, handle } = await joined();
+    const layout = vi.fn();
+    const owner = vi.fn();
+    const catHere = vi.fn();
+    handle.on('homeLayout', layout);
+    handle.on('homeOwner', owner);
+    // 이 칸들이 없던 서버: 씅질이는 있고 배치는 비었다
+    room.patch();
+    handle.on('catHere', catHere);
+    expect(layout).toHaveBeenLastCalledWith([]);
+    expect(catHere).toHaveBeenLastCalledWith(true);
+
+    const chair = { id: 'furn_chair', x: 1, z: 2, rot: 1 };
+    room.patch((s) =>
+      Object.assign(s, { homeOwner: 's-b', homeLayout: JSON.stringify([chair]), catHere: false }),
+    );
+    expect(layout).toHaveBeenLastCalledWith([chair]);
+    expect(owner).toHaveBeenLastCalledWith('s-b');
+    expect(catHere).toHaveBeenLastCalledWith(false);
+    room.patch();
+    expect(layout).toHaveBeenCalledTimes(2);
+    room.patch((s) => Object.assign(s, { homeLayout: '[{' }));
+    expect(layout).toHaveBeenLastCalledWith([]);
   });
 });
 

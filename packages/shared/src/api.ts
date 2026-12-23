@@ -8,6 +8,9 @@ export const playerIdSchema = z.string().min(1).max(64);
 /** 사람이 입력한 코드(마을·이전). 소문자·하이픈·공백을 허용하고 정규화는 받는 쪽이 한다 */
 export const codeInputSchema = z.string().max(32);
 
+/** 집 주인을 가리키는 공개 id(서버가 playerId로 만든 되돌릴 수 없는 값) */
+export const homeIdSchema = z.string().regex(/^[0-9a-f]{16}$/);
+
 /** HTTP 오류 응답 `{error}`의 값 */
 export const HTTP_ERRORS = [
   'BAD_REQUEST',
@@ -53,6 +56,18 @@ export const villageInfoSchema = z.object({
   revealedAt: z.number().nullable(),
 });
 export type VillageInfo = z.infer<typeof villageInfoSchema>;
+
+/** GET /api/villages/:code/homes?playerId= — 101동이 열린 마을 주민의 집 목록 */
+export const homesQuerySchema = z.object({ playerId: playerIdSchema });
+export const homeSchema = z.object({
+  homeId: homeIdSchema,
+  nickname: z.string(),
+  mine: z.boolean(),
+  /** 지금 그 집에 있는 사람 수 */
+  visitors: z.number(),
+});
+export type Home = z.infer<typeof homeSchema>;
+export const homesSchema = z.object({ homes: z.array(homeSchema) });
 
 /** 마을 발전도가 한 판 늘었다는 알림(점수 응답과 열린 방 반영이 같은 모양을 쓴다) */
 export const villagePlaySchema = z.object({

@@ -15,6 +15,7 @@ const progress = {
   nickname: '옷쟁이',
   gender: 'female',
   outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+  coin: 20,
   bugeo: 20,
   churu: 0,
   affinityPoints: 0,
@@ -24,6 +25,7 @@ const progress = {
   villageCodes: [],
   revealSeen: [],
   bestScores: {},
+  homeLayout: [],
   updatedAt: 1,
 };
 
@@ -102,7 +104,7 @@ test('옷장: 구매 → 착용 → 새로고침 뒤에도 유지, 도감 스위
 
   const row = page.getByRole('listitem', { name: '흰 반팔' });
   await row.getByRole('button', { name: /사기/ }).tap();
-  await expect.poll(async () => (await saved(page)).bugeo).toBe(14);
+  await expect.poll(async () => (await saved(page)).coin).toBe(14);
   await row.getByRole('button', { name: '입기' }).tap();
   await expect.poll(async () => (await saved(page)).outfit.top).toBe('top_short_white');
   await page.waitForTimeout(300);
@@ -120,7 +122,7 @@ test('옷장: 구매 → 착용 → 새로고침 뒤에도 유지, 도감 스위
   await shot(page, '4-wardrobe-snack');
   await page.getByRole('button', { name: '츄르 사기' }).tap();
   await expect.poll(async () => (await saved(page)).churu).toBe(1);
-  expect((await saved(page)).bugeo).toBe(11);
+  expect((await saved(page)).coin).toBe(11);
 
   await page.getByRole('button', { name: '닫기' }).tap();
   await expect.poll(() => canvasShown(page)).toBe(false);

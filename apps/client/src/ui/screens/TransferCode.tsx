@@ -79,7 +79,7 @@ function TransferCodeForm({ onApplied }: { onApplied: () => void }) {
       </DialogHeader>
       {hasLocal && (
         <p className="rounded-ui border border-line bg-fg/8 px-3 py-2 text-caption font-medium text-fg-dim">
-          지금 기기의 진행과 합쳐집니다. 북어·친밀도는 큰 쪽을, 도감·옷은 모두 남겨요.
+          지금 기기의 진행과 합쳐집니다. 씅코인·친밀도는 큰 쪽을, 도감·옷은 모두 남겨요.
         </p>
       )}
       <div className="flex flex-col gap-1">

@@ -24,6 +24,7 @@ const progress = {
   nickname: '탐정',
   gender: 'female',
   outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
+  coin: 3,
   bugeo: 3,
   churu: 0,
   affinityPoints: 0,
@@ -33,6 +34,7 @@ const progress = {
   villageCodes: ['ABC234'],
   revealSeen: [],
   bestScores: {},
+  homeLayout: [],
   updatedAt: 1,
 };
 

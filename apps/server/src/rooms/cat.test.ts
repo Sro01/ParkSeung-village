@@ -19,7 +19,8 @@ import {
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { createVillage } from '../db/villages';
+import { createVillage, saveVillageProgress } from '../db/villages';
+import { homeIdOf } from '../homeId';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
@@ -731,4 +732,119 @@ describe('견고함', () => {
     expect(JSON.stringify(a.client.state.toJSON())).not.toContain('super-secret');
     expect(a.log.some(([t]) => t === 'catEvent')).toBe(true);
   });
+});
+
+describe('마이룸 초대', () => {
+  async function homeWith(ownerLevel: number) {
+    const ownerId = `cat-home-${seq}`;
+    const code = createVillage(db, ownerId, Date.now(), Math.random);
+    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    const at = { kind: 'friend', map: 'myroom', code } as const;
+    const owner = await join({ ...at, playerId: ownerId, level: ownerLevel });
+    const guest = await join({ ...at, home: homeIdOf(ownerId), level: 7 });
+    const room = serverRoom(owner);
+    return { owner, guest, room, clock: fakeClock(room) };
+  }
+
+  test('초대는 7단계 주인만, 초대 전에는 상호작용이 busy', async () => {
+    const { owner, guest, room, clock } = await homeWith(6);
+    expect(await interact(guest, room, 'pat')).toEqual({
+      interaction: 'pat',
+      ok: false,
+      reason: 'busy',
+    });
+    await send(guest, room, 'inviteCat', { here: true });
+    await send(owner, room, 'inviteCat', { here: true });
+    expect(room.state.catHere).toBe(false);
+    room.state.players.get(owner.id)!.level = 7;
+    clock.advance(5000);
+    await send(owner, room, 'inviteCat', { here: true });
+    expect(room.state.catHere).toBe(true);
+    expect(room.catTicking).toBe(true);
+    expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
+    clock.tick();
+    clock.tick();
+    expect(room.state.cat.targetId).toBe(owner.id);
+  });
+
+  test('집에서는 친밀도를 주지 않고, 배웅하면 안고 있던 주민을 놓아 준다', async () => {
+    const { owner, guest, room, clock } = await homeWith(7);
+    await send(owner, room, 'inviteCat', { here: true });
+    for (let i = 0; i < 100; i++) clock.tick();
+    placeNearCat(room, guest.id);
+    expect(await interact(guest, room, 'petHead')).toMatchObject({ ok: true });
+    for (let i = 0; i < 50; i++) clock.tick();
+
+    placeNearCat(room, guest.id);
+    await send(guest, room, 'requestExclusive', { kind: 'hold' });
+    clock.tick();
+    expect(room.state.players.get(guest.id)?.exclusive).toBe('hold');
+    clock.advance(EXCLUSIVE_MAX_MS - 1000);
+    await send(guest, room, 'endExclusive');
+    expect(room.state.players.get(guest.id)?.exclusive).toBe('');
+
+    clock.tick(EXCLUSIVE_COOLDOWN_MS + 1000);
+    placeNearCat(room, guest.id);
+    await send(guest, room, 'requestExclusive', { kind: 'hold' });
+    clock.tick();
+    expect(room.state.players.get(guest.id)?.exclusive).toBe('hold');
+    await send(owner, room, 'inviteCat', { here: false });
+    expect(room.state.catHere).toBe(false);
+    expect(room.catTicking).toBe(false);
+    expect(room.state.players.get(guest.id)?.exclusive).toBe('');
+    await sleep(50);
+    expect(messages(guest, 'catEvent')).toContainEqual({
+      type: 'exclusiveEnd',
+      playerId: guest.id,
+      reason: 'left',
+    });
+    expect([...grants(owner), ...grants(guest)]).toEqual([]);
+  });
+
+  test('추첨을 기다리던 요청은 배웅될 때 busy로 답을 받는다', async () => {
+    const { owner, guest, room } = await homeWith(7);
+    await send(owner, room, 'inviteCat', { here: true });
+    placeNearCat(room, guest.id);
+    const before = await send(guest, room, 'requestExclusive', { kind: 'hold' });
+    await send(owner, room, 'inviteCat', { here: false });
+    expect(
+      await waitFor(() => guest.log.slice(before).find(([t]) => t === 'interactResult')?.[1]),
+    ).toEqual({ interaction: 'hold', ok: false, reason: 'busy' });
+  });
+});
+
+test('마이룸 배치가 바뀌어 구석에 갇힌 씅질이는 문 앞으로, 안겨 있으면 그대로', async () => {
+  const code = createVillage(db, 'cat-corner', Date.now(), Math.random);
+  saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+  const owner = await join({
+    kind: 'friend',
+    map: 'myroom',
+    code,
+    playerId: 'cat-corner',
+    level: 7,
+  });
+  const room = serverRoom(owner);
+  const clock = fakeClock(room);
+  await send(owner, room, 'inviteCat', { here: true });
+  // 씅질이를 안고 북서쪽 구석에 데려다 놓는다
+  Object.assign(room.state.players.get(owner.id)!, MAPS.myroom.spawn);
+  await send(owner, room, 'requestExclusive', { kind: 'hold' });
+  clock.tick();
+  Object.assign(room.state.players.get(owner.id)!, { x: 1.5, z: 1.5 });
+  clock.tick();
+  expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5, state: 'held' });
+  const walls = [
+    { id: 'furn_bookshelf', x: 1, z: 2, rot: 0 },
+    { id: 'furn_lamp', x: 2, z: 1, rot: 0 },
+  ];
+  await send(owner, room, 'homeLayout', { layout: walls });
+  expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5 });
+
+  await send(owner, room, 'homeLayout', { layout: [] });
+  Object.assign(room.state.players.get(owner.id)!, { x: 1.5, z: 1.5 });
+  clock.tick();
+  await send(owner, room, 'endExclusive');
+  expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5 });
+  await send(owner, room, 'homeLayout', { layout: walls });
+  expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
 });

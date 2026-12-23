@@ -15,7 +15,7 @@ import {
   applyAffinity,
   applyChaseGiveUpPenalty,
   levelForPoints,
-  levelUpBugeo,
+  levelUpCoin,
 } from './affinity';
 import type { AffinitySource } from './affinity';
 
@@ -81,10 +81,10 @@ describe('affinityProgress', () => {
   });
 });
 
-describe('levelUpBugeo', () => {
+describe('levelUpCoin', () => {
   test('올라간 단계 수만큼', () => {
-    expect(levelUpBugeo(4)).toBe(4);
-    expect(levelUpBugeo(2)).toBe(2);
+    expect(levelUpCoin(4)).toBe(4);
+    expect(levelUpCoin(2)).toBe(2);
   });
 });
 
@@ -275,36 +275,36 @@ describe('applyAffinity', () => {
     expect(r.progress.affinityDay.perInteraction).toEqual({ pat: 1 });
   });
 
-  test('단계가 오르면 북어 보너스(단계 수)를 같은 progress에 더하고 받은 단계를 기록한다', () => {
-    const p = { ...fresh(38), bugeo: 3 };
+  test('단계가 오르면 씅코인 보너스(단계 수)를 같은 progress에 더하고 받은 단계를 기록한다', () => {
+    const p = { ...fresh(38), coin: 3 };
     const r = applyAffinity(p, 'pat', KST_DEC15_NOON);
     expect(r.levelUp?.level).toBe(2);
-    expect(r.bonusBugeo).toBe(2);
-    expect(r.progress.bugeo).toBe(5);
+    expect(r.bonusCoin).toBe(2);
+    expect(r.progress.coin).toBe(5);
     expect(r.progress.affinityBonusLevel).toBe(2);
     const same = applyAffinity(fresh(10), 'pat', KST_DEC15_NOON);
-    expect(same.bonusBugeo).toBe(0);
-    expect(same.progress.bugeo).toBe(fresh().bugeo);
+    expect(same.bonusCoin).toBe(0);
+    expect(same.progress.coin).toBe(fresh().coin);
   });
 
   test('포기 벌점으로 내려갔다 다시 오른 단계는 보너스를 다시 주지 않는다(카드는 뜬다)', () => {
-    const up = applyAffinity({ ...fresh(38), bugeo: 0 }, 'pat', KST_DEC15_NOON);
+    const up = applyAffinity({ ...fresh(38), coin: 0 }, 'pat', KST_DEC15_NOON);
     expect(up.progress.affinityPoints).toBe(41);
     const down = applyChaseGiveUpPenalty(up.progress, KST_DEC15_NOON);
     expect(down.affinityPoints).toBe(41 - CHASE_GIVEUP_PENALTY);
     expect(levelForPoints(down.affinityPoints).level).toBe(1);
     const again = applyAffinity(down, 'giveBugeo', KST_DEC15_NOON);
     expect(again.levelUp?.level).toBe(2);
-    expect(again.bonusBugeo).toBe(0);
-    expect(again.progress.bugeo).toBe(2);
+    expect(again.bonusCoin).toBe(0);
+    expect(again.progress.coin).toBe(2);
     expect(again.progress.affinityBonusLevel).toBe(2);
   });
 
   test('이미 받은 단계보다 높은 단계로 처음 오르면 그 단계 보너스를 준다', () => {
-    const p = { ...fresh(118), affinityBonusLevel: 2, bugeo: 0 };
+    const p = { ...fresh(118), affinityBonusLevel: 2, coin: 0 };
     const r = applyAffinity(p, 'pat', KST_DEC15_NOON);
     expect(r.levelUp?.level).toBe(3);
-    expect(r.bonusBugeo).toBe(3);
+    expect(r.bonusCoin).toBe(3);
     expect(r.progress.affinityBonusLevel).toBe(3);
   });
 

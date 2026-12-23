@@ -35,8 +35,8 @@ export function AffinityToast({ className }: { className?: string }) {
             새로 할 수 있어요: {levelUp.unlocked.join(', ')}
           </p>
         )}
-        {levelUp.bugeo > 0 && (
-          <p className="text-caption font-semibold text-fg">🐟 북어 +{levelUp.bugeo}</p>
+        {levelUp.coin > 0 && (
+          <p className="text-caption font-semibold text-fg">🪙 씅코인 +{levelUp.coin}</p>
         )}
       </div>
       <GameButton variant="secondary" size="sm" onClick={dismissLevelUp}>

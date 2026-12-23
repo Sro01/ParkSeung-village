@@ -3,8 +3,15 @@ import type { AddressInfo } from 'node:net';
 import { createProgress, type PlayerProgress } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { getPlayerProgress } from '../db/players';
-import { addVillageMember, getVillage, villageCodesOf } from '../db/villages';
+import { getPlayerProgress, putPlayerProgress } from '../db/players';
+import {
+  addVillageMember,
+  createVillage,
+  getVillage,
+  saveVillageProgress,
+  villageCodesOf,
+} from '../db/villages';
+import { homeIdOf } from '../homeId';
 import { createApp } from './routes';
 
 let db: Db;
@@ -13,7 +20,13 @@ let base: string;
 
 async function start(corsOrigins?: readonly string[]) {
   db = getDb(':memory:');
-  server = createServer(createApp({ db, corsOrigins }));
+  server = createServer(
+    createApp({
+      db,
+      corsOrigins,
+      homeVisitors: (homeId) => (homeId === homeIdOf('secret-b') ? 2 : 0),
+    }),
+  );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
@@ -638,5 +651,109 @@ describe('본문·CORS', () => {
     expect(allowed.headers.get('access-control-allow-origin')).toBe('https://psv.vercel.app');
     const other = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
     expect(other.headers.get('access-control-allow-origin')).not.toBe('https://evil.example');
+  });
+});
+
+describe('GET /api/villages/:code/homes', () => {
+  function village(revealed: boolean): string {
+    const code = createVillage(db, 'secret-a', 1, Math.random);
+    if (revealed) saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    return code;
+  }
+
+  test('내 집 먼저, 나머지는 최근에 들어온 순서. 진행이 없는 이웃은 빼고 playerId는 새지 않는다', async () => {
+    const code = village(true);
+    for (const [id, joinedAt] of [
+      ['secret-b', 10],
+      ['secret-c', 30],
+      ['secret-ghost', 40],
+    ] as const) {
+      addVillageMember(db, code, id, joinedAt);
+      if (id !== 'secret-ghost')
+        putPlayerProgress(db, progress(id, { nickname: `이웃${joinedAt}` }));
+    }
+    const res = await get(`/api/villages/${code.toLowerCase()}/homes?playerId=secret-a`);
+    expect(res).toMatchObject({ status: 200 });
+    expect(res.body).toEqual({
+      homes: [
+        { homeId: homeIdOf('secret-a'), nickname: '', mine: true, visitors: 0 },
+        { homeId: homeIdOf('secret-c'), nickname: '이웃30', mine: false, visitors: 0 },
+        { homeId: homeIdOf('secret-b'), nickname: '이웃10', mine: false, visitors: 2 },
+      ],
+    });
+    expect(JSON.stringify(res.body)).not.toContain('secret-');
+  });
+
+  test('50집까지만', async () => {
+    const code = village(true);
+    for (let i = 0; i < 55; i++) {
+      addVillageMember(db, code, `m${i}`, i);
+      putPlayerProgress(db, progress(`m${i}`));
+    }
+    const res = await get(`/api/villages/${code}/homes?playerId=secret-a`);
+    expect((res.body as { homes: unknown[] }).homes).toHaveLength(50);
+  });
+
+  test('반전 전·주민이 아닌 사람은 404, playerId가 없으면 400, 대입은 함께 세어 막는다', async () => {
+    const hidden = village(false);
+    const none = { status: 404, body: { error: 'NO_VILLAGE' } };
+    expect(await get(`/api/villages/${hidden}/homes?playerId=secret-a`)).toMatchObject(none);
+    const code = village(true);
+    expect((await get(`/api/villages/${code}/homes`)).status).toBe(400);
+    for (let i = 0; i < 5; i++) {
+      expect(await get(`/api/villages/${code}/homes?playerId=x`)).toMatchObject(none);
+      expect(await get('/api/villages/ZZZZZZ/homes?playerId=x')).toMatchObject(none);
+    }
+    expect((await get(`/api/villages/${code}/homes?playerId=secret-a`)).status).toBe(429);
+  });
+});
+
+describe('씅코인을 모르는 옛 클라이언트', () => {
+  /** 옛 클라이언트가 보내는 모양: coin이 없고 북어가 돈이다 */
+  function old(playerId: string, money: number, updatedAt: number) {
+    const { coin: _coin, ...rest } = progress(playerId, { bugeo: money, updatedAt });
+    return rest;
+  }
+  const bugeoOf = (res: Res) => (res.body as { progress: PlayerProgress }).progress.bugeo;
+
+  test('백업 → 놀고 다시 백업해도 돈이 줄지 않는다', async () => {
+    const first = await post('/api/players', { playerId: 'p1', progress: old('p1', 20, 2000) });
+    expect(getPlayerProgress(db, 'p1')).toMatchObject({ coin: 20, bugeo: 3 });
+    expect(bugeoOf(first)).toBe(20);
+    await post('/api/players', { playerId: 'p1', progress: old('p1', bugeoOf(first) + 2, 3000) });
+    expect(getPlayerProgress(db, 'p1')).toMatchObject({ coin: 22, bugeo: 3 });
+  });
+
+  const homeLayout: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
+
+  test('나중에 백업해도 서버의 간식 북어와 가구 배치를 덮지 않는다', async () => {
+    const stored = progress('p1', { coin: 20, bugeo: 7, homeLayout });
+    await post('/api/players', { playerId: 'p1', progress: stored });
+    await post('/api/players', { playerId: 'p1', progress: old('p1', 22, 5000) });
+    expect(getPlayerProgress(db, 'p1')).toMatchObject({ coin: 22, bugeo: 7, homeLayout });
+  });
+
+  test('이전 코드로 합칠 때도 돈을 북어로 답하고 DB에는 씅코인으로 남는다', async () => {
+    await post('/api/players', {
+      playerId: 'p1',
+      progress: progress('p1', { coin: 30, bugeo: 1, homeLayout }),
+    });
+    const { code } = (await post('/api/players/p1/transfer-code', {})).body as { code: string };
+    const res = await post('/api/transfer', { code, localProgress: old('p1', 20, 2000) });
+    const saved = getPlayerProgress(db, 'p1');
+    expect(saved).toMatchObject({ coin: 30, bugeo: 1, homeLayout });
+    expect(bugeoOf(res)).toBe(saved?.coin);
+  });
+
+  test('새 클라이언트에는 저장된 진행을 그대로 답한다', async () => {
+    const p = progress('p1', { coin: 20, bugeo: 5 });
+    expect((await post('/api/players', { playerId: 'p1', progress: p })).body).toEqual({
+      ok: true,
+      progress: p,
+    });
+    const { code } = (await post('/api/players/p1/transfer-code', {})).body as { code: string };
+    const res = await post('/api/transfer', { code, localProgress: p });
+    expect(res.body).toEqual({ progress: getPlayerProgress(db, 'p1') });
+    expect(bugeoOf(res)).toBe(5);
   });
 });

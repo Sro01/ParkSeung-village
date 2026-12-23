@@ -34,6 +34,7 @@ import {
 
 const JOIN_ERRORS: Record<JoinFailure, string> = {
   NO_VILLAGE: '없는 마을이에요. 코드를 다시 확인해 주세요',
+  NO_HOME: '그 집을 찾지 못했어요',
   BAD_OPTIONS: '입장 정보가 올바르지 않아요. 설정의 내 정보를 확인해 주세요',
   NOT_REVEALED: '아직 101동이 열리지 않은 마을이에요',
   VILLAGE_FULL: '마을이 꽉 찼어요',

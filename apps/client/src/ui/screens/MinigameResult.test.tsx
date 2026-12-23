@@ -16,7 +16,7 @@ const outcome = (patch: Partial<MinigameOutcome> = {}): MinigameOutcome => ({
   previousBest: null,
   submit: 'accepted',
   newRecord: false,
-  bugeo: 2,
+  coin: 2,
   rankGlobal: 1,
   village: null,
   villageCodeSent: false,

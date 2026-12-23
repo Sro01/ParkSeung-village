@@ -44,6 +44,14 @@ export const RoomState = schema(
     channelLabel: t.string().default(''),
     /** 친구 마을의 정규화된 코드(공개 채널은 ''). 반전 연출·revealSeen 진행 기록에 쓴다 */
     code: t.string().default(''),
+    /** 마이룸 주인이 지금 방에 있으면 그 공개 id */
+    homeOwner: t.string().default(''),
+    /** 마이룸 주인 닉네임(마이룸이 아니면 '') */
+    homeOwnerName: t.string().default(''),
+    /** 가구 배치 JSON(PlacedFurniture[]) */
+    homeLayout: t.string().default('[]'),
+    /** 마이룸은 초대 전 false: 씅질이가 없다 */
+    catHere: t.boolean().default(true),
   },
   'RoomState',
 );

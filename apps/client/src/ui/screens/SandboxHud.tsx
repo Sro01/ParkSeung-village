@@ -18,10 +18,12 @@ import {
 import { useEffect, useRef } from 'react';
 import { portalOpen } from '@/render/sandbox/sandboxRules';
 import { useCatStore } from '@/store/cat';
+import { leaveHome, useHomeStore } from '@/store/home';
 import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
+import { cn } from '@/ui/cn';
 import { ActionButton } from '@/ui/components/ActionButton';
 import { HudChip, HudChipSep } from '@/ui/components/HudChip';
 import { IconButton } from '@/ui/components/IconButton';
@@ -31,6 +33,10 @@ import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
 import { AffinityBar } from './AffinityBar';
 import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
+import { EditBar } from './home/EditBar';
+import { FurnitureShop } from './home/FurnitureShop';
+import { HomeBar } from './home/HomeBar';
+import { HomeDoorSheet } from './home/HomeDoorSheet';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
@@ -40,6 +46,7 @@ import { VillageChip } from './VillagePanel';
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
  * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩, 오른쪽 위 미니맵, 오른쪽 아래 채팅 버튼.
  * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
+ * 마이룸에서는 미니맵 자리에 집 버튼이 오고, 꾸미는 동안에는 아래 스트립만 남긴다.
  * 처음 안내 말풍선은 왼쪽 위 칩 아래에 잠깐 뜬다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
  */
@@ -50,6 +57,8 @@ export function SandboxHud() {
   const selfId = useRoomStore((s) => s.selfId);
   const revealing = useSandboxHud((s) => s.reveal !== null);
   const menuOpen = useSandboxHud((s) => s.menuOpen);
+  const editing = useHomeStore((s) => s.editing);
+  const shopOpen = useHomeStore((s) => s.shopOpen);
   const minimapRef = useRef<MinimapHandle>(null);
 
   // 미니맵 핸들은 펼침 상태에 따라 새로 만들어지므로 ref를 거쳐 그때그때의 것을 부른다
@@ -66,6 +75,19 @@ export function SandboxHud() {
       </div>
     );
   }
+  const atHome = mapId === 'myroom';
+  if (editing) {
+    return (
+      <div
+        data-session-id={selfId ?? undefined}
+        className="pointer-events-none relative h-full w-full select-none"
+      >
+        {!shopOpen && <EditBar />}
+        <FurnitureShop />
+        <ReconnectNotice className="top-(--edge)" />
+      </div>
+    );
+  }
   return (
     <div
       data-session-id={selfId ?? undefined}
@@ -76,11 +98,11 @@ export function SandboxHud() {
           <MenuDrawer />
           <InfoChip />
         </div>
-        <VillageChip />
+        {!atHome && <VillageChip />}
         <HintBubble />
       </div>
       {/* 서랍이 오른쪽을 덮는 동안은 같은 자리의 미니맵을 내린다(펼침 상태는 그대로) */}
-      {!menuOpen && (
+      {!menuOpen && !atHome && (
         <Minimap
           ref={minimapRef}
           map={MAPS[mapId]}
@@ -88,20 +110,24 @@ export function SandboxHud() {
           className="absolute top-(--edge) right-(--edge)"
         />
       )}
+      {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
       <ChatPanel />
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />
+      <HomeDoorSheet />
+      <FurnitureShop />
       <SceneNotice />
-      <ReconnectNotice />
+      <ReconnectNotice className="bottom-(--edge)" />
     </div>
   );
 }
 
-/** 채널·인원·북어를 한 칩에(표시 전용이라 터치는 뒤의 캔버스로 간다) */
+/** 채널·인원·씅코인·북어를 한 칩에(표시 전용이라 터치는 뒤의 캔버스로 간다) */
 function InfoChip() {
   const channelLabel = useRoomStore((s) => s.channelLabel);
   const playerCount = useRoomStore((s) => s.playerCount);
+  const coin = useProgressStore((s) => s.progress?.coin ?? 0);
   const bugeo = useProgressStore((s) => s.progress?.bugeo ?? 0);
   return (
     <HudChip>
@@ -114,6 +140,7 @@ function InfoChip() {
         {playerCount}명
       </span>
       <HudChipSep />
+      <span aria-label={`씅코인 ${coin}개`}>🪙 {coin}</span>
       <span aria-label={`북어 ${bugeo}개`}>🐟 {bugeo}</span>
     </HudChip>
   );
@@ -123,11 +150,13 @@ function InfoChip() {
 function MenuDrawer() {
   const open = useSandboxHud((s) => s.menuOpen);
   const setOpen = useSandboxHud((s) => s.setMenuOpen);
+  const atHome = useRoomStore((s) => s.mapId === 'myroom');
   const openRankings = useSessionStore((s) => s.openRankings);
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
   const openWardrobe = useSessionStore((s) => s.openWardrobe);
   const openCollection = useSessionStore((s) => s.openCollection);
   const points = useProgressStore((s) => s.progress?.affinityPoints ?? 0);
+  const coin = useProgressStore((s) => s.progress?.coin ?? 0);
   const bugeo = useProgressStore((s) => s.progress?.bugeo ?? 0);
   // 항목을 골라 닫을 때는 여는 버튼으로 포커스를 돌리지 않는다(곧 열릴 화면·대화상자가 가져간다)
   const chose = useRef(false);
@@ -153,7 +182,9 @@ function MenuDrawer() {
       >
         <div className="flex flex-col gap-1 px-2 pt-1 pb-2 text-caption text-fg-dim">
           <AffinityBar points={points} />
-          <span>🐟 북어 {bugeo}개</span>
+          <span>
+            🪙 씅코인 {coin}개 · 🐟 북어 {bugeo}개
+          </span>
         </div>
         <nav aria-label="메뉴 항목" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <ListRow icon={<Shirt aria-hidden />} onClick={choose(openWardrobe)}>
@@ -169,6 +200,11 @@ function MenuDrawer() {
             설정
           </ListRow>
           <div className="mt-auto border-t border-line pt-1">
+            {atHome && (
+              <ListRow icon={<DoorOpen aria-hidden />} onClick={choose(leaveHome)}>
+                101동으로 나가기
+              </ListRow>
+            )}
             <ListRow
               tone="danger"
               icon={<LogOut aria-hidden />}
@@ -248,30 +284,35 @@ function PlayerMenuSlot() {
 const TRAVEL_TEXT = {
   dong101: '101동 앞마당으로 가는 중…',
   parkseung: '박승마을로 가는 중…',
+  myroom: '마이룸으로 가는 중…',
 } as const;
 
 function SceneNotice() {
   const scene = useSandboxHud((s) => s.scene);
   const travel = useSandboxHud((s) => s.travel);
+  const place = useRoomStore((s) => (s.mapId === 'myroom' ? '집' : '마을'));
   if (!travel && scene !== 'loading' && scene !== 'error') return null;
   return (
     <p className="absolute top-1/2 left-1/2 max-w-[80%] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line bg-glass-strong px-5 py-3 text-center text-title font-semibold text-fg">
       {travel
         ? TRAVEL_TEXT[travel]
         : scene === 'loading'
-          ? '마을을 불러오는 중…'
-          : '마을을 그리지 못했어요. 나갔다가 다시 들어와 주세요'}
+          ? `${place}을 불러오는 중…`
+          : `${place}을 그리지 못했어요. 나갔다가 다시 들어와 주세요`}
     </p>
   );
 }
 
-function ReconnectNotice() {
+function ReconnectNotice({ className }: { className: string }) {
   const status = useRoomStore((s) => s.status);
   if (status !== 'reconnecting') return null;
   return (
     <p
       role="status"
-      className="absolute bottom-(--edge) left-1/2 -translate-x-1/2 rounded-ui border border-accent/60 bg-glass-strong px-3 py-2 text-body font-semibold text-fg"
+      className={cn(
+        'absolute left-1/2 -translate-x-1/2 rounded-ui border border-accent/60 bg-glass-strong px-3 py-2 text-body font-semibold text-fg',
+        className,
+      )}
     >
       다시 연결하는 중…
     </p>

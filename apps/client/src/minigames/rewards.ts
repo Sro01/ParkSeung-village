@@ -1,7 +1,7 @@
 import { MINIGAMES, type MinigameId, type PlayerProgress, type RoomKind } from '@psv/shared';
 
-/** 북어 2개·3개를 받는 점수 경계. 낮을수록 좋은 게임은 이 값 이하일 때 받는다 */
-export const BUGEO_BANDS: Readonly<Record<MinigameId, { two: number; three: number }>> = {
+/** 씅코인 2개·3개를 받는 점수 경계. 낮을수록 좋은 게임은 이 값 이하일 때 받는다 */
+export const COIN_BANDS: Readonly<Record<MinigameId, { two: number; three: number }>> = {
   patChallenge: { two: 60, three: 100 },
   // 20초(120일)·61초(366일)
   flee366: { two: 120, three: 366 },
@@ -9,8 +9,8 @@ export const BUGEO_BANDS: Readonly<Record<MinigameId, { two: number; three: numb
 };
 
 /** 끝까지 마친 판은 적어도 1개, 점수 구간에 따라 최대 3개 */
-export function bugeoReward(game: MinigameId, score: number): 1 | 2 | 3 {
-  const { two, three } = BUGEO_BANDS[game];
+export function coinReward(game: MinigameId, score: number): 1 | 2 | 3 {
+  const { two, three } = COIN_BANDS[game];
   const reached = (edge: number) =>
     MINIGAMES[game].higherIsBetter ? score >= edge : score <= edge;
   if (reached(three)) return 3;
@@ -27,12 +27,12 @@ export function applyPlayReward(
   p: PlayerProgress,
   game: MinigameId,
   score: number,
-  bugeo: number,
+  coin: number,
 ): PlayerProgress {
   const better = isBetterScore(game, score, p.bestScores[game]);
   return {
     ...p,
-    bugeo: p.bugeo + bugeo,
+    coin: p.coin + coin,
     bestScores: better ? { ...p.bestScores, [game]: score } : p.bestScores,
   };
 }

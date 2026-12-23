@@ -18,6 +18,7 @@ import { propCells } from './grid';
 const PROP_KINDS_BY_MAP: Record<MapId, readonly PropKind[]> = {
   parkseung: PARKSEUNG_PROP_KINDS,
   dong101: DONG101_PROP_KINDS,
+  myroom: [],
 };
 
 const NEIGHBORS = [
@@ -308,7 +309,7 @@ describe('101동 앞마당', () => {
 
   test('미니게임 입구 없음, 박승마을 포털 있음', () => {
     expect(map.minigameEntrances).toEqual([]);
-    expect(map.portals.map((p) => p.to)).toEqual(['parkseung']);
+    expect(map.portals.map((p) => p.to)).toEqual(['parkseung', 'myroom']);
   });
 
   test('groundHeight: 평지 0, 윗단 topY, 계단 중간은 그 사이', () => {

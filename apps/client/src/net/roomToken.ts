@@ -9,6 +9,8 @@ export interface SavedToken {
   kind: RoomKind;
   map: MapId;
   code: string | null;
+  /** 마이룸이면 들어간 집(homeId). null = 내 집이거나 마이룸이 아님 */
+  home: string | null;
   /** 마지막으로 살아 있던 시각(입장·재접속·탭 가림) */
   savedAt: number;
 }
@@ -48,8 +50,8 @@ export function clearToken(): void {
 export function resumableRoom(
   graceMs: number,
   nowMs = Date.now(),
-): { kind: RoomKind; map: MapId; code: string | null } | null {
+): Pick<SavedToken, 'kind' | 'map' | 'code' | 'home'> | null {
   const saved = readToken();
   if (!saved || nowMs - saved.savedAt > graceMs) return null;
-  return { kind: saved.kind, map: saved.map, code: saved.code };
+  return { kind: saved.kind, map: saved.map, code: saved.code, home: saved.home };
 }

@@ -23,6 +23,15 @@ import {
   useCatStore,
 } from './cat';
 import { decorationToast, revealDecision } from './catFlow';
+import {
+  bindHome,
+  driveHomeScene,
+  flushHomeLayout,
+  placeAt,
+  selectFurniture,
+  useHomeStore,
+} from './home';
+import type { Destination } from './home';
 import { drawSandboxMinimap, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
@@ -35,6 +44,8 @@ export interface RoomRequest {
   map: MapId;
   /** 친구 마을 코드(소문자·공백·하이픈 허용, 서버가 정규화) */
   code?: string;
+  /** map이 myroom일 때 들어갈 집(homeId). 없으면 내 집 */
+  home?: string;
 }
 
 export interface ChatEntry {
@@ -100,6 +111,7 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     kind: req.kind,
     map: req.map,
     ...(req.kind === 'friend' ? { code: req.code ?? '' } : {}),
+    ...(req.home ? { home: req.home } : {}),
     playerId: p.playerId,
     nickname: p.nickname.trim(),
     gender: p.gender,
@@ -173,6 +185,9 @@ function openSandbox(h: RoomHandle): void {
           useSandboxHud.setState({ reveal: phase ? { phase, canSkip } : null }),
         loadCameraDistance: () => usePrefsStore.getState().cameraDistance,
         saveCameraDistance: (d) => usePrefsStore.getState().set('cameraDistance', d),
+        selectFurniture,
+        placeFurniture: placeAt,
+        placementProblem: (problem) => useHomeStore.setState({ problem }),
       }),
     )
     .then(
@@ -213,7 +228,9 @@ function openSandbox(h: RoomHandle): void {
           maybePlayReveal();
           s.setOnTop(onTop());
         });
+        const offHome = driveHomeScene(h, s);
         offStores = () => {
+          offHome();
           offRoom();
           offSession();
           offProgress();
@@ -296,26 +313,30 @@ function maybePlayReveal(): void {
 const TRAVEL_FAILURES: Partial<Record<JoinFailure, string>> = {
   NOT_REVEALED: '아직 101동에 갈 수 없어요',
   VILLAGE_FULL: '그쪽이 꽉 찼어요. 잠시 뒤 다시 와 주세요',
+  NO_HOME: '그 집을 찾지 못했어요',
 };
 let traveling = false;
 
 /**
- * 지금 방을 떠나 같은 종류·코드의 `map` 방에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
+ * 지금 방을 떠나 같은 종류·코드의 `to` 방(다른 맵이나 누군가의 마이룸)에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
  * 그때 재접속 토큰도 지워지므로, 먼저 동의 퇴장한 뒤 들어간다. 못 들어가면 원래 맵으로 다시 들어간다
  */
-async function travelTo(map: MapId): Promise<void> {
+async function travelTo(to: Destination): Promise<void> {
+  const { map } = to;
   const old = handle;
   const progress = useProgressStore.getState().progress;
   if (!old || !progress || traveling || old.map === map) return;
   traveling = true;
-  const there: RoomRequest = { kind: old.kind, map, ...(old.code ? { code: old.code } : {}) };
-  const back: RoomRequest = { ...there, map: old.map };
+  const village = { kind: old.kind, ...(old.code ? { code: old.code } : {}) };
+  const there: RoomRequest = { ...village, ...to };
+  const back: RoomRequest = { ...village, map: old.map, ...(old.home ? { home: old.home } : {}) };
   useSandboxHud.setState({ travel: map, action: null });
   const seq = ++joinSeq;
   void import('@/render/sandbox/sandboxScene').then(
     (m) => m.preloadSandbox(map),
     () => undefined,
   );
+  flushHomeLayout();
   // 옛 방이 닫혀도 로비로 가지 않게 구독부터 뗀다(씬은 새 방이 붙을 때까지 그대로 보인다)
   for (const off of unbind) off();
   unbind = [];
@@ -343,9 +364,6 @@ async function travelTo(map: MapId): Promise<void> {
     teardown('lost');
     return;
   }
-  if (h.map !== map) {
-    showToast((failure && TRAVEL_FAILURES[failure]) ?? '가지 못했어요. 잠시 뒤 다시 해 주세요');
-  }
   useRoomStore.setState({
     ...EMPTY,
     status: 'connected',
@@ -355,6 +373,14 @@ async function travelTo(map: MapId): Promise<void> {
   });
   bind(h);
   useSessionStore.getState().enterSandbox({ kind: h.kind, mapId: h.map, villageCode: h.code });
+  // bind가 씅질이 흐름을 비우면서 안내도 지우므로 그 뒤에 띄운다
+  if (h.map !== map) {
+    showToast(
+      failure === 'VILLAGE_FULL' && map === 'myroom'
+        ? '그 집이 꽉 찼어요. 잠시 뒤 다시 와 주세요'
+        : ((failure && TRAVEL_FAILURES[failure]) ?? '가지 못했어요. 잠시 뒤 다시 해 주세요'),
+    );
+  }
 }
 
 /** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */
@@ -416,7 +442,8 @@ function bind(h: RoomHandle): void {
   handle = h;
   openSandbox(h);
   unbind = [
-    bindCatFlow(h, (map) => void travelTo(map)),
+    bindCatFlow(h, (map) => void travelTo({ map })),
+    bindHome(h, travelTo),
     h.onEvent('reveal', () => considerReveal('live')),
     reportProfile(h),
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
@@ -488,6 +515,7 @@ export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
 export async function leaveRoom(): Promise<void> {
   joinSeq++;
   if (handle) {
+    flushHomeLayout();
     await handle.leave();
     return;
   }
@@ -500,7 +528,12 @@ export function resumeRoom(): void {
   if (!useProgressStore.getState().progress || useRoomStore.getState().status !== 'idle') return;
   const room = resumableRoom(RECONNECT_GRACE_SEC * 1000);
   if (!room) return;
-  void enterRoom({ kind: room.kind, map: room.map, ...(room.code ? { code: room.code } : {}) });
+  void enterRoom({
+    kind: room.kind,
+    map: room.map,
+    ...(room.code ? { code: room.code } : {}),
+    ...(room.home ? { home: room.home } : {}),
+  });
 }
 
 /** 마을을 새로 만든다. 만든 코드는 바로 내 마을 목록에 넣는다(만든 사람은 서버에서도 구성원) */

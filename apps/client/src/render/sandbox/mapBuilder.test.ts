@@ -86,7 +86,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each(Object.values(MAPS))(
+// 마이룸은 고정 소품이 없고 homeView가 그린다
+it.each([MAPS.parkseung, MAPS.dong101])(
   '$id: 반투명 대상 소품은 모두 유령이 되었다가 원래대로 돌아온다',
   async (map) => {
     const view = await buildMap(engine, map);

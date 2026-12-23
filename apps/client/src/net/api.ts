@@ -2,6 +2,7 @@ import {
   backupResponseSchema,
   codeResponseSchema,
   errorBodySchema,
+  homesSchema,
   HTTP_ERRORS,
   rankingsSchema,
   scoreResultSchema,
@@ -103,6 +104,15 @@ export const api = {
 
   getVillage: (code: string) =>
     request(`/api/villages/${encodeURIComponent(code)}`, villageInfoSchema),
+
+  /** 101동이 열린 마을의 집 목록 */
+  homes: (code: string, playerId: string) => {
+    const query = new URLSearchParams({ playerId });
+    return request(
+      `/api/villages/${encodeURIComponent(code)}/homes?${query.toString()}`,
+      homesSchema,
+    );
+  },
 
   submitScore: (score: ScoreSubmission) => post('/api/scores', scoreResultSchema, score),
 

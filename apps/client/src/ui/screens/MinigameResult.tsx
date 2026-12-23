@@ -1,5 +1,5 @@
 import { MINIGAMES, VILLAGE_REVEAL_PLAYS } from '@psv/shared';
-import { Fish, Home, RotateCcw, Trophy } from 'lucide-react';
+import { Coins, Home, RotateCcw, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import type { RankingScope } from '@/net/api';
 import { useProgressStore } from '@/store/progress';
@@ -68,11 +68,11 @@ export function MinigameResult() {
               {best === undefined ? '-' : formatScore(id, best)}
             </dd>
             <dt className="flex items-center gap-1.5 text-fg-dim [&_svg]:size-4">
-              <Fish aria-hidden />
-              북어
+              <Coins aria-hidden />
+              씅코인
             </dt>
             <dd className="text-right font-extrabold text-good tabular-nums">
-              {settled ? `+${outcome.bugeo}` : '-'}
+              {settled ? `+${outcome.coin}` : '-'}
             </dd>
           </dl>
           {village && (

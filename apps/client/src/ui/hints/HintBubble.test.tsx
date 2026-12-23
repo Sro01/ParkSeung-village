@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useCatStore } from '@/store/cat';
 import { EMPTY_STATUS, type SceneStatus } from '@/store/catFlow';
+import { useHomeStore } from '@/store/home';
 import { useSandboxHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useRoomStore } from '@/store/room';
@@ -32,6 +33,7 @@ describe('처음 안내 말풍선', () => {
       villageOpen: false,
     });
     useRoomStore.setState({ status: 'connected', kind: 'public' });
+    useHomeStore.setState({ room: null });
     useSessionStore.setState({ settingsOpen: false });
   });
   afterEach(() => {
@@ -148,7 +150,7 @@ describe('처음 안내 말풍선', () => {
       [
         () =>
           useCatStore.setState({
-            levelUp: { key: 1, level: 2, name: '캔따개', unlocked: [], bugeo: 0 },
+            levelUp: { key: 1, level: 2, name: '캔따개', unlocked: [], coin: 0 },
           }),
         () => useCatStore.setState({ levelUp: null }),
       ],
@@ -182,6 +184,26 @@ describe('처음 안내 말풍선', () => {
     expect(shown()).toBe(textOf('minigameGate'));
   });
 
+  test('101동 현관 안내는 친구 마을에서만 뜬다', () => {
+    usePrefsStore.setState({ seenHints: ['firstEnter', 'friendVillage'] });
+    render(<HintBubble />);
+    status({ portal: 'myroom' });
+    expect(shown()).toBeNull();
+    act(() => useRoomStore.setState({ kind: 'friend' }));
+    expect(shown()).toBe(textOf('myroomDoor'));
+  });
+
+  test('집 안에서는 마을 안내 대신 집 안내가 뜨고, 꾸미기 안내는 주인에게만 뜬다', () => {
+    useRoomStore.setState({ kind: 'friend' });
+    useHomeStore.setState({ room: { mine: false, ownerName: '츄르', catHere: false } });
+    render(<HintBubble />);
+    expect(shown()).toBe(textOf('homeEnter'));
+    tap();
+    expect(shown()).toBeNull();
+    act(() => useHomeStore.setState({ room: { mine: true, ownerName: '나', catHere: false } }));
+    expect(shown()).toBe(textOf('homeEdit'));
+  });
+
   test('설정의 도움말 탭에 안내가 모두 보인다', () => {
     // 소리 탭의 음량 슬라이더가 쓴다(jsdom에는 없다)
     vi.stubGlobal(
@@ -201,6 +223,5 @@ describe('처음 안내 말풍선', () => {
     });
     const items = Array.from(screen.getByRole('list', { name: '도움말' }).children);
     expect(items.map((li) => li.textContent)).toEqual(HINTS.map((h) => h.text));
-    expect(HINTS).toHaveLength(6);
   });
 });

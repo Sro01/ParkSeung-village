@@ -39,9 +39,9 @@ describe('ChaseBanner', () => {
     expect(screen.getByRole('status').textContent).toContain('북어를 드리고 궁디팡팡!');
   });
 
-  test('북어가 없으면 석상에서 구하라고, 요구 중이면 요구 배너', () => {
+  test('북어가 없으면 사 먹이라고, 요구 중이면 요구 배너', () => {
     useProgressStore.setState({
-      progress: { ...createProgress('p1', '집사', 'female', 1), bugeo: 0 },
+      progress: { ...createProgress('p1', '집사', 'female', 1), bugeo: 0, coin: 0 },
     });
     useCatStore.setState({
       chasedSince: 1,
@@ -49,9 +49,9 @@ describe('ChaseBanner', () => {
       status: { ...EMPTY_STATUS, chased: true },
     });
     const { unmount } = render(<ChaseBanner now={() => 1} />);
-    expect(screen.getByRole('status').textContent).toContain('광장 석상에서 구하자');
+    expect(screen.getByRole('status').textContent).toContain('석상에서 씅코인을 받아 사자');
     act(() => useCatStore.setState({ statueReady: false }));
-    expect(screen.getByRole('status').textContent).toContain('주민에게 부탁하거나 60초 버티자');
+    expect(screen.getByRole('status').textContent).toContain('간식에서 사거나 60초 버티자');
     expect(screen.getByRole('status').textContent).not.toContain('석상');
     unmount();
     useCatStore.setState({ chasedSince: null, status: { ...EMPTY_STATUS, demandedMe: true } });

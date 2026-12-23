@@ -12,7 +12,7 @@ describe('claimStatue', () => {
   test('처음이면 +5, 받은 날을 남긴다', () => {
     const r = claimStatue(fresh, BEFORE);
     expect(r.gained).toBe(5);
-    expect(r.progress).toMatchObject({ bugeo: fresh.bugeo + 5, statueDay: '2026-12-23' });
+    expect(r.progress).toMatchObject({ coin: fresh.coin + 5, statueDay: '2026-12-23' });
   });
 
   test('같은 날 두 번째는 0이고 같은 객체', () => {

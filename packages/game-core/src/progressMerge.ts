@@ -75,9 +75,11 @@ export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): Pl
     nickname: newer.nickname,
     gender: newer.gender,
     outfit: { ...newer.outfit },
+    coin: Math.max(local.coin, remote.coin),
     bugeo: Math.max(local.bugeo, remote.bugeo),
     churu: Math.max(local.churu, remote.churu),
     affinityDay: mergeAffinityDay(local.affinityDay, remote.affinityDay),
+    homeLayout: [...newer.homeLayout],
     ...mergeCollected(local, remote),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   };
@@ -85,7 +87,7 @@ export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): Pl
 
 type LastWrite = Pick<
   PlayerProgress,
-  'nickname' | 'gender' | 'outfit' | 'bugeo' | 'churu' | 'affinityDay'
+  'nickname' | 'gender' | 'outfit' | 'coin' | 'bugeo' | 'churu' | 'affinityDay' | 'homeLayout'
 >;
 
 // 마지막 저장 우선 값: 기기를 오가면 가장 나중에 저장한 쪽의 것을 그대로 쓴다(스펙 5.11).
@@ -94,14 +96,16 @@ function lastWrite(p: PlayerProgress): LastWrite {
     nickname: p.nickname,
     gender: p.gender,
     outfit: { ...p.outfit },
+    coin: p.coin,
     bugeo: p.bugeo,
     churu: p.churu,
     affinityDay: { ...p.affinityDay, perInteraction: { ...p.affinityDay.perInteraction } },
+    homeLayout: [...p.homeLayout],
   };
 }
 
 /**
- * 같은 플레이어의 서버 백업을 저장할 때(스펙 5.11): 소모성 값(북어·츄르)·외형·닉네임·성별·하루 기록은
+ * 같은 플레이어의 서버 백업을 저장할 때(스펙 5.11): 소모성 값(씅코인·북어·츄르)·가구 배치·외형·닉네임·성별·하루 기록은
  * updatedAt이 새로운 쪽, 모으는 값은 큰 값·합집합. 옛 기기가 늦게 보낸 백업도 모은 것은 잃지 않는다.
  */
 export function mergeBackup(stored: PlayerProgress, incoming: PlayerProgress): PlayerProgress {
@@ -114,6 +118,13 @@ export function mergeBackup(stored: PlayerProgress, incoming: PlayerProgress): P
     updatedAt: Math.max(stored.updatedAt, incoming.updatedAt),
   };
 }
+
+const sameLayout = (a: PlayerProgress['homeLayout'], b: PlayerProgress['homeLayout']) =>
+  a.length === b.length &&
+  a.every((i, n) => {
+    const o = b[n];
+    return o?.id === i.id && o.x === i.x && o.z === i.z && o.rot === i.rot;
+  });
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
@@ -130,11 +141,13 @@ function sameLastWrite(a: PlayerProgress, b: PlayerProgress): boolean {
     a.outfit.top === b.outfit.top &&
     a.outfit.bottom === b.outfit.bottom &&
     a.outfit.hat === b.outfit.hat &&
+    a.coin === b.coin &&
     a.bugeo === b.bugeo &&
     a.churu === b.churu &&
     a.affinityDay.dayKey === b.affinityDay.dayKey &&
     a.affinityDay.gained === b.affinityDay.gained &&
-    sameCounts(a.affinityDay.perInteraction, b.affinityDay.perInteraction)
+    sameCounts(a.affinityDay.perInteraction, b.affinityDay.perInteraction) &&
+    sameLayout(a.homeLayout, b.homeLayout)
   );
 }
 

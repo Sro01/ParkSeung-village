@@ -6,7 +6,7 @@ import { allowedOrigin, loadConfig } from './config';
 import { getDb } from './db/database';
 import { createApp } from './http/routes';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from './rateLimit';
-import { defineVillageRoom, notifyVillagePlay } from './rooms/VillageRoom';
+import { countHomeVisitors, defineVillageRoom, notifyVillagePlay } from './rooms/VillageRoom';
 
 const config = loadConfig();
 const db = getDb(config.dbPath);
@@ -16,7 +16,13 @@ const guard = { codeGuesses: new KeyedLimiter(CODE_GUESS_RULES), trustProxy: con
 // REST(express)와 Colyseus 웹소켓이 같은 HTTP 서버·포트를 쓴다.
 // 점수로 마을 발전도가 바뀌면 그 마을의 열린 방에 장식·반전을 반영한다(같은 프로세스 안 알림).
 const httpServer = createServer(
-  createApp({ db, corsOrigins: config.corsOrigins, onVillagePlay: notifyVillagePlay, ...guard }),
+  createApp({
+    db,
+    corsOrigins: config.corsOrigins,
+    onVillagePlay: notifyVillagePlay,
+    homeVisitors: countHomeVisitors,
+    ...guard,
+  }),
 );
 
 // Colyseus는 모든 HTTP 요청 앞에서 CORS 헤더를 붙이고 OPTIONS에 먼저 답하므로 같은 출처 규칙을 준다.

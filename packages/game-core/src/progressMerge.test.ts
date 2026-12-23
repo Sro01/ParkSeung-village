@@ -331,3 +331,25 @@ describe('석상 받은 날 병합', () => {
     expect(absorbServerProgress(claimed, claimed)).toBe(claimed);
   });
 });
+
+describe('씅코인·가구 배치 병합', () => {
+  const layout = (x: number): PlayerProgress['homeLayout'] => [
+    { id: 'furn_chair', x, z: 1, rot: 0 },
+  ];
+  const older = base({ coin: 30, homeLayout: layout(1), updatedAt: 1_000 });
+  const newer = base({ coin: 4, homeLayout: layout(2), updatedAt: 2_000 });
+
+  test('이전 코드 병합: 씅코인은 큰 쪽, 배치는 마지막 저장', () => {
+    const m = mergeProgress(older, newer);
+    expect(m.coin).toBe(30);
+    expect(m.homeLayout).toEqual(layout(2));
+  });
+
+  test('서버 백업과 흡수: 씅코인·배치 모두 마지막 저장 우선', () => {
+    for (const m of [mergeBackup(older, newer), mergeBackup(newer, older)]) {
+      expect(m).toMatchObject({ coin: 4, homeLayout: layout(2) });
+    }
+    expect(absorbServerProgress(older, newer)).toMatchObject({ coin: 4, homeLayout: layout(2) });
+    expect(absorbServerProgress(newer, older)).toBe(newer);
+  });
+});

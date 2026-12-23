@@ -148,6 +148,21 @@ const FREE_WEIGHTS: Readonly<Record<CatMood, readonly (readonly [FreeChoice, num
   ],
 };
 
+// 마이룸에 초대된 씅질이: 가구를 돌며 쉬는 모습이 자주 보이게 한다
+const GUEST_WEIGHTS: readonly (readonly [FreeChoice, number])[] = [
+  ['patrol', 5],
+  ['wander', 2],
+  ['idle', 1],
+  ['groom', 0.5],
+  ['lickNose', 0.5],
+];
+const GUEST_REST: readonly (readonly [RestState, number])[] = [
+  ['nap', 2],
+  ['loaf', 2],
+  ['groom', 1],
+  ['bellyUp', 1],
+];
+
 const REST_MS: Readonly<Record<RestState, readonly [number, number]>> = {
   idle: [2_000, 4_000],
   groom: [3_000, 6_000],
@@ -216,6 +231,7 @@ export class CatBrain {
   private readonly map: MapDef;
   private readonly rand: () => number;
   private readonly seatedMaxMs: number;
+  private readonly houseGuest: boolean;
   private plan: CatDayPlan;
   private _pos: Vec2;
   private _facing = 0;
@@ -243,13 +259,24 @@ export class CatBrain {
   /** 추격 밖에서 팡팡 결과를 받아 줄 주민 → 마감 시각(한 번 쓰면 닫힌다) */
   private readonly patWindows = new Map<string, number>();
 
-  /** seatedMaxMs: 한 주민이 무릎·배 위에 씅질이를 올려 둘 수 있는 최대 시간 */
-  constructor(map: MapDef, dayKey: string, rand: () => number, seatedMaxMs = Infinity) {
+  /**
+   * seatedMaxMs: 한 주민이 무릎·배 위에 씅질이를 올려 둘 수 있는 최대 시간.
+   * houseGuest: 마이룸에 초대된 씅질이. 문 앞에서 시작해 늘 기분이 좋고, 요구·물기·하악질 없이 catSpots를 돌며 쉰다.
+   * 이때 map의 격자와 catSpots는 도중에 바뀔 수 있다
+   */
+  constructor(
+    map: MapDef,
+    dayKey: string,
+    rand: () => number,
+    seatedMaxMs = Infinity,
+    houseGuest = false,
+  ) {
     this.map = map;
     this.rand = rand;
     this.seatedMaxMs = seatedMaxMs;
-    this.plan = dailyCatPlan(dayKey, map);
-    this._pos = this.homePos();
+    this.houseGuest = houseGuest;
+    this.plan = this.planFor(dayKey);
+    this._pos = houseGuest ? { x: map.spawn.x, z: map.spawn.z } : this.homePos();
     this.sniffProps = map.props.filter((p) => SNIFF_KINDS.has(p.kind)).map((p) => p.at);
   }
 
@@ -364,7 +391,7 @@ export class CatBrain {
 
   /** 날짜가 바뀌면 기분·자리만 새 계획으로 바꾼다. 진행 중인 추격·독점은 그대로. */
   setDay(dayKey: string): void {
-    this.plan = dailyCatPlan(dayKey, this.map);
+    this.plan = this.planFor(dayKey);
     if (this.activity.kind === 'free') {
       this.free = { state: 'idle', until: 0, run: false };
       this.patrolStay = null;
@@ -472,6 +499,20 @@ export class CatBrain {
 
   private openPatWindow(playerId: string, nowMs: number): void {
     this.patWindows.set(playerId, nowMs + CAT_TUNING.patWindowMs);
+  }
+
+  /** 배치가 바뀌어 막힌 칸이나 나갈 길 없는 구석에 남았으면 시작 자리로 옮긴다. 안겼거나 앉은 동안은 주민을 따른다 */
+  leaveDeadEnd(): void {
+    const { spawn } = this.map;
+    if (ANCHORED_STATES.has(this.state) || findPath(this.map, this._pos, spawn)) return;
+    this._pos = nearestWalkable(this.map, spawn) ?? this.homePos();
+    this.path = [];
+    this.pathGoal = null;
+  }
+
+  private planFor(dayKey: string): CatDayPlan {
+    const plan = dailyCatPlan(dayKey, this.map);
+    return this.houseGuest ? { ...plan, mood: 'good' } : plan;
   }
 
   private homePos(): Vec2 {
@@ -643,7 +684,7 @@ export class CatBrain {
 
   private touchAs(state: CatStateName, ms: number, playerId: string, nowMs: number): CatEvent[] {
     const exposed = this.players.get(playerId)?.exposed ?? [];
-    const chance = biteChance(this.plan.mood, exposed);
+    const chance = this.houseGuest ? 0 : biteChance(this.plan.mood, exposed);
     if (chance > 0 && this.rand() < chance) {
       const part = pickBitePart(exposed, this.rand);
       if (part) {
@@ -734,7 +775,7 @@ export class CatBrain {
         return;
       }
     }
-    if (this.free.state !== 'nap' && nowMs >= this.demandGapUntil) {
+    if (!this.houseGuest && this.free.state !== 'nap' && nowMs >= this.demandGapUntil) {
       for (const p of this.players.values()) {
         if (dist(p.pos, this._pos) > CAT_TUNING.demandRadius) continue;
         if (nowMs < (this.demandCooldown.get(p.id) ?? 0)) continue;
@@ -761,6 +802,11 @@ export class CatBrain {
   private arriveFree(nowMs: number): void {
     const { state, dest, sniffAt } = this.free;
     if (!dest || dist(this._pos, dest) > ARRIVE_DIST) return;
+    if (state === 'patrol' && this.houseGuest) {
+      const rest = this.pickWeighted(GUEST_REST);
+      this.free = { state: rest, until: nowMs + this.between(REST_MS[rest]), run: false };
+      return;
+    }
     if (state === 'patrol') {
       this.patrolStay = { at: dest, until: nowMs + this.between(PATROL_STAY_MS) };
       return;
@@ -804,7 +850,9 @@ export class CatBrain {
         return;
       }
     }
-    const picked = this.pickWeighted(FREE_WEIGHTS[this.plan.mood]);
+    const picked = this.pickWeighted(
+      this.houseGuest ? GUEST_WEIGHTS : FREE_WEIGHTS[this.plan.mood],
+    );
     // 대기 변주가 연달아 뽑히면 클라이언트에선 상태가 그대로라 한 번만 재생되고 길게 늘어진다
     const next = VARIANTS.has(picked) && picked === this.free.state ? 'idle' : picked;
     // 산책 간 자리에서는 또 산책을 떠나지 않고 그 주변을 걷는다
@@ -829,11 +877,11 @@ export class CatBrain {
     return true;
   }
 
-  /** 집에서 homeRadius 넘게 떨어진 다른 자리 하나로 길을 찾아 떠난다 */
+  /** 집에서 homeRadius 넘게 떨어진(초대된 집에서는 지금 있는 곳만 뺀) 다른 자리 하나로 길을 찾아 떠난다 */
   private startPatrol(nowMs: number): boolean {
     const home = this.homePos();
-    const spots = Object.values(this.map.catSpots).filter(
-      (s) => dist(s, home) > CAT_TUNING.homeRadius,
+    const spots = Object.values(this.map.catSpots).filter((s) =>
+      this.houseGuest ? dist(s, this._pos) > ARRIVE_DIST : dist(s, home) > CAT_TUNING.homeRadius,
     );
     const spot = this.avoidsPeople()
       ? this.farthestFromPlayers(spots)

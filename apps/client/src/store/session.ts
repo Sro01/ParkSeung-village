@@ -1,7 +1,7 @@
 import { isPlausibleScore } from '@psv/game-core';
 import { VILLAGE_DECORATIONS, type MapId, type MinigameId, type RoomKind } from '@psv/shared';
 import { create } from 'zustand';
-import { applyPlayReward, bugeoReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
+import { applyPlayReward, coinReward, isBetterScore, pickVillageCode } from '@/minigames/rewards';
 import { api } from '@/net/api';
 import { useProgressStore } from './progress';
 import { refreshRankings } from './rankings';
@@ -29,7 +29,7 @@ export interface MinigameSession {
   status: 'loading' | 'playing' | 'error';
 }
 
-/** 결과 화면이 읽는 이번 판 정보. submit이 'sending'인 동안 북어·신기록은 아직 정해지지 않았다 */
+/** 결과 화면이 읽는 이번 판 정보. submit이 'sending'인 동안 씅코인·신기록은 아직 정해지지 않았다 */
 export interface MinigameOutcome {
   id: MinigameId;
   score: number;
@@ -39,7 +39,7 @@ export interface MinigameOutcome {
   /** accepted: 서버 인정 / rejected: 서버가 불가능한 점수로 거부 / offline: 서버에 못 보냄(기기에만 기록) */
   submit: 'sending' | 'accepted' | 'rejected' | 'offline';
   newRecord: boolean;
-  bugeo: number;
+  coin: number;
   rankGlobal: number | null;
   /** 이번 판이 쌓인 친구 마을. 쌓일 마을이 없었거나 서버가 받지 않았으면 null */
   village: { code: string; plays: number; decorationName: string | null } | null;
@@ -185,7 +185,7 @@ function finishMinigame(id: MinigameId, score: number, durationMs: number, token
     previousBest,
     submit: 'sending',
     newRecord: false,
-    bugeo: 0,
+    coin: 0,
     rankGlobal: null,
     village: null,
     villageCodeSent: false,
@@ -222,11 +222,11 @@ async function submitOutcome(outcome: MinigameOutcome, token: number): Promise<v
   }
 
   const newRecord = isBetterScore(id, score, progress.bestScores[id]);
-  const bugeo = bugeoReward(id, score);
-  useProgressStore.getState().update((p) => applyPlayReward(p, id, score, bugeo));
+  const coin = coinReward(id, score);
+  useProgressStore.getState().update((p) => applyPlayReward(p, id, score, coin));
 
   if (!res.ok) {
-    settle({ submit: 'offline', newRecord, bugeo });
+    settle({ submit: 'offline', newRecord, coin });
     return;
   }
   // 마을 발전(장식·반전)은 서버가 열린 방 상태에 바로 반영하고 샌드박스가 그 변화로 연출한다. 여기서는 결과 화면 안내만 만든다
@@ -234,7 +234,7 @@ async function submitOutcome(outcome: MinigameOutcome, token: number): Promise<v
   settle({
     submit: 'accepted',
     newRecord,
-    bugeo,
+    coin,
     rankGlobal: rankGlobal ?? null,
     villageCodeSent: villageCode !== undefined,
     village:

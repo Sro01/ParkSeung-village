@@ -1,9 +1,11 @@
-import { CHASE_GIVEUP_MS, STATUE_DAILY_BUGEO, type RoomKind } from '@psv/shared';
+import { CHASE_GIVEUP_MS, STATUE_DAILY_COIN, type RoomKind } from '@psv/shared';
 import type { SceneStatus } from '@/store/catFlow';
 
 export interface HintContext {
   kind: RoomKind;
   status: SceneStatus;
+  /** 마이룸 안이면 내 집인지, 밖이면 null */
+  home: boolean | null;
 }
 
 export interface Hint {
@@ -21,12 +23,13 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'firstEnter',
     text: '이장님 씅질이를 찾아가 보세요. 가까이 가면 큰 버튼이 생겨요',
-    when: () => true,
+    when: ({ home }) => home === null,
   },
   {
     id: 'nearCat',
     text: '씅질이와 놀아 주면 친밀도가 쌓이고, 단계가 오르면 할 수 있는 게 늘어나요',
-    when: ({ status }) => status.nearCat && !status.chased,
+    // 집에서는 친밀도가 오르지 않는다
+    when: ({ status, home }) => home === null && status.nearCat && !status.chased,
   },
   {
     id: 'firstChase',
@@ -36,17 +39,32 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'statue',
-    text: `광장의 이장님 석상에서 ‘북어 받기’를 누르면 매일 북어 ${STATUE_DAILY_BUGEO}개를 받아요`,
+    text: `광장의 이장님 석상에서 ‘씅코인 받기’를 누르면 매일 씅코인 ${STATUE_DAILY_COIN}개를 받아요`,
     when: ({ status }) => status.statue,
   },
   {
     id: 'minigameGate',
-    text: '미니게임을 한 판 마치면 북어를 받고, 친구 마을이 있으면 장식이 하나씩 생겨요',
+    text: '미니게임을 한 판 마치면 씅코인을 받고, 친구 마을이 있으면 장식이 하나씩 생겨요',
     when: ({ status }) => status.entrance !== null && !status.chased,
   },
   {
     id: 'friendVillage',
     text: '왼쪽 위 ‘우리 마을’ 칩을 누르면 마을이 얼마나 꾸며졌는지 볼 수 있어요',
-    when: ({ kind }) => kind === 'friend',
+    when: ({ kind, home }) => kind === 'friend' && home === null,
+  },
+  {
+    id: 'myroomDoor',
+    text: '여기가 마이룸이에요. 씅코인으로 가구를 사서 꾸미고 이웃을 초대해 보세요',
+    when: ({ kind, status }) => kind === 'friend' && status.portal === 'myroom',
+  },
+  {
+    id: 'homeEnter',
+    text: '마이룸에서는 같은 마을 이웃과 함께 놀 수 있어요. 메뉴의 ‘101동으로 나가기’로 돌아가요',
+    when: ({ home }) => home !== null,
+  },
+  {
+    id: 'homeEdit',
+    text: '오른쪽 위 ‘꾸미기’를 누르면 가구를 놓고 옮길 수 있어요. 가구는 ‘가구점’에서 사요',
+    when: ({ home }) => home === true,
   },
 ];

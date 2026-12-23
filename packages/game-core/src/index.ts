@@ -9,5 +9,7 @@ export * from './village';
 export * from './scores';
 export * from './statue';
 export * from './progressMerge';
+export * from './home';
+export * from './snacks';
 export { findPath } from './pathfinding';
 export * from './cat/brain';

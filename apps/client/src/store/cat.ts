@@ -1,4 +1,4 @@
-import { canClaimStatue, claimStatue } from '@psv/game-core';
+import { buyBugeo, canClaimStatue, claimStatue } from '@psv/game-core';
 import { isExclusiveInteraction, MAPS, type InteractionId, type MapId } from '@psv/shared';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
@@ -12,6 +12,7 @@ import {
   type MenuItem,
   type SceneStatus,
 } from './catFlow';
+import { openDoor, useHomeStore } from './home';
 import { useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
@@ -28,13 +29,13 @@ export interface CatFlowState {
   pending: InteractionId | null;
   /** 연타 UI. chase = 쫓기는 중 북어를 드린 뒤(실패해도 다시 할 수 있다) */
   patMash: { key: number; reason: 'pat' | 'bugeo' | 'chase' } | null;
-  /** 지금 맵의 석상에서 오늘 북어를 받을 수 있다 */
+  /** 지금 맵의 석상에서 오늘 씅코인을 받을 수 있다 */
   statueReady: boolean;
   /** 쫓기는 중 북어가 받아들여져 팡팡만 하면 되는 상태 */
   chasePatReady: boolean;
   /** 내가 쫓기기 시작한 시각(Date.now). 배너의 N일째가 여기서 센다 */
   chasedSince: number | null;
-  levelUp: { key: number; level: number; name: string; unlocked: string[]; bugeo: number } | null;
+  levelUp: { key: number; level: number; name: string; unlocked: string[]; coin: number } | null;
   gain: { key: number; amount: number } | null;
   /** 화면이 띄우고 비우는 짧은 안내 */
   toasts: readonly { key: number; text: string }[];
@@ -92,7 +93,16 @@ function refreshAction(): void {
     p !== null &&
     canClaimStatue(p, Date.now());
   useCatStore.setState({ statueReady });
-  const next = decideAction(status, { bugeo: p?.bugeo ?? 0, chasePatReady, statueReady });
+  // 꾸미는 동안에는 버튼 자리에 꾸미기 화면이 온다
+  const editing = useHomeStore.getState().editing;
+  const action = decideAction(status, {
+    bugeo: p?.bugeo ?? 0,
+    coin: p?.coin ?? 0,
+    chasePatReady,
+    statueReady,
+    kind: handle?.kind ?? 'public',
+  });
+  const next = editing ? null : action;
   if (!sameAction(next, useSandboxHud.getState().action)) useSandboxHud.setState({ action: next });
 }
 
@@ -145,7 +155,7 @@ function handleMessage(msg: CatMessage): void {
     else if (n.kind === 'gain') useCatStore.setState({ gain: { key: ++key, amount: n.amount } });
     else if (n.kind === 'levelUp')
       useCatStore.setState({
-        levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked, bugeo: n.bugeo },
+        levelUp: { key: ++key, level: n.level, name: n.name, unlocked: n.unlocked, coin: n.coin },
       });
     else {
       const chase = useCatStore.getState().status.chased;
@@ -175,7 +185,13 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () =
     useProgressStore.subscribe((now, prev) => {
       const a = now.progress;
       const b = prev.progress;
-      if (a?.bugeo !== b?.bugeo || a?.statueDay !== b?.statueDay) refreshAction();
+      if (a?.bugeo !== b?.bugeo || a?.coin !== b?.coin || a?.statueDay !== b?.statueDay)
+        refreshAction();
+    }),
+    useHomeStore.subscribe((now, prev) => {
+      if (now.editing === prev.editing) return;
+      if (now.editing) closeCatMenu();
+      refreshAction();
     }),
   ];
   return () => {
@@ -203,6 +219,9 @@ export function chooseInteraction(item: Pick<MenuItem, 'id' | 'kind'>): void {
     h.send('endExclusive', {});
     return;
   }
+  // 드릴 북어가 없으면 씅코인으로 하나 사서 드린다(거절되면 산 북어는 남는다)
+  if (item.id === 'giveBugeo')
+    useProgressStore.getState().update((p) => (p.bugeo > 0 ? p : (buyBugeo(p) ?? p)));
   if (item.kind === 'request' && isExclusiveInteraction(item.id)) {
     h.send('requestExclusive', { kind: item.id });
   } else {
@@ -247,20 +266,21 @@ export function pressSandboxAction(): void {
       useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
       return;
     case 'portal':
-      travel?.(action.map);
+      if (action.map === 'myroom') openDoor();
+      else travel?.(action.map);
       return;
     case 'statue':
-      takeStatueBugeo();
+      takeStatueCoin();
       return;
   }
 }
 
-function takeStatueBugeo(): void {
+function takeStatueCoin(): void {
   let gained = 0;
   useProgressStore.getState().update((p) => {
     const r = claimStatue(p, Date.now());
     gained = r.gained;
     return r.progress;
   });
-  if (gained > 0) pushToast(`이장님 석상이 북어를 주셨다! (+${gained})`);
+  if (gained > 0) pushToast(`이장님 석상이 씅코인을 주셨다! (+${gained})`);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bugeoReward } from '../rewards';
+import { coinReward } from '../rewards';
 import { createBot, type BotOptions } from './bots';
 import { createCourse } from './course';
 import { createFlee366Rules, daysOf, type Flee366Rules } from './rules';
@@ -71,8 +71,8 @@ describe('난이도(봇이 실제 틱으로 플레이)', () => {
     const casual = { reactMs: 300, jitterMs: 120, throwBelow: 9 };
     const beginner = report('30% 놓침', play(100, { ...casual, lapse: 0.3 }));
     const regular = report('10% 놓침', play(100, { ...casual, lapse: 0.1 }));
-    expect(bugeoReward('flee366', beginner.median)).toBeLessThanOrEqual(2);
-    expect(bugeoReward('flee366', regular.median)).toBeGreaterThanOrEqual(2);
+    expect(coinReward('flee366', beginner.median)).toBeLessThanOrEqual(2);
+    expect(coinReward('flee366', regular.median)).toBeGreaterThanOrEqual(2);
     expect(regular.past366).toBeGreaterThan(0.1);
     expect(regular.past366).toBeLessThan(0.7);
   });

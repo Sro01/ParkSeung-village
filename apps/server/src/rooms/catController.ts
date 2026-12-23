@@ -54,18 +54,22 @@ export class CatController {
   readonly #awaiting = new Map<string, ExclusiveInteractionId>();
   /** 지금 독점이 시작된 시각·종류(끝났을 때 친밀도를 줄지 정하려고) */
   #exclusiveStart: { kind: ExclusiveInteractionId; at: number } | null = null;
+  readonly #houseGuest: boolean;
 
+  /** houseGuest: 마이룸에 초대된 씅질이. 친밀도를 주지 않는다 */
   constructor(
     port: CatRoomPort,
     map: MapDef,
     rand: () => number,
     nowMs: number,
     seatedMaxMs?: number,
+    houseGuest = false,
   ) {
     this.#port = port;
+    this.#houseGuest = houseGuest;
     this.#day = dayKey(nowMs);
     this.#lastTickAt = nowMs;
-    this.brain = new CatBrain(map, this.#day, rand, seatedMaxMs);
+    this.brain = new CatBrain(map, this.#day, rand, seatedMaxMs, houseGuest);
     this.sync();
   }
 
@@ -123,6 +127,18 @@ export class CatController {
     this.brain.greet(publicId, nowMs);
   }
 
+  /** 집에서 배웅: 답을 기다리는 요청에 답하고, 안겨 있거나 앉아 있던 주민을 모두 놓아 준다 */
+  dismiss(nowMs: number): void {
+    this.answerExclusiveRequests([]);
+    for (const publicId of this.#port.state.players.keys()) this.playerLeft(publicId, nowMs);
+  }
+
+  /** 마이룸 배치가 바뀐 뒤 */
+  layoutChanged(): void {
+    this.brain.leaveDeadEnd();
+    this.sync();
+  }
+
   private rollDay(nowMs: number): void {
     const day = dayKey(nowMs);
     if (day === this.#day) return;
@@ -137,7 +153,8 @@ export class CatController {
     this.rollDay(nowMs);
     const player = this.#port.state.players.get(publicId);
     const playerId = this.#port.playerIdOf(publicId);
-    if (!player || playerId === undefined) return { ok: false, reason: 'busy' };
+    if (!player || playerId === undefined || !this.#port.state.catHere)
+      return { ok: false, reason: 'busy' };
     const def = INTERACTIONS[kind];
     if (player.level < def.minLevel) return { ok: false, reason: 'level' };
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.
@@ -181,6 +198,7 @@ export class CatController {
   }
 
   private grant(publicId: string, playerId: string, source: AffinitySource): void {
+    if (this.#houseGuest) return;
     if (!isDailyBonus(source)) {
       const key = `${playerId}:${source}`;
       this.#daily.set(key, (this.#daily.get(key) ?? 0) + 1);
@@ -240,6 +258,7 @@ export class CatController {
   }
 
   private greetNewcomers(players: readonly CatPlayerView[]): void {
+    if (this.#houseGuest) return;
     const cat = this.brain.pos;
     for (const view of players) {
       if (distance(view.pos, cat) > GREETING_RANGE) continue;

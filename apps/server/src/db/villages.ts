@@ -74,6 +74,16 @@ export function isVillageMember(db: Db, code: string, playerId: string): boolean
   );
 }
 
+/** 마지막으로 들어온 순서 */
+export function villageMemberIds(db: Db, code: string): string[] {
+  return db
+    .prepare<[string], { player_id: string }>(
+      'SELECT player_id FROM village_members WHERE code = ? ORDER BY joined_at DESC',
+    )
+    .all(code)
+    .map((r) => r.player_id);
+}
+
 export function villageCodesOf(db: Db, playerId: string): string[] {
   return db
     .prepare<[string], { code: string }>(

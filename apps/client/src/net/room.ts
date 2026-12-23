@@ -1,5 +1,6 @@
 import { Client } from '@colyseus/sdk';
 import {
+  homeLayoutSchema,
   normalizeCode,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_REPLACED,
@@ -14,6 +15,7 @@ import {
   type Gender,
   type JoinOptions,
   type MapId,
+  type PlacedFurniture,
   type RoomJoinError,
   type RoomKind,
   type ServerMessages,
@@ -67,6 +69,15 @@ export interface RoomStateView {
   decorations: Iterable<string>;
   revealed: boolean;
   channelLabel: string;
+  // 아래 넷은 마이룸이 없던 서버의 방에는 없다
+  /** 주인이 방에 있으면 그 공개 id, 아니면 '' */
+  homeOwner?: string;
+  /** 주인 닉네임. 마이룸이 아니면 '' */
+  homeOwnerName?: string;
+  /** 가구 배치 JSON(PlacedFurniture[]) */
+  homeLayout?: string;
+  /** 씅질이가 이 방에 있다(마이룸은 초대 전 false) */
+  catHere?: boolean;
 }
 
 /** on(name, cb)로 받는 방 상태 변화. 위치 변화는 여기로 오지 않는다(sample로 읽는다) */
@@ -81,6 +92,10 @@ export interface RoomStateEvents {
   decorations: readonly string[];
   revealed: boolean;
   channelLabel: string;
+  homeOwner: string;
+  homeOwnerName: string;
+  homeLayout: readonly PlacedFurniture[];
+  catHere: boolean;
   /** 내 공개 id. 새로 입장해 방을 갈아타면 바뀐다 */
   self: string;
 }
@@ -107,6 +122,8 @@ export interface RoomHandle {
   readonly map: MapId;
   /** 친구 마을 정규화 코드(공개 채널은 null) */
   readonly code: string | null;
+  /** 들어간 집(homeId). null = 내 집이거나 마이룸이 아님 */
+  readonly home: string | null;
   /** 내 공개 id(= 방 상태 players의 키) */
   readonly sessionId: string;
   readonly state: RoomStateView;
@@ -169,7 +186,14 @@ function roomCode(opts: JoinOptions): string | null {
 }
 
 function saveToken(token: string, opts: JoinOptions): void {
-  writeToken({ token, kind: opts.kind, map: opts.map, code: roomCode(opts), savedAt: Date.now() });
+  writeToken({
+    token,
+    kind: opts.kind,
+    map: opts.map,
+    code: roomCode(opts),
+    home: opts.home ?? null,
+    savedAt: Date.now(),
+  });
 }
 
 export function joinFailureOf(e: unknown): JoinFailure {
@@ -228,7 +252,8 @@ async function connect(opts: JoinOptions): Promise<SdkRoom> {
     saved &&
     saved.kind === opts.kind &&
     saved.map === opts.map &&
-    saved.code === roomCode(opts)
+    saved.code === roomCode(opts) &&
+    (saved.home ?? null) === (opts.home ?? null)
   ) {
     try {
       return await getClient().reconnect<RoomStateView>(saved.token);
@@ -287,6 +312,17 @@ const catView = (c: CatView): CatView => ({
 });
 const catKey = (c: CatView) => `${c.state}\u0000${c.targetId}\u0000${c.mood}`;
 
+function parseLayout(json: string): readonly PlacedFurniture[] {
+  try {
+    return homeLayoutSchema.safeParse(JSON.parse(json)).data ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** 값이 하나인 방 상태 칸: 바뀔 때만 알리고 늦게 구독해도 지금 값을 준다 */
+type ScalarName = 'revealed' | 'channelLabel' | 'homeOwner' | 'homeOwnerName' | 'catHere';
+
 type Listener = (value: never) => void;
 
 /**
@@ -311,8 +347,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let cat: { view: CatView; key: string } | null = null;
   let decorations: readonly string[] = [];
   let decorationsKey = '';
-  let revealed = false;
-  let channelLabel = '';
+  const scalars = new Map<string, unknown>();
+  let layoutJson = '';
+  let layout: readonly PlacedFurniture[] = [];
 
   const stateListeners = new Map<keyof RoomStateEvents, Set<Listener>>();
   const eventListeners = new Map<string, Set<Listener>>();
@@ -322,6 +359,16 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
 
   function emit<K extends keyof RoomStateEvents>(name: K, value: RoomStateEvents[K]): void {
     for (const cb of stateListeners.get(name) ?? []) (cb as (v: RoomStateEvents[K]) => void)(value);
+  }
+
+  function syncScalar<K extends ScalarName>(
+    name: K,
+    value: RoomStateEvents[K],
+    first: boolean,
+  ): void {
+    if (!first && scalars.get(name) === value) return;
+    scalars.set(name, value);
+    emit(name, value);
   }
 
   function setStatus(next: ConnectionStatus, reason?: CloseReason): void {
@@ -373,13 +420,16 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       decorationsKey = dKey;
       emit('decorations', decorations);
     }
-    if (firstState || s.revealed !== revealed) {
-      revealed = s.revealed;
-      emit('revealed', revealed);
-    }
-    if (firstState || s.channelLabel !== channelLabel) {
-      channelLabel = s.channelLabel;
-      emit('channelLabel', channelLabel);
+    syncScalar('revealed', s.revealed, firstState);
+    syncScalar('channelLabel', s.channelLabel, firstState);
+    syncScalar('homeOwner', s.homeOwner ?? '', firstState);
+    syncScalar('homeOwnerName', s.homeOwnerName ?? '', firstState);
+    syncScalar('catHere', s.catHere ?? true, firstState);
+    const json = s.homeLayout ?? '[]';
+    if (firstState || json !== layoutJson) {
+      layoutJson = json;
+      layout = parseLayout(json);
+      emit('homeLayout', layout);
     }
   }
 
@@ -515,6 +565,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     kind: opts.kind,
     map: opts.map,
     code: roomCode(opts),
+    home: opts.home ?? null,
     get sessionId() {
       return room.sessionId;
     },
@@ -545,8 +596,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       if (seenState) {
         if (name === 'cat' && cat) replay(cat.view);
         if (name === 'decorations') replay(decorations);
-        if (name === 'revealed') replay(revealed);
-        if (name === 'channelLabel') replay(channelLabel);
+        if (name === 'homeLayout') replay(layout);
+        if (scalars.has(name)) replay(scalars.get(name) as RoomStateEvents[ScalarName]);
       }
       return () => set.delete(cb as Listener);
     },

@@ -149,7 +149,7 @@ export function Onboarding() {
             <NicknameField value={nickname} onChange={setNickname} />
             <GenderPicker value={gender} onChange={setGender} />
             <p className="text-caption font-medium text-fg-mute break-keep [@media(max-height:340px)]:hidden">
-              처음엔 기본 긴팔·긴바지를 입어요. 옷은 북어로 바꿀 수 있어요.
+              처음엔 기본 긴팔·긴바지를 입어요. 옷은 씅코인으로 바꿀 수 있어요.
             </p>
             <GameButton type="submit" size="lg" disabled={!ready} className="mt-1">
               시작하기
