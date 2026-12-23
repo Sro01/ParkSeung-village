@@ -97,6 +97,20 @@ test('세로 화면이면 가로로 돌리라는 안내가 뜬다', async ({ pag
   await expect(notice).toBeVisible();
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(notice).toBeHidden();
+
+  // 대화상자를 연 채 돌려도 안내가 그 위를 덮는다
+  await page.getByLabel('닉네임').fill('돌린주민');
+  await page.getByRole('button', { name: '남자' }).tap();
+  await page.getByRole('button', { name: '시작하기' }).tap();
+  await page.getByRole('button', { name: '설정', exact: true }).tap();
+  await expect(page.getByRole('dialog', { name: '설정' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(notice).toBeVisible();
+  const onTop = await notice.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+  });
+  expect(onTop).toBe(true);
 });
 
 test('노치·홈 바 영역에 버튼과 제목이 들어가지 않는다', async ({ page }) => {

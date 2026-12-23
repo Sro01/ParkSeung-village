@@ -48,10 +48,10 @@ export function App() {
     const removeGuards = installMobileGuards(root);
     // 전체화면 요청은 사용자 활성화가 필요하고 터치에서는 pointerup이 그 시점이다
     const onFirstTap = () => void requestLandscapeFullscreen();
-    root.addEventListener('pointerup', onFirstTap, { once: true });
+    document.addEventListener('pointerup', onFirstTap, { once: true });
     return () => {
       removeGuards();
-      root.removeEventListener('pointerup', onFirstTap);
+      document.removeEventListener('pointerup', onFirstTap);
     };
   }, []);
 
@@ -94,17 +94,22 @@ export function App() {
           {screen === 'collection' && <Collection />}
         </main>
         <Settings />
-        {isPortrait(size) && <RotateNotice />}
         <PwaHint />
-        <StaleBuildNotice />
         {DevTuningPanel && (
           <Suspense fallback={null}>
             <DevTuningPanel />
           </Suspense>
         )}
       </div>
-      {/* 고정 위치 루트가 쌓임 맥락을 만들어 그 안의 토스트는 대화상자 덮개 밑에 깔리므로 body로 뺀다 */}
-      {createPortal(<GameToaster />, document.body)}
+      {/* 고정 위치 루트가 쌓임 맥락을 만들어 그 안에 두면 body에 붙는 시트·대화상자 밑에 깔리므로 body로 뺀다 */}
+      {createPortal(
+        <>
+          {isPortrait(size) && <RotateNotice />}
+          <StaleBuildNotice />
+          <GameToaster />
+        </>,
+        document.body,
+      )}
     </>
   );
 }
@@ -125,7 +130,7 @@ function useDevMinigameLink() {
 
 function RotateNotice() {
   return (
-    <div className="safe-top safe-right safe-bottom safe-left fixed inset-0 z-(--z-rotate) flex flex-col items-center justify-center gap-3 bg-panel text-fg">
+    <div className="pointer-events-auto safe-top safe-right safe-bottom safe-left fixed inset-0 z-(--z-rotate) flex flex-col items-center justify-center gap-3 bg-panel text-fg">
       <div className="flex size-20 items-center justify-center rounded-panel border border-line bg-panel-item">
         <Smartphone className="size-10 rotate-90" aria-hidden />
       </div>

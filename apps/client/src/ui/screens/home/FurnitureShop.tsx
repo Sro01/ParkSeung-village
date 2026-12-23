@@ -33,7 +33,7 @@ export function FurnitureShop() {
     <Sheet open={open} onOpenChange={setShopOpen}>
       <SheetContent
         title="가구점"
-        className="w-[calc(min(26rem,calc(var(--app-w,100vw)*0.52))+var(--safe-right))]"
+        className="w-[calc(clamp(21rem,calc(var(--app-w,100vw)*0.52),26rem)+var(--safe-right))]"
       >
         <Shelves />
       </SheetContent>

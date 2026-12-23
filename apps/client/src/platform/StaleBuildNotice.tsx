@@ -12,7 +12,7 @@ export function StaleBuildNotice() {
     <div
       role="alertdialog"
       aria-labelledby="stale-build-title"
-      className="safe-top safe-right safe-bottom safe-left fixed inset-0 z-(--z-rotate) flex flex-col items-center justify-center gap-3 bg-panel/95 text-fg"
+      className="pointer-events-auto safe-top safe-right safe-bottom safe-left fixed inset-0 z-(--z-rotate) flex flex-col items-center justify-center gap-3 bg-panel/95 text-fg"
     >
       <p id="stale-build-title" className="text-title font-extrabold">
         새 버전이 나왔어요
