@@ -337,18 +337,6 @@ describe('떠 있는 버튼(data-drag-through)', () => {
     expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
   });
 
-  it('조이스틱을 쥔 채 다른 손가락으로 누르면 click이 오지 않아도 한 번 눌리고 이동은 이어진다', () => {
-    pointer('pointerdown', { id: 1, x: 100, y: 300, target, primary: true });
-    pointer('pointermove', { id: 1, x: 100 + JOYSTICK_MAX_RADIUS * 2, y: 300 });
-    pointer('pointerdown', { id: 2, x: 600, y: 200, target: button });
-    pointer('pointerup', { id: 2, x: 600, y: 200 });
-    expect(onClick).toHaveBeenCalledTimes(1);
-    // 브라우저가 click을 내더라도 두 번 눌리지 않는다
-    click();
-    expect(onClick).toHaveBeenCalledTimes(1);
-    expect(stream.move.x).toBeCloseTo(1, 10);
-  });
-
   it('버튼 위에서 굴린 휠도 줌이 된다', () => {
     button.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }));
     expect(stream.zoom).toBeGreaterThan(1);

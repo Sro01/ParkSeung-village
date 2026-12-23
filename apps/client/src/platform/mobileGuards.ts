@@ -1,3 +1,5 @@
+import { installMultiTouchTap } from './multiTouchTap';
+
 function isEditable(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -35,8 +37,10 @@ export function installMobileGuards(root: HTMLElement): () => void {
   const opts: AddEventListenerOptions = { passive: false };
   for (const [type, fn] of docListeners) document.addEventListener(type, fn, opts);
   for (const [type, fn] of rootListeners) root.addEventListener(type, fn, opts);
+  const removeTap = installMultiTouchTap();
 
   return () => {
+    removeTap();
     for (const [type, fn] of docListeners) document.removeEventListener(type, fn, opts);
     for (const [type, fn] of rootListeners) root.removeEventListener(type, fn, opts);
   };

@@ -1,4 +1,5 @@
 import type { Vec2 } from '@psv/shared';
+import { TAP_SLOP_PX } from '@/platform/multiTouchTap';
 import { dragToCameraDelta } from './cameraDrag';
 import { createJoystickView, joystickVector } from './joystick';
 import { ACT_KEYS, MINIMAP_KEY, MOVE_KEYS, isTypingTarget, keysToMove } from './keyboard';
@@ -25,8 +26,6 @@ export interface ActionStream {
 export const UI_ATTR = 'data-ui';
 /** 화면 가운데에 떠 있는 버튼의 표시: 짧게 누르면 그 버튼, 끌면 빈 화면에서 시작한 것처럼 조이스틱·카메라가 된다. */
 export const DRAG_THROUGH_ATTR = 'data-drag-through';
-// 이보다 움직이면 누른 것이 아니라 끈 것이다
-const TAP_SLOP_PX = 8;
 
 // 이 요소들 위에서 시작한 포인터는 표시가 없어도 그 요소의 것이다(클릭이 버튼에 닿아야 한다)
 const INTERACTIVE = `[${UI_ATTR}], button, a[href], input, textarea, select, label, summary, [role="button"], [role="tab"], [role="link"], [role="slider"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])`;
@@ -71,7 +70,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   // 핀치가 끝나고 남은 손가락: 떨어질 때까지 아무것도 하지 않는다(시점이 튀지 않게)
   let rest: Drag | null = null;
   // DRAG_THROUGH 버튼을 누른 채 아직 끌지 않은 포인터
-  const presses = new Map<number, Drag & { button: HTMLElement }>();
+  const presses = new Map<number, Drag>();
   // 버튼에서 시작해 끈 뒤에도 브라우저에 따라 그 버튼에 click이 온다. 다음에 다시 누를 때까지 막는다
   let swallowClick = false;
   let yaw = 0;
@@ -162,10 +161,9 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       rest = null;
       presses.clear();
     }
-    const button = dragThrough(e.target);
-    if (button) {
+    if (dragThrough(e.target)) {
       swallowClick = false;
-      presses.set(drag.id, { ...drag, button });
+      presses.set(drag.id, drag);
       return;
     }
     // 오른쪽 버튼을 누른 채 곁에 두 번째 손가락을 대면 핀치다
@@ -210,13 +208,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   };
 
   const onPointerEnd = (e: PointerEvent) => {
-    const press = presses.get(e.pointerId);
     presses.delete(e.pointerId);
-    // 조이스틱을 쥔 채 다른 손가락으로 누르면 브라우저가 click을 내지 않는다(mobileGuards가 여러 손가락 터치를 막는다)
-    if (press && !press.mouse && !e.isPrimary && e.type === 'pointerup') {
-      swallowClick = true;
-      press.button.click();
-    }
     if (joystick?.id === e.pointerId) endJoystick();
     if (look?.id === e.pointerId) look = null;
     if (rest?.id === e.pointerId) rest = null;
