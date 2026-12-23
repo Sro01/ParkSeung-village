@@ -1,5 +1,5 @@
 import { buyBugeo, canClaimStatue, claimStatue } from '@psv/game-core';
-import { isExclusiveInteraction, MAPS, type InteractionId, type MapId } from '@psv/shared';
+import { isExclusiveInteraction, MAPS, type InteractionId, type PortalMap } from '@psv/shared';
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
@@ -15,7 +15,8 @@ import {
   type MenuItem,
   type SceneStatus,
 } from './catFlow';
-import { openDoor, toggleLight, useHomeStore } from './home';
+import { leaveHome, toggleLight, useHomeStore } from './home';
+import { closeHouseWindows, houseActionAt, pressHouse, useHouseStore } from './house';
 import { pressFloat, setFloatHandler, useSandboxHud, type FloatAction } from './hud';
 import { useProgressStore } from './progress';
 import { useRoomStore } from './roomState';
@@ -67,7 +68,7 @@ const DAY_CHECK_MS = 1000;
 
 let handle: RoomHandle | null = null;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
-let travel: ((map: MapId) => void) | null = null;
+let travel: ((map: PortalMap) => void) | null = null;
 let key = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -87,7 +88,7 @@ export function takeCatToasts(): { key: number; text: string }[] {
   return [...toasts];
 }
 
-/** 버튼 상태를 다시 정한다(씬 상태·북어 수·석상 받은 날·추격 팡팡 준비가 바뀔 때) */
+/** 버튼 상태를 다시 정한다(씬 상태·씅코인·가진 것·석상 받은 날·추격 팡팡 준비·집 주민이 바뀔 때) */
 function refreshAction(): void {
   const { status, chasePatReady } = useCatStore.getState();
   const p = useProgressStore.getState().progress;
@@ -104,7 +105,8 @@ function refreshAction(): void {
     coin: p?.coin ?? 0,
     chasePatReady,
     statueReady,
-    kind: handle?.kind ?? 'public',
+    house: status.house === null ? null : houseActionAt(status.house),
+    claiming: useHouseStore.getState().claiming !== null,
   });
   const next = editing ? null : action;
   if (!sameAction(next, useSandboxHud.getState().action)) useSandboxHud.setState({ action: next });
@@ -129,6 +131,8 @@ export function setSceneStatus(status: SceneStatus): void {
   // 씅질이가 멀어지거나 북어를 요구하시면 메뉴를 닫는다(버튼이 "북어 드리기"로 바뀐다)
   if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased))
     patch.menuOpen = false;
+  // 문 앞을 떠났거나 씅질이부터 달래야 하면 집 목록·확인 창도 닫는다
+  if (status.house !== prev.status.house || status.demandedMe || status.chased) closeHouseWindows();
   useCatStore.setState(patch);
   refreshAction();
 }
@@ -136,14 +140,15 @@ export function setSceneStatus(status: SceneStatus): void {
 /** 큰 행동 버튼을 누를 수 없는 때(시트·대화상자가 덮었거나 연타·연출·이동 중) */
 function actionCovered(): boolean {
   const hud = useSandboxHud.getState();
-  const home = useHomeStore.getState();
+  const { listed, confirm } = useHouseStore.getState();
   return (
     hud.reveal !== null ||
     hud.travel !== null ||
     hud.menuOpen ||
     hud.villageOpen ||
-    home.shopOpen ||
-    home.doorOpen ||
+    useHomeStore.getState().shopOpen ||
+    listed !== null ||
+    confirm !== null ||
     useSessionStore.getState().settingsOpen ||
     useCatStore.getState().patMash !== null
   );
@@ -161,7 +166,14 @@ function floatsCovered(): boolean {
   );
 }
 
-const COVER_STORES = [useSandboxHud, useHomeStore, useSessionStore, useCatStore, useRoomStore];
+const COVER_STORES = [
+  useSandboxHud,
+  useHomeStore,
+  useHouseStore,
+  useSessionStore,
+  useCatStore,
+  useRoomStore,
+];
 
 function onCoverChange(cb: () => void): () => void {
   const offs = COVER_STORES.map((store) => store.subscribe(cb));
@@ -228,7 +240,7 @@ function handleMessage(msg: CatMessage): void {
 }
 
 /** 방에 들어가면(`@/store/room`의 bind) 서버 메시지를 이 흐름에 잇는다. 반환값은 해제 */
-export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () => void {
+export function bindCatFlow(h: RoomHandle, travelTo: (map: PortalMap) => void): () => void {
   handle = h;
   travel = travelTo;
   setFloatHandler(runFloat);
@@ -244,7 +256,20 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () =
     useProgressStore.subscribe((now, prev) => {
       const a = now.progress;
       const b = prev.progress;
-      if (a?.bugeo !== b?.bugeo || a?.coin !== b?.coin || a?.statueDay !== b?.statueDay)
+      if (
+        a?.bugeo !== b?.bugeo ||
+        a?.coin !== b?.coin ||
+        a?.ownedItems !== b?.ownedItems ||
+        a?.statueDay !== b?.statueDay
+      )
+        refreshAction();
+    }),
+    useHouseStore.subscribe((now, prev) => {
+      if (
+        now.residents !== prev.residents ||
+        now.homeId !== prev.homeId ||
+        now.claiming !== prev.claiming
+      )
         refreshAction();
     }),
     useHomeStore.subscribe((now, prev) => {
@@ -334,8 +359,11 @@ export function pressSandboxAction(): void {
       useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
       return;
     case 'portal':
-      if (action.map === 'myroom') openDoor();
+      if (handle?.map === 'myroom') leaveHome();
       else travel?.(action.map);
+      return;
+    case 'house':
+      pressHouse(action.house);
       return;
     case 'statue':
       takeStatueCoin();

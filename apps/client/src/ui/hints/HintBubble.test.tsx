@@ -177,27 +177,34 @@ describe('처음 안내 말풍선', () => {
     tap();
     expect(shown()).toBe(textOf('friendVillage'));
     tap();
+    expect(shown()).toBe(textOf('houseDoor'));
+    tap();
     status({ entrance: 'flee366' });
     expect(shown()).toBe(textOf('minigameGate'));
   });
 
-  test('101동 현관 안내는 친구 마을에서만 뜬다', () => {
+  test('집을 살 수 있다는 안내는 친구 마을에 들어가면 문 앞에 가지 않아도 뜬다', () => {
     usePrefsStore.setState({ seenHints: ['firstEnter', 'friendVillage'] });
     render(<HintBubble />);
-    status({ portal: 'myroom' });
     expect(shown()).toBeNull();
     act(() => useRoomStore.setState({ kind: 'friend' }));
-    expect(shown()).toBe(textOf('myroomDoor'));
+    expect(shown()).toBe(textOf('houseDoor'));
   });
 
   test('집 안에서는 마을 안내 대신 집 안내가 뜨고, 꾸미기 안내는 주인에게만 뜬다', () => {
     useRoomStore.setState({ kind: 'friend' });
-    useHomeStore.setState({ room: { mine: false, ownerName: '츄르', catHere: false } });
+    useHomeStore.setState({
+      room: { homeId: 'b', mine: false, ownerName: '츄르', catHere: false },
+    });
     render(<HintBubble />);
     expect(shown()).toBe(textOf('homeEnter'));
     tap();
     expect(shown()).toBeNull();
-    act(() => useHomeStore.setState({ room: { mine: true, ownerName: '나', catHere: false } }));
+    act(() =>
+      useHomeStore.setState({
+        room: { homeId: 'me', mine: true, ownerName: '나', catHere: false },
+      }),
+    );
     expect(shown()).toBe(textOf('homeEdit'));
     tap();
     const chair = {

@@ -25,13 +25,12 @@ import {
   type PlacedFurniture,
   type Vec2,
 } from '@psv/shared';
-import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
 import { hiss, meow, purr, setListener } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow, createDefaultLights } from '../engine';
 import { createCameraZoom, createFollowCamera } from '../followCamera';
-import { createRoomDoor } from '../home/roomDoor';
 import { getStage } from '../stage';
 import {
   RESIDENT_LABEL_HEIGHT,
@@ -63,6 +62,7 @@ import {
   INTERACTION_CLIPS,
   entranceNear,
   floatsNear,
+  houseNear,
   portalNear,
   portalOpen,
   sameFloats,
@@ -86,7 +86,7 @@ export interface SandboxLook {
 export interface SandboxHooks extends HomeEditHooks {
   /** 화면이 샌드박스이고 대화상자가 닫혀 있다 → 이동·행동 키를 받는다 */
   isActive(): boolean;
-  /** 내 주변 상태(입구·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
+  /** 내 주변 상태(입구·집·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
   setStatus(status: SceneStatus): void;
   /** 가까운 물건 위에 띄울 버튼(가까운 순). 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
@@ -161,8 +161,6 @@ const START_YAW: Readonly<Record<MapId, number>> = {
 };
 // 방이 좁아 마을만큼 멀어지면 벽 밖에서 보게 된다(저장된 줌은 그대로 둔다)
 const HOME_MAX_DISTANCE = 7;
-// 현관문은 포털 북쪽 화단에 등을 붙여 세운다
-const ROOM_DOOR_OFFSET_Z = -2;
 // 가까운 자리·스위치는 매 프레임 찾을 만큼 빨리 바뀌지 않는다
 const FLOAT_CHECK_MS = 100;
 const NO_FLOATS: readonly FloatSpot[] = [];
@@ -200,7 +198,8 @@ export async function createSandbox(
         }))
       : null;
   const loads = await Promise.allSettled([
-    homeLoad?.then((h) => h.view) ?? buildMap(engine, map),
+    homeLoad?.then((h) => h.view) ??
+      buildMap(engine, map, { housePlates: handle.kind === 'friend' }),
     createResidentView(look.gender, look.outfit),
     createCatView(),
   ] as const);
@@ -226,12 +225,6 @@ export async function createSandbox(
   const myShadow = createBlobShadow(0.4);
   const marks = createBiteMarkLayer();
   scene.add(lights, mapView.root, avatars.root, me.root, myShadow, cat.root);
-  for (const portal of map.portals) {
-    if (portal.to !== 'myroom') continue;
-    const door = createRoomDoor();
-    door.position.set(portal.at.x, groundHeight(map, portal.at), portal.at.z + ROOM_DOOR_OFFSET_Z);
-    scene.add(door);
-  }
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
@@ -527,6 +520,7 @@ export async function createSandbox(
       portalVisible = portalOpen(handle.kind, map.id, r);
       mapView.setPortalVisible(portalVisible);
     }),
+    handle.on('residents', (residents) => mapView.setResidents(residents)),
     handle.on('catHere', (here) => {
       catHere = here;
       cat.root.visible = here;
@@ -804,6 +798,7 @@ export async function createSandbox(
     sample.entrance = entranceNear(map, pos);
     sample.statue = statueNear(map, pos);
     sample.portal = portalVisible ? portalNear(map, pos) : null;
+    sample.house = houseNear(map, pos);
     sample.nearCat = info !== undefined && cp !== null && near(INTERACT_RANGE);
     sample.demandedMe = info?.state === 'demand' && selfId !== null && info.targetId === selfId;
     sample.chased = chased;
@@ -837,6 +832,7 @@ export async function createSandbox(
         cat,
         mapView.fader,
         () => floats,
+        mapView.root,
         () =>
           home
             ? {
@@ -933,6 +929,8 @@ interface SandboxProbe {
   cameraDistance: number;
   /** 지금 반투명한 소품 수 */
   ghosts: number;
+  /** 보이는 문패 수. null = 집을 분양하지 않는 맵·채널 */
+  housePlates: number | null;
   /** 마이룸에 보이는 것 */
   home: {
     layout: readonly PlacedFurniture[];
@@ -945,6 +943,12 @@ interface SandboxProbe {
 const serverSeat = (handle: RoomHandle): string | null =>
   handle.state.players.get(handle.sessionId)?.seat || null;
 
+const shownPlates = (mapRoot: Object3D): number | null =>
+  mapRoot
+    .getObjectByName('HousePlates')
+    ?.getObjectsByProperty('name', 'HousePlate')
+    .filter((o) => o.visible).length ?? null;
+
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
 function exposeForE2e(
   pose: { x: number; z: number; ry: number },
@@ -954,6 +958,7 @@ function exposeForE2e(
   cat: { readonly clip: string },
   fader: { readonly ghostCount: number },
   floats: () => readonly FloatSpot[],
+  mapRoot: Object3D,
   home: () => SandboxProbe['home'],
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
@@ -973,6 +978,7 @@ function exposeForE2e(
     floats: floats(),
     cameraDistance: zoom.distance,
     ghosts: fader.ghostCount,
+    housePlates: shownPlates(mapRoot),
     home: home(),
   });
   w.__psvSandbox = read;

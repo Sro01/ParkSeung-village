@@ -1,4 +1,4 @@
-import { CHASE_GIVEUP_MS, STATUE_DAILY_COIN, type RoomKind } from '@psv/shared';
+import { CHASE_GIVEUP_MS, HOUSE_PRICE, STATUE_DAILY_COIN, type RoomKind } from '@psv/shared';
 import type { SceneStatus } from '@/store/catFlow';
 
 export interface HintContext {
@@ -55,13 +55,14 @@ export const HINTS: readonly Hint[] = [
     when: ({ kind, home }) => kind === 'friend' && home === null,
   },
   {
-    id: 'myroomDoor',
-    text: '여기가 마이룸이에요. 씅코인으로 가구를 사서 꾸미고 이웃을 초대해 보세요',
-    when: ({ kind, status }) => kind === 'friend' && status.portal === 'myroom',
+    id: 'houseDoor',
+    text: `빈집 문 앞에 가면 씅코인 ${HOUSE_PRICE}개로 내 집을 살 수 있어요. 문패가 걸린 집은 이웃집이라 놀러 갈 수 있어요`,
+    // 빈집에는 표시가 없어 문 앞에 가 보기 전에 알린다
+    when: ({ kind, home }) => kind === 'friend' && home === null,
   },
   {
     id: 'homeEnter',
-    text: '마이룸에서는 같은 마을 이웃과 함께 놀 수 있어요. 메뉴의 ‘101동으로 나가기’로 돌아가요',
+    text: '마이룸에서는 같은 마을 이웃과 함께 놀 수 있어요. 문이나 메뉴의 ‘박승마을로 나가기’로 돌아가요',
     when: ({ home }) => home !== null,
   },
   {

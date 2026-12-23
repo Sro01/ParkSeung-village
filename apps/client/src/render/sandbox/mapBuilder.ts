@@ -28,6 +28,7 @@ import {
   PROP_FOOTPRINTS,
   VILLAGE_DECORATIONS,
   groundHeight,
+  type HouseResident,
   type MapDef,
   type MapProp,
   type SurfaceKind,
@@ -36,6 +37,7 @@ import {
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
+import { createHousePlates } from './housePlates';
 import { PROP_FADES } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
 import {
@@ -64,6 +66,8 @@ export interface MapView {
   decoration(id: string): Object3D | undefined;
   /** 포털 표지판·바닥 표시. 처음엔 숨겨져 있다 */
   setPortalVisible(visible: boolean): void;
+  /** 집에 사는 사람이 바뀌면 문패를 바꾼다. 문패 없이 만든 맵이면 아무 일도 하지 않는다 */
+  setResidents(residents: readonly HouseResident[]): void;
   /** 카메라를 가리는 소품·장식을 반투명하게 한다. 매 프레임 update를 부르고, 해제는 이 뷰의 dispose가 한다 */
   readonly fader: PropFader;
   /** 사람이 탄 그네 자리(SeatSpot.key) 전부. 바뀔 때만 부른다. 빠진 자리는 흔들림이 잦아든다 */
@@ -461,7 +465,12 @@ function markerMaterial(color: string): MeshBasicMaterial {
 
 // ---------- 조립 ----------
 
-export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
+export async function buildMap(
+  engine: Engine,
+  map: MapDef,
+  /** housePlates = 주인이 있는 집에 문패와 문 앞 표시를 단다(집을 분양하는 친구 마을에서만) */
+  { housePlates = false }: { housePlates?: boolean } = {},
+): Promise<MapView> {
   const url = propsUrl(map);
   const [gltf, photo] = await Promise.all([
     acquireProps(url),
@@ -539,6 +548,17 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
     return { parent, blockers: blockersOf(parent, parts), parts };
   });
 
+  const plates =
+    housePlates && map.houses.length > 0
+      ? createHousePlates(map, { geometry: markerGeo, material: portalMat }, anisotropy)
+      : null;
+  if (plates) {
+    root.add(plates.root);
+    // 집 소품은 집 번호와 같은 순서다. 문패는 없을 때도 있어 가리는 것(blockers)에는 넣지 않는다
+    const houseProps = map.props.filter((p) => p.kind.startsWith('house_'));
+    houseProps.forEach((p, i) => fadeParts.get(p)?.push(...(plates.parts[i] ?? [])));
+  }
+
   // 장식: glb 노드를 복제해 자리에 두고 숨겨 둔다(몸통 재질만 Lambert로 바꾼다)
   const decorations = new Map<string, Object3D>();
   const decoGroup = new Group();
@@ -585,6 +605,9 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
     setPortalVisible(visible) {
       portalGroup.visible = visible;
     },
+    setResidents(residents) {
+      plates?.setResidents(residents);
+    },
     setSwingRiders: (keys) => swings.setRiders(keys),
     swingSeat: (key, out) => swings.seat(key, out),
     update(dtMs) {
@@ -598,6 +621,7 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
       if (disposed) return;
       disposed = true;
       fader.dispose();
+      plates?.dispose();
       // 숨긴 장식·포털도 root 아래에 있어 함께 해제된다. glb 원본 지오메트리는 공유 표시라 건너뛴다
       disposeObject(root);
       markerGeo.dispose();

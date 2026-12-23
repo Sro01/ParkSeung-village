@@ -26,7 +26,7 @@ import { createDefaultLights } from '../engine';
 import { addCatFace, BLACK_CAT, ShapeKit } from './shapeKit';
 
 // 기본 조명(반구광 + 해)에서 윗면이 하얗게 날아가지 않을 밝기
-export const LIT_GAIN = 0.68;
+const LIT_GAIN = 0.68;
 
 const WOOD = '#c98d55';
 const WOOD_LIGHT = '#e2b27a';

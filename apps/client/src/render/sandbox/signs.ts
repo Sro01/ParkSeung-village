@@ -257,7 +257,20 @@ function paintSign(ctx: CanvasRenderingContext2D, plan: SignPlan): void {
  * anisotropy는 비스듬히 보는 간판이 뭉개지지 않게.
  */
 export function createSignTexture(spec: SignSpec, anisotropy: number): CanvasTexture {
-  const canvas = document.createElement('canvas');
+  const texture = new CanvasTexture(drawSign(document.createElement('canvas'), spec));
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+
+/** createSignTexture가 만든 텍스처의 글자를 바꾼다. 캔버스 크기가 그대로이게 aspect는 같아야 한다 */
+export function redrawSign(texture: CanvasTexture, spec: SignSpec): void {
+  drawSign(texture.image as HTMLCanvasElement, spec);
+  texture.needsUpdate = true;
+}
+
+function drawSign(canvas: HTMLCanvasElement, spec: SignSpec): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   const measure: MeasureText = (text, size) => {
     if (!ctx) return Array.from(text).length * size;
@@ -268,9 +281,5 @@ export function createSignTexture(spec: SignSpec, anisotropy: number): CanvasTex
   canvas.width = plan.width;
   canvas.height = plan.height;
   if (ctx) paintSign(ctx, plan);
-  const texture = new CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.colorSpace = SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-  return texture;
+  return canvas;
 }

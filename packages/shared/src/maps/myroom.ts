@@ -22,7 +22,7 @@ export const MYROOM_MAP: MapDef = {
   decorationSlots: [],
   statue: null,
   props: [],
-  portals: [{ to: 'dong101', at: { x: 6, z: 8.4 }, radius: 1.1 }],
+  portals: [{ to: 'parkseung', at: { x: 6, z: 8.4 }, radius: 1.1 }],
   houses: [],
   surfaces: [],
 };

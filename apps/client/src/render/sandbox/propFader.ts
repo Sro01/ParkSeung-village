@@ -33,6 +33,8 @@ export interface FadePart {
   readonly flat: boolean;
   /** 원본을 숨기거나 정확히 되돌린다 */
   setHidden(hidden: boolean): void;
+  /** 지금 있는지(주인이 없는 집의 문패는 없다). 없으면 늘 있다 */
+  present?(): boolean;
 }
 
 /** 통째로 반투명해지는 단위(소품 하나) */
@@ -98,7 +100,7 @@ interface Slot {
   /** 이어서 가리지 않은 판정 수 */
   clears: number;
   opacity: number;
-  ghosts: Mesh[];
+  ghosts: { mesh: Mesh; part: FadePart }[];
   /** 지금 target이 쓰는 유령 재질 */
   active: Material[];
   /** 원본 재질 → 이 자리의 유령 재질(다음 소품이 다시 쓴다) */
@@ -123,7 +125,7 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
     ghost.matrixWorldNeedsUpdate = true;
     ghost.renderOrder = part.flat ? FACE_ORDER : BODY_ORDER;
     target.parent.add(ghost);
-    slot.ghosts.push(ghost);
+    slot.ghosts.push({ mesh: ghost, part });
   };
 
   const depthMaterial = (source: Material) => {
@@ -155,6 +157,7 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
     slot.clears = 0;
     slot.opacity = 1;
     for (const part of target.parts) {
+      if (part.present?.() === false) continue;
       // 깊이만 먼저 그려 벽 너머 안쪽 면이 겹쳐 비치지 않게 한다. 둘은 거리가 같아 먼저 만든 쪽이 먼저 그려진다
       if (!part.flat) addGhost(slot, target, part, depthMaterial(part.material));
       addGhost(slot, target, part, ghostMaterial(slot, part));
@@ -165,7 +168,7 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
   const release = (slot: Slot) => {
     if (!slot.target) return;
     for (const part of slot.target.parts) part.setHidden(false);
-    for (const ghost of slot.ghosts) ghost.removeFromParent();
+    for (const { mesh } of slot.ghosts) mesh.removeFromParent();
     slot.ghosts.length = 0;
     slot.active.length = 0;
     slot.target = null;
@@ -234,7 +237,10 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
           ? Math.max(FADED_OPACITY, s.opacity - step)
           : Math.min(1, s.opacity + step);
         if (!s.wanted && s.opacity >= 1) release(s);
-        else for (const m of s.active) m.opacity = s.opacity;
+        else {
+          for (const m of s.active) m.opacity = s.opacity;
+          for (const { mesh, part } of s.ghosts) mesh.visible = part.present?.() ?? true;
+        }
       }
     },
     dispose() {

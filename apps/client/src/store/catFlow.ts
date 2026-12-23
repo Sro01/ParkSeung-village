@@ -4,12 +4,15 @@ import {
   applyChaseGiveUpPenalty,
   BUGEO_PRICE,
   levelForPoints,
+  type HouseAction,
 } from '@psv/game-core';
 import { EMPTY_STATUS, type FloatSpot, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import { josaIGa } from '@/text/josa';
+import { shortName } from '@/text/shortName';
 import {
   AFFINITY_LEVELS,
   CHASE_GIVEUP_MS,
+  HOUSE_PRICE,
   INTERACTIONS,
   MINIGAMES,
   VILLAGE_DECORATIONS,
@@ -22,6 +25,7 @@ import {
   type MapId,
   type MinigameId,
   type PlayerProgress,
+  type PortalMap,
   type RoomKind,
   type ToastMessage,
 } from '@psv/shared';
@@ -127,7 +131,8 @@ export type SandboxAction =
       disabled: boolean;
       hint: string | null;
     }
-  | { kind: 'portal'; map: MapId; label: string; disabled: boolean; hint: string | null }
+  | { kind: 'portal'; map: PortalMap; label: string; disabled: boolean; hint: string | null }
+  | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
   | {
       kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
       label: string;
@@ -146,12 +151,58 @@ export const FLOAT_LABELS: Readonly<Record<FloatSpot['kind'], string>> = {
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
 const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
-const PUBLIC_MYROOM_HINT = '101동이 열린 친구 마을에서 들어갈 수 있어요';
-const PORTAL_LABELS: Readonly<Record<MapId, string>> = {
+const PORTAL_LABELS: Readonly<Record<PortalMap, string>> = {
   dong101: '101동 앞마당으로',
   parkseung: '박승마을로',
-  myroom: '마이룸',
 };
+// 버튼 이름표 폭에 한 줄로 들어가는 닉네임 길이
+const HOUSE_NAME_MAX = 6;
+
+/** 집 앞 버튼과 집 목록이 함께 쓴다 */
+export const ENTER_MY_HOME = '내 집 들어가기';
+
+function houseLabel(action: HouseAction): string {
+  switch (action.kind) {
+    case 'buy':
+      return `이 집 사기 · ${HOUSE_PRICE}`;
+    case 'settle':
+      return '이 집으로 정하기';
+    case 'move':
+      return '이 집으로 이사하기';
+    case 'enter':
+      return ENTER_MY_HOME;
+    case 'visit': {
+      const { nickname, visitors } = action.resident;
+      const inside = visitors > 0 ? ` · ${visitors}명` : '';
+      return `${shortName(nickname, HOUSE_NAME_MAX)}네 놀러 가기${inside}`;
+    }
+    case 'list':
+      return '집 들어가기';
+  }
+}
+
+export const missingCoinHint = (missing: number) => `씅코인 ${missing}개가 더 필요해요`;
+
+function houseButton(
+  house: number,
+  action: HouseAction,
+  { chased, claiming }: { chased: boolean; claiming: boolean },
+): SandboxAction {
+  const missing = action.kind === 'buy' ? action.missing : 0;
+  return {
+    kind: 'house',
+    house,
+    label: houseLabel(action),
+    disabled: chased || claiming || missing > 0,
+    hint: chased
+      ? CHASED_ENTRANCE_HINT
+      : claiming
+        ? '문패를 거는 중이에요…'
+        : missing > 0
+          ? missingCoinHint(missing)
+          : null,
+  };
+}
 
 /** 북어도 살 씅코인도 없을 때의 안내(버튼·배너 공용). statueReady = 지금 맵 석상에서 오늘 받을 수 있다 */
 export function noBugeoHint(statueReady: boolean, chased = true): string {
@@ -184,8 +235,8 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 석상 > 미니게임 입구
- * (포털·석상·입구는 맵에서 반경이 겹치지 않는다).
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 집 > 석상 > 미니게임 입구
+ * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
  * 앉아 있는 동안에는 씅질이 것만 남긴다(다른 것은 일어나서 한다).
  * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
@@ -197,10 +248,13 @@ export function decideAction(
     coin: number;
     chasePatReady: boolean;
     statueReady: boolean;
-    kind: RoomKind;
+    /** 내가 선 문 앞(`now.house`)에서 할 수 있는 일. 집이 장식인 공개 채널은 null */
+    house: HouseAction | null;
+    /** 자리 신청의 답을 기다린다 */
+    claiming: boolean;
   },
 ): SandboxAction | null {
-  const s = now.seated ? { ...now, portal: null, statue: false, entrance: null } : now;
+  const s = now.seated ? { ...now, portal: null, house: null, statue: false, entrance: null } : now;
   // 북어도 씅코인도 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서는 받기를 먼저 내준다
   const giveOrClaim = () =>
     ctx.bugeo <= 0 && ctx.coin < BUGEO_PRICE && s.statue && ctx.statueReady
@@ -213,18 +267,19 @@ export function decideAction(
   }
   if (!s.chased && s.nearCat && s.demandedMe) return giveOrClaim();
   if (s.portal) {
-    const closed = s.portal === 'myroom' && ctx.kind === 'public';
     return {
       kind: 'portal',
       map: s.portal,
       label: PORTAL_LABELS[s.portal],
-      disabled: s.chased || closed,
-      hint: s.chased ? CHASED_PORTAL_HINT : closed ? PUBLIC_MYROOM_HINT : null,
+      disabled: s.chased,
+      hint: s.chased ? CHASED_PORTAL_HINT : null,
     };
   }
   if (!s.chased && s.nearCat) {
     return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
+  if (s.house !== null && ctx.house)
+    return houseButton(s.house, ctx.house, { chased: s.chased, claiming: ctx.claiming });
   if (s.statue) return statueAction(ctx.statueReady);
   if (!s.entrance) return null;
   return {
@@ -245,7 +300,8 @@ export function sameAction(a: SandboxAction | null, b: SandboxAction | null): bo
     a.disabled === b.disabled &&
     a.hint === b.hint &&
     (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame)) &&
-    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map))
+    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map)) &&
+    (a.kind !== 'house' || (b.kind === 'house' && a.house === b.house))
   );
 }
 

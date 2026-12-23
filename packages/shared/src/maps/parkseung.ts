@@ -45,9 +45,9 @@ const HOUSE_PROPS: readonly MapProp[] = [
   ...HOUSE_XS.map((x, i) => prop(SOUTH_HOUSES[i] ?? 'house_a', x, SOUTH_HOUSE_Z, NORTH)),
 ];
 
-// 문 앞은 집과 화단 사이 두 칸의 가운데, 문패는 문 위 차양과 처마 사이 높이다
+// 문 앞은 집과 화단 사이 두 칸의 가운데, 문패는 문 위 차양과 처마 사이의 벽에 붙는다(벽은 처마 끝에서 0.3m 안쪽)
 const DOOR_GAP = 1;
-const SIGN_GAP = 0.05;
+const SIGN_GAP = -0.22;
 const SIGN_Y = 3.05;
 
 function houseOf({ kind, at, rotY }: MapProp): HouseDef {

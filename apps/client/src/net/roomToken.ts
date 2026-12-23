@@ -11,6 +11,8 @@ export interface SavedToken {
   code: string | null;
   /** 마이룸이면 들어간 집(homeId). null = 내 집이거나 마이룸이 아님 */
   home: string | null;
+  /** 이 자리의 주인. 이전 코드로 사람이 바뀌면 쓰지 않는다 */
+  playerId: string;
   /** 마지막으로 살아 있던 시각(입장·재접속·탭 가림) */
   savedAt: number;
 }

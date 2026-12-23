@@ -9,6 +9,7 @@ import {
 import {
   ENTRANCE_RADIUS,
   furnitureCenter,
+  HOUSE_RADIUS,
   PORTAL_RADIUS,
   STATUE_RADIUS,
   isWalkable,
@@ -19,6 +20,7 @@ import {
   type MapId,
   type MinigameId,
   type PlacedFurniture,
+  type PortalMap,
   type RoomKind,
   type SeatPose,
   type Vec2,
@@ -110,11 +112,19 @@ export function portalOpen(kind: RoomKind, map: MapId, revealed: boolean): boole
 }
 
 /** 반경 안의 포털이 가는 맵 */
-export function portalNear(map: MapDef, me: Vec2): MapId | null {
+export function portalNear(map: MapDef, me: Vec2): PortalMap | null {
   for (const p of map.portals) {
     if (Math.hypot(p.at.x - me.x, p.at.z - me.z) <= (p.radius ?? PORTAL_RADIUS)) return p.to;
   }
   return null;
+}
+
+/** 문 앞에 선 집 번호. 집끼리는 반경이 겹치지 않는다 */
+export function houseNear(map: MapDef, me: Vec2): number | null {
+  const i = map.houses.findIndex(
+    ({ door }) => Math.hypot(door.x - me.x, door.z - me.z) <= HOUSE_RADIUS,
+  );
+  return i < 0 ? null : i;
 }
 
 /** 씅질이 석상 곁(북어를 받을 수 있는 거리) */
@@ -131,7 +141,9 @@ export interface SceneStatus {
   /** 씅질이 석상 곁 */
   statue: boolean;
   /** 반경 안의 열린 포털이 가는 맵 */
-  portal: MapId | null;
+  portal: PortalMap | null;
+  /** 문 앞에 선 집 번호(공개 채널에서도 채운다) */
+  house: number | null;
   /** 씅질이가 상호작용 거리(INTERACT_RANGE) 안 */
   nearCat: boolean;
   /** 씅질이가 나에게 북어를 요구 중 */
@@ -147,6 +159,7 @@ export const EMPTY_STATUS: SceneStatus = {
   entrance: null,
   statue: false,
   portal: null,
+  house: null,
   nearCat: false,
   demandedMe: false,
   chased: false,

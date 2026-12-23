@@ -13,6 +13,7 @@ import {
   type ClientMessages,
   type ExclusiveInteractionId,
   type Gender,
+  type HouseResident,
   type JoinOptions,
   type MapId,
   type PlacedFurniture,
@@ -45,6 +46,8 @@ export interface PlayerView {
   emote: string;
   /** 앉거나 누운 자리(SeatSpot.key), 서 있으면 ''. x·z는 앉기 전 자리 그대로 */
   seat: string;
+  /** 집 주인으로서의 공개 id(친구 마을에서만, 아니면 ''). 집이 없던 서버의 방에는 없다 */
+  homeId?: string;
   /** 서버 시각(ms). 같은 이모티콘을 다시 써도 바뀐다 */
   emoteAt: number;
 }
@@ -86,6 +89,10 @@ export interface RoomStateView {
   lightsOff?: Iterable<string>;
   /** 씅질이가 이 방에 있다(마이룸은 초대 전 false) */
   catHere?: boolean;
+  /** 박승마을 집에 자리를 잡은 주민(친구 마을에서만 채운다) */
+  residents?: MapLike<HouseResident>;
+  /** 마이룸이면 그 집의 homeId, 아니면 '' */
+  homeId?: string;
 }
 
 /** on(name, cb)로 받는 방 상태 변화. 위치 변화는 여기로 오지 않는다(sample로 읽는다) */
@@ -107,6 +114,10 @@ export interface RoomStateEvents {
   homeFloor: string;
   lightsOff: readonly string[];
   catHere: boolean;
+  residents: readonly HouseResident[];
+  homeId: string;
+  /** 내 homeId. 공개 채널은 '' */
+  myHomeId: string;
   /** 내 공개 id. 새로 입장해 방을 갈아타면 바뀐다 */
   self: string;
 }
@@ -208,6 +219,7 @@ function saveToken(token: string, opts: JoinOptions): void {
     map: opts.map,
     code: roomCode(opts),
     home: opts.home ?? null,
+    playerId: opts.playerId,
     savedAt: Date.now(),
   });
 }
@@ -266,6 +278,8 @@ async function connect(opts: JoinOptions): Promise<SdkRoom> {
   const saved = readToken();
   if (
     saved &&
+    // 이전 코드로 사람이 바뀌었으면 옛 사람의 자리로 돌아가지 않는다
+    saved.playerId === opts.playerId &&
     saved.kind === opts.kind &&
     saved.map === opts.map &&
     saved.code === roomCode(opts) &&
@@ -347,7 +361,9 @@ type ScalarName =
   | 'homeOwnerName'
   | 'homeWall'
   | 'homeFloor'
-  | 'catHere';
+  | 'catHere'
+  | 'homeId'
+  | 'myHomeId';
 
 type Listener = (value: never) => void;
 
@@ -377,6 +393,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let layoutJson = '';
   let layout: readonly PlacedFurniture[] = [];
   let lightsOff: readonly string[] = [];
+  let residents: readonly HouseResident[] = [];
+  let residentsKey = '';
   // 내가 마지막으로 바란 자리('' = 서 있기). 이와 다른 서버 상태는 앞선 요청의 늦은 답이다. null = 이 방에서 아직 앉거나 일어난 적 없음
   let wanted: { seat: string; at: number } | null = null;
   let lastPose: Pose | null = null;
@@ -473,6 +491,18 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     syncScalar('homeWall', s.homeWall ?? '', firstState);
     syncScalar('homeFloor', s.homeFloor ?? '', firstState);
     syncScalar('catHere', s.catHere ?? true, firstState);
+    syncScalar('homeId', s.homeId ?? '', firstState);
+    syncScalar('myHomeId', s.players.get(room.sessionId)?.homeId ?? '', firstState);
+    const plates: HouseResident[] = [];
+    s.residents?.forEach(({ homeId, house, nickname, visitors }) =>
+      plates.push({ homeId, house, nickname, visitors }),
+    );
+    const rKey = JSON.stringify(plates);
+    if (firstState || rKey !== residentsKey) {
+      residents = plates;
+      residentsKey = rKey;
+      emit('residents', residents);
+    }
     const off = Array.from(s.lightsOff ?? []);
     if (firstState || off.join() !== lightsOff.join()) {
       lightsOff = off;
@@ -670,6 +700,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         if (name === 'decorations') replay(decorations);
         if (name === 'homeLayout') replay(layout);
         if (name === 'lightsOff') replay(lightsOff);
+        if (name === 'residents') replay(residents);
         if (scalars.has(name)) replay(scalars.get(name) as RoomStateEvents[ScalarName]);
       }
       return () => set.delete(cb as Listener);

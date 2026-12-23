@@ -13,25 +13,19 @@ import {
   DEFAULT_HOME_STYLE,
   homeStyleDef,
   ROOM_LIGHT_ID,
-  type Home,
   type HomeStyle,
   type MapId,
   type PlacedFurniture,
 } from '@psv/shared';
 import { create } from 'zustand';
-import { api } from '@/net/api';
 import type { RoomHandle } from '@/net/room';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import { useProgressStore } from './progress';
 
-/** 마이룸의 저장소: 101동 현관의 집 목록, 지금 들어와 있는 집, 꾸미기 모드. 배치 규칙은 game-core에만 있다 */
+/** 마이룸의 저장소: 지금 들어와 있는 집, 꾸미기 모드. 마을의 집을 사고 고르는 일은 `./house`가 맡는다. 배치 규칙은 game-core에만 있다 */
 export interface HomeState {
-  /** 101동 현관의 집 목록 시트 */
-  doorOpen: boolean;
-  homes: { status: 'idle' | 'loading' | 'ready' | 'error'; list: readonly Home[] };
-  entering: boolean;
-  /** 마이룸 안이 아니면 null */
-  room: { mine: boolean; ownerName: string; catHere: boolean } | null;
+  /** 마이룸 안이 아니면 null. homeId는 이 집의 것(나갈 때 그 문 앞에 서게) */
+  room: { homeId: string; mine: boolean; ownerName: string; catHere: boolean } | null;
   /** 꾸미기 모드(주인만) */
   editing: boolean;
   selectedId: string | null;
@@ -43,9 +37,6 @@ export interface HomeState {
 }
 
 const INITIAL: HomeState = {
-  doorOpen: false,
-  homes: { status: 'idle', list: [] },
-  entering: false,
   room: null,
   editing: false,
   selectedId: null,
@@ -56,10 +47,12 @@ const INITIAL: HomeState = {
 
 export const useHomeStore = create<HomeState>()(() => ({ ...INITIAL }));
 
-/** 옮겨 갈 곳. home은 map이 myroom일 때 들어갈 집(생략 = 내 집) */
 export interface Destination {
   map: MapId;
+  /** map이 myroom일 때 들어갈 집(homeId). 없으면 내 집 */
   home?: string;
+  /** map이 parkseung일 때 방금 나온 집(homeId). 그 문 앞에서 시작한다 */
+  fromHome?: string;
 }
 
 type Layout = readonly PlacedFurniture[];
@@ -88,48 +81,19 @@ function saveLayout(homeLayout: Layout): void {
   useProgressStore.getState().update((p) => ({ ...p, homeLayout: [...homeLayout] }));
 }
 
-// ---- 101동 현관 ----
+// ---- 드나들기 ----
 
-/** 집 목록 시트를 연다. 101동이 열린 친구 마을에서만 열린다 */
-export function openDoor(): void {
-  if (handle?.kind !== 'friend' || handle.map !== 'dong101') return;
-  useHomeStore.setState({ doorOpen: true });
-  void refreshHomes();
+/** 박승마을 집 문으로 들어간다(생략 = 내 집). 실패하면 그 문 앞으로 돌아오고 안내는 맵 이동 쪽이 띄운다 */
+export function enterHome(homeId?: string): void {
+  if (handle?.kind !== 'friend' || handle.map !== 'parkseung') return;
+  void travel?.({ map: 'myroom', ...(homeId ? { home: homeId } : {}) });
 }
 
-export function closeDoor(): void {
-  useHomeStore.setState({ doorOpen: false });
-}
-
-export async function refreshHomes(): Promise<void> {
-  const h = handle;
-  const p = useProgressStore.getState().progress;
-  if (!h?.code || !p) return;
-  const { list } = useHomeStore.getState().homes;
-  useHomeStore.setState({ homes: { status: 'loading', list } });
-  const res = await api.homes(h.code, p.playerId);
-  // 기다리는 동안 방을 옮겼다
-  if (handle !== h) return;
-  useHomeStore.setState({
-    homes: res.ok ? { status: 'ready', list: res.data.homes } : { status: 'error', list },
-  });
-}
-
-/** 집에 들어간다(생략 = 내 집). 실패하면 101동으로 돌아오고 안내는 맵 이동 쪽이 띄운다 */
-export async function enterHome(homeId?: string): Promise<void> {
-  const { entering, homes } = useHomeStore.getState();
-  if (!travel || entering || handle?.kind !== 'friend' || handle.map !== 'dong101') return;
-  const mine = homes.list.some((h) => h.homeId === homeId && h.mine);
-  useHomeStore.setState({ entering: true });
-  try {
-    await travel({ map: 'myroom', ...(homeId && !mine ? { home: homeId } : {}) });
-  } finally {
-    useHomeStore.setState({ entering: false });
-  }
-}
-
+/** 나온 집의 문 앞에 선다 */
 export function leaveHome(): void {
-  if (handle?.map === 'myroom') void travel?.({ map: 'dong101' });
+  const homeId = useHomeStore.getState().room?.homeId;
+  if (handle?.map === 'myroom')
+    void travel?.({ map: 'parkseung', ...(homeId ? { fromHome: homeId } : {}) });
 }
 
 // ---- 꾸미기 ----
@@ -238,9 +202,7 @@ export function flushHomeLayout(): void {
 export function bindHome(h: RoomHandle, go: (to: Destination) => Promise<void>): () => void {
   handle = h;
   travel = go;
-  const reset = () =>
-    // 집으로 옮겨 가는 동안에도 방이 갈리므로 entering은 enterHome이 끝낸다
-    useHomeStore.setState({ ...INITIAL, entering: useHomeStore.getState().entering });
+  const reset = () => useHomeStore.setState({ ...INITIAL });
   reset();
   const offs = h.map === 'myroom' ? bindRoom(h) : [];
   return () => {
@@ -254,6 +216,7 @@ export function bindHome(h: RoomHandle, go: (to: Destination) => Promise<void>):
 }
 
 function bindRoom(h: RoomHandle): (() => void)[] {
+  let homeId = '';
   let owner = '';
   let ownerName = '';
   let catHere = false;
@@ -271,8 +234,14 @@ function bindRoom(h: RoomHandle): (() => void)[] {
     const prev = useHomeStore.getState().room;
     // homeId 없이 들어왔으면 내 집이다. 이름으로 골라 들어왔으면 서버가 알려 준 주인으로 안다
     const mine = h.home === null || (owner !== '' && owner === h.sessionId);
-    if (prev?.mine === mine && prev.ownerName === ownerName && prev.catHere === catHere) return;
-    useHomeStore.setState({ room: { mine, ownerName, catHere } });
+    if (
+      prev?.homeId === homeId &&
+      prev.mine === mine &&
+      prev.ownerName === ownerName &&
+      prev.catHere === catHere
+    )
+      return;
+    useHomeStore.setState({ room: { homeId, mine, ownerName, catHere } });
     if (!mine && prev?.mine) setEditing(false);
     if (mine && !prev?.mine) sendLayout();
   };
@@ -282,6 +251,10 @@ function bindRoom(h: RoomHandle): (() => void)[] {
   };
   return [
     h.on('self', refresh),
+    h.on('homeId', (v) => {
+      homeId = v;
+      refresh();
+    }),
     h.on('homeOwner', (v) => {
       owner = v;
       refresh();

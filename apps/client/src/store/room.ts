@@ -10,6 +10,7 @@ import {
   type RoomKind,
 } from '@psv/shared';
 import { api, type ApiResult } from '@/net/api';
+import type * as netRoom from '@/net/room';
 import type { CloseReason, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
@@ -32,6 +33,7 @@ import {
   useHomeStore,
 } from './home';
 import type { Destination } from './home';
+import { bindHouse, useHouseStore } from './house';
 import { chatEl, drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
@@ -48,6 +50,8 @@ export interface RoomRequest {
   code?: string;
   /** map이 myroom일 때 들어갈 집(homeId). 없으면 내 집 */
   home?: string;
+  /** map이 parkseung일 때 방금 나온 집(homeId) */
+  fromHome?: string;
 }
 
 /** 채팅 로그에 남기는 최근 대화 수 */
@@ -64,6 +68,7 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     map: req.map,
     ...(req.kind === 'friend' ? { code: req.code ?? '' } : {}),
     ...(req.home ? { home: req.home } : {}),
+    ...(req.fromHome ? { fromHome: req.fromHome } : {}),
     playerId: p.playerId,
     nickname: p.nickname.trim(),
     gender: p.gender,
@@ -116,7 +121,12 @@ function openSandbox(h: RoomHandle): void {
       m.createSandbox(h, look, {
         isActive: () => {
           const s = useSessionStore.getState();
-          return s.screen === 'sandbox' && !s.settingsOpen && !useSandboxHud.getState().reveal;
+          return (
+            s.screen === 'sandbox' &&
+            !s.settingsOpen &&
+            !useSandboxHud.getState().reveal &&
+            !useHouseStore.getState().confirm
+          );
         },
         setStatus: setSceneStatus,
         setFloats,
@@ -214,6 +224,7 @@ function closeSandbox(): void {
     floats: [],
     playerMenu: null,
     reveal: null,
+    travel: null,
   });
 }
 
@@ -269,28 +280,68 @@ function maybePlayReveal(): void {
   });
 }
 
-// ---- 포털: 같은 마을의 다른 맵 방으로 옮겨 간다 ----
+// ---- 방 옮기기: 포털·집 문(같은 마을의 다른 맵 방), 이전 코드로 사람이 바뀌었을 때 ----
 
 const TRAVEL_FAILURES: Partial<Record<JoinFailure, string>> = {
   NOT_REVEALED: '아직 101동에 갈 수 없어요',
   VILLAGE_FULL: '그쪽이 꽉 찼어요. 잠시 뒤 다시 와 주세요',
   NO_HOME: '그 집을 찾지 못했어요',
 };
-let traveling = false;
 
 /**
- * 지금 방을 떠나 같은 종류·코드의 `to` 방(다른 맵이나 누군가의 마이룸)에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
- * 그때 재접속 토큰도 지워지므로, 먼저 동의 퇴장한 뒤 들어간다. 못 들어가면 원래 맵으로 다시 들어간다
+ * 지금 진행의 주인으로 들어간다. 기다리는 동안 이전 코드로 사람이 바뀌었으면 옛 사람으로 들어간 자리를 버리고 다시 들어간다
  */
+async function joinAsMe(net: typeof netRoom, req: RoomRequest): Promise<RoomHandle> {
+  for (;;) {
+    const p = useProgressStore.getState().progress;
+    if (!p) throw new Error('진행이 없다');
+    const h = await net.joinVillage(joinOptionsFor(p, req));
+    if (useProgressStore.getState().progress?.playerId === p.playerId) return h;
+    await h.leave().catch(() => undefined);
+  }
+}
+
+const villageOf = (h: RoomHandle) => ({ kind: h.kind, ...(h.code ? { code: h.code } : {}) });
+const placeOf = (h: RoomHandle): RoomRequest => ({
+  ...villageOf(h),
+  map: h.map,
+  ...(h.home ? { home: h.home } : {}),
+});
+
+/** 같은 마을의 다른 맵이나 누군가의 마이룸으로 옮겨 간다. 못 들어가면 원래 맵으로 돌아온다 */
 async function travelTo(to: Destination): Promise<void> {
-  const { map } = to;
+  if (!handle || handle.map === to.map) return;
+  // 집에 못 들어가면 광장이 아니라 서 있던 그 문 앞으로 돌아온다
+  const door = to.map === 'myroom' && (to.home ?? useHouseStore.getState().homeId);
+  await changeRoom(
+    { ...villageOf(handle), ...to },
+    {
+      ...placeOf(handle),
+      ...(door ? { fromHome: door } : {}),
+    },
+  );
+}
+
+/**
+ * 이전 코드로 다른 사람이 됐다. 옛 사람의 연결로 남으면 자리 신청이 거절되고, 끊겼을 때 사라진 사람으로 다시 들어가므로
+ * 같은 곳에 새 사람으로 다시 들어간다
+ */
+function rejoinAsNewPlayer(): void {
+  if (!handle) return;
+  // 미니게임·옷장이 위에 떠 있으면 새 씬이 그 위를 덮으므로 방만 나간다
+  if (useSessionStore.getState().screen !== 'sandbox') void leaveRoom();
+  else void changeRoom(placeOf(handle), { ...villageOf(handle), map: 'parkseung' });
+}
+
+/**
+ * 지금 방을 떠나 `there`에 들어가고, 안 되면 `back`에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
+ * 그때 재접속 토큰도 지워지므로, 먼저 동의 퇴장한 뒤 들어간다
+ */
+async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> {
+  const { map } = there;
   const old = handle;
-  const progress = useProgressStore.getState().progress;
-  if (!old || !progress || traveling || old.map === map) return;
-  traveling = true;
-  const village = { kind: old.kind, ...(old.code ? { code: old.code } : {}) };
-  const there: RoomRequest = { ...village, ...to };
-  const back: RoomRequest = { ...village, map: old.map, ...(old.home ? { home: old.home } : {}) };
+  // 옮기는 동안에는 handle이 비어 있어 두 번 옮기지 않는다
+  if (!old) return;
   useSandboxHud.setState({ travel: map, action: null, floats: [] });
   const seq = ++joinSeq;
   void import('@/render/sandbox/sandboxScene').then(
@@ -308,15 +359,15 @@ async function travelTo(to: Destination): Promise<void> {
   let failure: JoinFailure | null = net ? null : 'NETWORK';
   let h: RoomHandle | null = null;
   for (const req of net ? [there, back] : []) {
+    // 그새 나갔거나 다른 방에 들어가는 중이다
+    if (seq !== joinSeq) return;
     try {
-      h = await net!.joinVillage(joinOptionsFor(progress, req));
+      h = await joinAsMe(net!, req);
       break;
     } catch (e) {
       failure ??= net!.joinFailureOf(e);
     }
   }
-  traveling = false;
-  useSandboxHud.setState({ travel: null });
   if (seq !== joinSeq) {
     void h?.leave();
     return;
@@ -405,6 +456,10 @@ function bind(h: RoomHandle): void {
   unbind = [
     bindCatFlow(h, (map) => void travelTo({ map })),
     bindHome(h, travelTo),
+    bindHouse(h, showToast),
+    useProgressStore.subscribe((now, prev) => {
+      if (now.progress && now.progress.playerId !== prev.progress?.playerId) rejoinAsNewPlayer();
+    }),
     h.onEvent('reveal', () => considerReveal('live')),
     reportProfile(h),
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
@@ -436,10 +491,10 @@ function bind(h: RoomHandle): void {
  * 실패하면 이유를 돌려준다. SDK는 이때 처음 내려받는다(로비까지의 초기 번들에 넣지 않는다).
  */
 export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
-  const progress = useProgressStore.getState().progress;
-  if (!progress) return 'BAD_OPTIONS';
+  if (!useProgressStore.getState().progress) return 'BAD_OPTIONS';
   const seq = ++joinSeq;
   if (handle) await handle.leave();
+  else closeSandbox();
   useRoomStore.setState({ ...EMPTY_ROOM, status: 'connecting' });
   // 방에 붙는 동안 3D 자원을 미리 받는다(못 받아도 입장은 계속)
   void import('@/render/sandbox/sandboxScene').then(
@@ -455,7 +510,7 @@ export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
   }
   let h: RoomHandle;
   try {
-    h = await net.joinVillage(joinOptionsFor(progress, req));
+    h = await joinAsMe(net, req);
   } catch (e) {
     if (seq === joinSeq) useRoomStore.setState({ status: 'idle' });
     return net.joinFailureOf(e);
@@ -480,6 +535,8 @@ export async function leaveRoom(): Promise<void> {
     await handle.leave();
     return;
   }
+  // 맵을 옮기던 중이면 옛 방의 씬이 새 방을 기다리며 남아 있다
+  closeSandbox();
   useRoomStore.setState({ ...EMPTY_ROOM });
   useSessionStore.getState().leaveSandbox();
 }

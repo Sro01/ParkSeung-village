@@ -14,12 +14,15 @@ import {
   toggleRoomLight,
   useHomeStore,
 } from './home';
+import { useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { enterRoom, leaveRoom, useRoomStore } from './room';
+import { useSessionStore } from './session';
 
 const net = vi.hoisted(() => ({
   failure: 'NETWORK',
   joinVillage: vi.fn(),
+  createSandbox: vi.fn((): Promise<unknown> => new Promise(() => undefined)),
   sent: [] as [string, unknown][],
 }));
 
@@ -27,10 +30,10 @@ vi.mock('@/net/room', () => ({
   joinVillage: net.joinVillage,
   joinFailureOf: () => net.failure,
 }));
-// 3D 씬은 이 테스트의 관심 밖이다: 만들기를 끝내지 않는다
+// 3D 씬은 대부분의 테스트에서 관심 밖이다: 만들기를 끝내지 않는다
 vi.mock('@/render/sandbox/sandboxScene', () => ({
   preloadSandbox: vi.fn(() => Promise.resolve()),
-  createSandbox: vi.fn(() => new Promise(() => undefined)),
+  createSandbox: net.createSandbox,
 }));
 vi.mock('@/persistence/backupSync', () => ({
   scheduleBackup: vi.fn(),
@@ -151,38 +154,58 @@ describe('마을 요약', () => {
 });
 
 describe('마이룸', () => {
-  const friend101 = { kind: 'friend', map: 'dong101', code: 'ABC234' } as const;
+  const village = { kind: 'friend', map: 'parkseung', code: 'ABC234' } as const;
   const OTHER = '0123456789abcdef';
+  const MINE = 'fedcba9876543210';
+  const arrived = (map: string) =>
+    vi.waitFor(() =>
+      expect(useRoomStore.getState()).toMatchObject({ mapId: map, status: 'connected' }),
+    );
+  const visit = async (homeId?: string) => {
+    enterHome(homeId);
+    await arrived('myroom');
+  };
   const layouts = () => net.sent.filter(([type]) => type === 'homeLayout').map(([, p]) => p);
   const own = (...ids: string[]) =>
     useProgressStore.getState().update((p) => ({ ...p, ownedItems: [...p.ownedItems, ...ids] }));
   const joins = () => net.joinVillage.mock.calls.map(([o]) => o as JoinOptions);
 
-  test('101동에서 내 집에 들어가면 주인으로서 배치를 보내고, 나오면 101동으로 돌아간다', async () => {
+  test('마을에서 내 집에 들어가면 주인으로서 배치를 보내고, 나오면 그 집 문 앞으로 돌아간다', async () => {
     own('furn_chair');
     const chair = { id: 'furn_chair', x: 1, z: 1, rot: 0 } as const;
     // 가지지 않은 가구는 보내지 않는다
     const layout = [chair, { id: 'furn_bed', x: 4, z: 1, rot: 0 } as const];
     useProgressStore.getState().update((p) => ({ ...p, homeLayout: layout }));
-    await enterRoom(friend101);
-    await enterHome();
+    await enterRoom(village);
+    await visit();
     expect(joins()[1]).toMatchObject({ map: 'myroom', kind: 'friend', code: 'ABC234' });
     expect(joins()[1]).not.toHaveProperty('home');
-    expect(useHomeStore.getState()).toMatchObject({ entering: false, room: { mine: true } });
+    expect(useHomeStore.getState()).toMatchObject({ room: { mine: true } });
     expect(layouts()).toEqual([{ layout: [chair], style: DEFAULT_HOME_STYLE }]);
 
     // 다시 붙으면 한 번 더 보낸다
     for (const cb of [...statusListeners]) cb('connected');
     expect(layouts()).toHaveLength(2);
 
+    changeListeners.get('homeId')?.(MINE as never);
     leaveHome();
-    await vi.waitFor(() => expect(useRoomStore.getState().mapId).toBe('dong101'));
+    await arrived('parkseung');
+    expect(joins()[2]).toMatchObject({ map: 'parkseung', code: 'ABC234', fromHome: MINE });
+    expect(joins()[2]).not.toHaveProperty('home');
     expect(useHomeStore.getState().room).toBeNull();
   });
 
+  test('집 안에서 새로고침해 바로 들어왔어도 그 집 문 앞으로 나온다', async () => {
+    await enterRoom({ ...village, map: 'myroom', home: OTHER });
+    changeListeners.get('homeId')?.(OTHER as never);
+    leaveHome();
+    await arrived('parkseung');
+    expect(joins()[1]).toMatchObject({ map: 'parkseung', fromHome: OTHER });
+  });
+
   test('이웃 집은 homeId로 들어가고, 서버가 나를 주인이라고 하기 전에는 꾸밀 수 없다', async () => {
-    await enterRoom(friend101);
-    await enterHome(OTHER);
+    await enterRoom(village);
+    await visit(OTHER);
     expect(joins()[1]).toMatchObject({ map: 'myroom', home: OTHER });
     setEditing(true);
     expect(useHomeStore.getState()).toMatchObject({ editing: false, room: { mine: false } });
@@ -192,28 +215,38 @@ describe('마이룸', () => {
     expect(layouts()).toHaveLength(1);
   });
 
-  test('없는 집이면 101동으로 돌아오고 이유를 알린다', async () => {
-    await enterRoom(friend101);
+  test.each([
+    ['NO_HOME', '그 집을 찾지 못했어요'],
+    ['VILLAGE_FULL', '그 집이 꽉 찼어요. 잠시 뒤 다시 와 주세요'],
+    ['NETWORK', '가지 못했어요. 잠시 뒤 다시 해 주세요'],
+  ])('%s로 못 들어가면 서 있던 문 앞으로 돌아오고 이유를 알린다', async (reason, text) => {
+    await enterRoom(village);
     takeCatToasts();
-    net.failure = 'NO_HOME';
-    net.joinVillage.mockRejectedValueOnce(new Error('NO_HOME'));
-    await enterHome(OTHER);
+    net.failure = reason;
+    net.joinVillage.mockRejectedValueOnce(new Error(reason));
+    enterHome(OTHER);
+    await vi.waitFor(() => expect(joins()).toHaveLength(3));
+    await arrived('parkseung');
     net.failure = 'NETWORK';
-    expect(useRoomStore.getState()).toMatchObject({ mapId: 'dong101', status: 'connected' });
-    expect(takeCatToasts().map((t) => t.text)).toEqual(['그 집을 찾지 못했어요']);
-    expect(useHomeStore.getState()).toMatchObject({ entering: false, room: null });
+    expect(joins()[2]).toMatchObject({ map: 'parkseung', fromHome: OTHER });
+    expect(takeCatToasts().map((t) => t.text)).toEqual([text]);
+    expect(useHomeStore.getState().room).toBeNull();
   });
 
-  test('공개 채널 101동에서는 집에 들어가지 않는다', async () => {
-    await enterRoom({ kind: 'public', map: 'dong101' });
-    await enterHome();
+  test.each([
+    ['공개 채널', { kind: 'public', map: 'parkseung' }],
+    ['101동', { ...village, map: 'dong101' }],
+  ] as const)('%s에서는 집에 들어가지 않는다', async (_name, req) => {
+    await enterRoom(req);
+    enterHome();
     expect(net.joinVillage).toHaveBeenCalledTimes(1);
+    expect(useRoomStore.getState().mapId).toBe(req.map);
   });
 
   test('사고, 꺼내 놓고, 돌리고, 치운다. 잇달아 바꾸면 마지막 배치를 묶어 보낸다', async () => {
     useProgressStore.getState().update((p) => ({ ...p, coin: 16 }));
-    await enterRoom(friend101);
-    await enterHome();
+    await enterRoom(village);
+    await visit();
     setEditing(true);
     expect(takeOut('furn_sofa')).toBe(false);
     expect(purchase('furn_sofa')).toBeNull();
@@ -240,8 +273,8 @@ describe('마이룸', () => {
 
   test('벽지는 사자마자 바르고 배치와 함께 보낸다. 가지지 않은 것은 못 바른다', async () => {
     useProgressStore.getState().update((p) => ({ ...p, coin: 8 }));
-    await enterRoom(friend101);
-    await enterHome();
+    await enterRoom(village);
+    await visit();
     net.sent = [];
     expect(applyStyle('wall_mint')).toBe(false);
     expect(purchase('wall_mint')).toBeNull();
@@ -253,8 +286,8 @@ describe('마이룸', () => {
   });
 
   test('손님도 방 불을 켜고 끈다', async () => {
-    await enterRoom(friend101);
-    await enterHome(OTHER);
+    await enterRoom(village);
+    await visit(OTHER);
     toggleRoomLight();
     expect(net.sent.at(-1)).toEqual(['switchLight', { id: 'room', on: false }]);
     changeListeners.get('lightsOff')?.(['room'] as never);
@@ -262,12 +295,12 @@ describe('마이룸', () => {
   });
 
   test.each([
-    ['101동으로 나가도', leaveHome],
+    ['마을로 나가도', leaveHome],
     ['로비로 나가도', () => void leaveRoom()],
   ])('배치를 바꾸자마자 %s 떠나기 전에 마지막 배치를 보낸다', async (_name, leave) => {
     own('furn_chair');
-    await enterRoom(friend101);
-    await enterHome();
+    await enterRoom(village);
+    await visit();
     net.sent = [];
     takeOut('furn_chair');
     expect(layouts()).toEqual([]);
@@ -280,5 +313,125 @@ describe('마이룸', () => {
     expect(layouts()).toMatchObject([{ layout: [{ id: 'furn_chair' }] }]);
     expect(sentBeforeClose).toBe(1);
     await vi.waitFor(() => expect(useHomeStore.getState().room).toBeNull());
+  });
+});
+
+describe('맵을 옮기는 중에 나가기', () => {
+  const friend = { kind: 'friend', map: 'parkseung', code: 'ABC234' } as const;
+  const scenes: { dispose: ReturnType<typeof vi.fn> }[] = [];
+  /** 부르는 것은 무엇이든 받는 가짜 씬 */
+  const fakeScene = () => {
+    const scene = { dispose: vi.fn() };
+    scenes.push(scene);
+    return new Proxy(scene, {
+      get: (t, key) =>
+        key === 'then' ? undefined : key === 'dispose' ? t.dispose : () => undefined,
+    });
+  };
+  const ready = () => vi.waitFor(() => expect(useSandboxHud.getState().scene).toBe('ready'));
+
+  beforeEach(() => {
+    scenes.length = 0;
+    net.createSandbox.mockImplementation(() => Promise.resolve(fakeScene()));
+  });
+  afterEach(() => net.createSandbox.mockImplementation(() => new Promise(() => undefined)));
+
+  test('남아 있던 씬을 해제하고, 늦게 이어진 방도 끊는다', async () => {
+    await enterRoom(friend);
+    await ready();
+    let arrive = () => undefined as void;
+    const left = vi.fn(() => Promise.resolve());
+    net.joinVillage.mockImplementationOnce(
+      (opts: JoinOptions) =>
+        new Promise((resolve) => (arrive = () => resolve({ ...fakeHandle(opts), leave: left }))),
+    );
+    enterHome();
+    await vi.waitFor(() => expect(net.joinVillage).toHaveBeenCalledTimes(2));
+    // 옮기는 동안에는 옛 씬을 그대로 보인다
+    expect(scenes[0]?.dispose).not.toHaveBeenCalled();
+    expect(useSandboxHud.getState().travel).toBe('myroom');
+
+    await leaveRoom();
+    expect(scenes[0]?.dispose).toHaveBeenCalledTimes(1);
+    expect(useSandboxHud.getState()).toMatchObject({ scene: 'idle', travel: null });
+    expect(useSessionStore.getState().screen).toBe('lobby');
+    arrive();
+    await vi.waitFor(() => expect(left).toHaveBeenCalledTimes(1));
+    expect(useRoomStore.getState().status).toBe('idle');
+    expect(scenes).toHaveLength(1);
+  });
+
+  test('나간 뒤 다른 마을에 들어가면 옛 이동과 상관없이 다시 옮겨 다닌다', async () => {
+    await enterRoom(friend);
+    let arrive = () => undefined as void;
+    net.joinVillage.mockImplementationOnce(
+      (opts: JoinOptions) =>
+        new Promise((resolve) => (arrive = () => resolve(fakeHandle({ ...opts, code: 'LATE22' })))),
+    );
+    enterHome();
+    await vi.waitFor(() => expect(net.joinVillage).toHaveBeenCalledTimes(2));
+    await leaveRoom();
+    await enterRoom({ ...friend, code: 'DEF567' });
+    enterHome();
+    await vi.waitFor(() =>
+      expect(useRoomStore.getState()).toMatchObject({ mapId: 'myroom', code: 'DEF567' }),
+    );
+    statusListeners.clear();
+    arrive();
+    await new Promise((r) => setTimeout(r));
+    expect(useRoomStore.getState()).toMatchObject({ mapId: 'myroom', code: 'DEF567' });
+  });
+});
+
+describe('이전 코드로 다른 사람이 됐을 때', () => {
+  const joins = () => net.joinVillage.mock.calls.map(([o]) => o as JoinOptions);
+  const friend = { kind: 'friend', map: 'parkseung', code: 'ABC234' } as const;
+  const become = (playerId: string) =>
+    useProgressStore.setState({ progress: createProgress(playerId, '새사람', 'male', 1) });
+
+  test.each([
+    ['마을', friend],
+    ['이웃 집', { ...friend, map: 'myroom', home: '0123456789abcdef' }],
+  ] as const)('%s에 있었으면 옛 자리를 떠나 같은 곳에 새 사람으로 들어간다', async (_name, req) => {
+    await enterRoom(req);
+    const left = vi.fn();
+    statusListeners.add((status) => status === 'closed' && left());
+    become('p-2');
+    await vi.waitFor(() => expect(joins()).toHaveLength(2));
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(joins()[1]).toMatchObject({ ...req, playerId: 'p-2', nickname: '새사람' });
+    await vi.waitFor(() => expect(useRoomStore.getState().status).toBe('connected'));
+    expect(useSessionStore.getState().screen).toBe('sandbox');
+  });
+
+  test('같은 사람의 진행이 바뀐 것으로는 다시 들어가지 않는다', async () => {
+    await enterRoom(friend);
+    useProgressStore.getState().update((p) => ({ ...p, coin: 5 }));
+    expect(joins()).toHaveLength(1);
+  });
+
+  test('들어가는 중이거나 맵을 옮기는 중에 바뀌면 옛 사람의 자리는 버리고 새 사람으로 다시 들어간다', async () => {
+    const swapDuringJoin = (id: string) =>
+      net.joinVillage.mockImplementationOnce((opts: JoinOptions) => {
+        become(id);
+        return Promise.resolve(fakeHandle(opts));
+      });
+    swapDuringJoin('p-2');
+    await enterRoom(friend);
+    expect(joins().map((o) => o.playerId)).toEqual(['p-1', 'p-2']);
+
+    swapDuringJoin('p-3');
+    enterHome();
+    await vi.waitFor(() => expect(useRoomStore.getState().mapId).toBe('myroom'));
+    expect(joins().map((o) => o.playerId)).toEqual(['p-1', 'p-2', 'p-2', 'p-3']);
+  });
+
+  test('다른 화면이 위에 떠 있으면 방에서 나간다', async () => {
+    await enterRoom(friend);
+    useSessionStore.setState({ screen: 'wardrobe' });
+    become('p-2');
+    await vi.waitFor(() => expect(useRoomStore.getState().status).toBe('idle'));
+    expect(joins()).toHaveLength(1);
+    expect(useSessionStore.getState().screen).toBe('wardrobe');
   });
 });

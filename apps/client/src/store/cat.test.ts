@@ -1,4 +1,4 @@
-import { createProgress, type ServerMessages } from '@psv/shared';
+import { createProgress, HOUSE_ITEM_ID, type ServerMessages } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
 import {
@@ -14,6 +14,7 @@ import {
 } from './cat';
 import { EMPTY_STATUS } from './catFlow';
 import { useHomeStore } from './home';
+import { useHouseStore } from './house';
 import { pressFloat, useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useRoomStore } from './roomState';
@@ -55,12 +56,15 @@ function fakeHandle() {
   return { handle, sent, emit };
 }
 
+const EMPTY_HOUSE = useHouseStore.getState();
 let net: ReturnType<typeof fakeHandle>;
 const travel = vi.fn();
 let unbind: () => void;
 
 const hud = useSandboxHud.setState;
 const home = useHomeStore.setState;
+const house = useHouseStore.setState;
+const confirm = { house: 3, offer: { kind: 'settle', price: 0, missing: 0 } } as const;
 const settings = (settingsOpen: boolean) => useSessionStore.setState({ settingsOpen });
 
 beforeEach(() => {
@@ -70,6 +74,7 @@ beforeEach(() => {
   useSandboxHud.setState({ action: null, scene: 'ready' });
   useRoomStore.setState({ status: 'connected' });
   net = fakeHandle();
+  useHouseStore.setState(EMPTY_HOUSE, true);
   travel.mockClear();
   unbind = bindCatFlow(net.handle, travel);
 });
@@ -210,16 +215,53 @@ describe('씅질이 흐름 저장소', () => {
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('마이룸 현관은 이동을 부르지 않고, 꾸미는 동안에는 행동 버튼이 없다', () => {
-    unbind();
-    unbind = bindCatFlow({ ...net.handle, kind: 'friend', map: 'dong101' }, travel);
-    setSceneStatus({ ...EMPTY_STATUS, portal: 'myroom' });
-    pressSandboxAction();
-    expect(travel).not.toHaveBeenCalled();
+  test('꾸미는 동안에는 행동 버튼이 없다', () => {
+    setSceneStatus({ ...EMPTY_STATUS, portal: 'parkseung' });
     useHomeStore.setState({ editing: true });
     expect(useSandboxHud.getState().action).toBeNull();
     useHomeStore.setState({ editing: false });
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal', map: 'myroom' });
+    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal' });
+  });
+
+  test('집 앞에 가만히 서 있어도 씅코인·가진 것·이웃이 바뀌면 버튼이 바뀐다', () => {
+    const label = () => {
+      const action = useSandboxHud.getState().action;
+      return action && `${action.label}|${action.hint ?? ''}`;
+    };
+    const update = useProgressStore.getState().update;
+    house({ homeId: 'me' });
+    setSceneStatus({ ...EMPTY_STATUS, house: 3 });
+    expect(label()).toBe('이 집 사기 · 100|씅코인 97개가 더 필요해요');
+    update((p) => ({ ...p, coin: 100 }));
+    expect(label()).toBe('이 집 사기 · 100|');
+    update((p) => ({ ...p, ownedItems: [...p.ownedItems, HOUSE_ITEM_ID] }));
+    expect(label()).toBe('이 집으로 정하기|');
+    house({ residents: [{ homeId: 'b', house: 3, nickname: '츄르셔틀', visitors: 0 }] });
+    expect(label()).toBe('츄르셔틀네 놀러 가기|');
+    house({ residents: [], claiming: 3 });
+    expect(useSandboxHud.getState().action?.disabled).toBe(true);
+  });
+
+  test('집 앞 버튼은 확인 창을 열고, 문 앞을 떠나거나 쫓기기 시작하면 창이 닫힌다', () => {
+    house({ homeId: 'me' });
+    useProgressStore.getState().update((p) => ({ ...p, coin: 100 }));
+    const front = { ...EMPTY_STATUS, house: 3 };
+    for (const away of [
+      { ...front, chased: true },
+      { ...front, demandedMe: true },
+      { ...EMPTY_STATUS, house: 4 },
+      EMPTY_STATUS,
+    ]) {
+      setSceneStatus(front);
+      pressSandboxAction();
+      expect(useHouseStore.getState().confirm).toMatchObject({ house: 3, offer: { kind: 'buy' } });
+      setSceneStatus(away);
+      expect(useHouseStore.getState().confirm).toBeNull();
+    }
+    setSceneStatus(front);
+    house({ listed: 3 });
+    setSceneStatus({ ...front, chased: true });
+    expect(useHouseStore.getState().listed).toBeNull();
   });
 
   test('떠 있는 버튼: 누르면 앉기를 보내고, 방을 나가면 비운다', () => {
@@ -239,7 +281,8 @@ describe('씅질이 흐름 저장소', () => {
     ['메뉴', () => hud({ menuOpen: true }), () => hud({ menuOpen: false })],
     ['마을 패널', () => hud({ villageOpen: true }), () => hud({ villageOpen: false })],
     ['가구점', () => home({ shopOpen: true }), () => home({ shopOpen: false })],
-    ['집 목록', () => home({ doorOpen: true }), () => home({ doorOpen: false })],
+    ['집 목록', () => house({ listed: 3 }), () => house({ listed: null })],
+    ['집 확인 창', () => house({ confirm }), () => house({ confirm: null })],
     ['설정', () => settings(true), () => settings(false)],
   ])('%s에 덮인 동안 E키는 떠 있는 버튼도 큰 버튼도 누르지 않는다', (_name, open, close) => {
     setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);

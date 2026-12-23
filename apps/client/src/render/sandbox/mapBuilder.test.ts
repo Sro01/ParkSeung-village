@@ -14,6 +14,7 @@ import {
   type Material,
   Mesh,
   MeshBasicMaterial,
+  type Object3D,
   TextureLoader,
 } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -54,6 +55,8 @@ function fakeProps(): GLTF {
   markShared(scene);
   return { scene } as unknown as GLTF;
 }
+
+const live = (house: number) => ({ homeId: `h${house}`, house, nickname: '츄르', visitors: 0 });
 
 const engine = {
   renderer: { capabilities: { getMaxAnisotropy: () => 1 } },
@@ -109,6 +112,60 @@ it.each([MAPS.parkseung, MAPS.dong101])(
     view.dispose();
   },
 );
+
+it('주인이 있는 집에만 문패와 문 앞 표시가 있고, 달라고 하지 않으면 아예 없다. 포털이 닫혀 있어도 보인다', async () => {
+  const map = MAPS.parkseung;
+  const plain = await buildMap(engine, map);
+  plain.setResidents([live(3)]);
+  expect(plain.root.getObjectByName('HousePlates')).toBeUndefined();
+  plain.dispose();
+
+  const view = await buildMap(engine, map, { housePlates: true });
+  view.setPortalVisible(false);
+  const marks = view.root.getObjectByName('HouseMarkers') as InstancedMesh;
+  expect(marks.visible).toBe(false);
+  view.setResidents([live(3)]);
+  expect(marks.visible).toBe(true);
+  for (let o: Object3D | null = marks; o; o = o.parent) expect(o.visible).toBe(true);
+  // 101동 포털 표시와 같은 모양·재질이라 함께 맥박친다
+  const portal = view.root.getObjectByName('PortalMarker') as Mesh;
+  expect(marks.geometry).toBe(portal.geometry);
+  expect(marks.material).toBe(portal.material);
+  view.dispose();
+});
+
+it('집이 반투명해지면 문패도 함께 바뀌었다가 돌아오고, 빈집은 문패 없이 바뀐다', async () => {
+  const map = MAPS.parkseung;
+  const view = await buildMap(engine, map, { housePlates: true });
+  view.setResidents(map.houses.flatMap((_, i) => (i % 2 ? [live(i)] : [])));
+  const plates = () => view.root.getObjectsByProperty('name', 'HousePlate');
+  const shown = () => plates().filter((p) => p.visible).length;
+  const before = matrices(view.root);
+  const face = (plates()[0] as Mesh).geometry;
+  const plateGhosts = () => ghosts(view.root).filter((g) => (g as Mesh).geometry === face);
+  const houses = map.props.flatMap((p, i) => (p.kind.startsWith('house_') ? [i] : []));
+  expect(houses).toHaveLength(map.houses.length);
+  houses.forEach((prop, house) => {
+    const { eye, feet } = across(map, prop);
+    view.fader.update(200, eye, feet);
+    expect(view.fader.ghostCount).toBeGreaterThan(0);
+    expect(shown(), `${house}`).toBe(house % 2 ? 5 : 6);
+    expect(plateGhosts()).toHaveLength(house % 2);
+    view.fader.update(200, null, feet);
+    expect(shown()).toBe(6);
+  });
+  expect(matrices(view.root)).toEqual(before);
+
+  // 반투명한 사이 이사 가면 유령 문패도 사라지고, 되돌아와도 다시 생기지 않는다
+  const { eye, feet } = across(map, houses[1]!);
+  view.fader.update(200, eye, feet);
+  view.setResidents([]);
+  view.fader.update(16, eye, feet);
+  expect(plateGhosts().every((g) => !g.visible)).toBe(true);
+  view.fader.update(200, null, feet);
+  expect(shown()).toBe(0);
+  view.dispose();
+});
 
 it('간판이 있는 소품은 글자 면까지 함께 바뀐다', async () => {
   const map = MAPS.parkseung;

@@ -57,18 +57,6 @@ export const villageInfoSchema = z.object({
 });
 export type VillageInfo = z.infer<typeof villageInfoSchema>;
 
-/** GET /api/villages/:code/homes?playerId= — 101동이 열린 마을 주민의 집 목록 */
-export const homesQuerySchema = z.object({ playerId: playerIdSchema });
-export const homeSchema = z.object({
-  homeId: homeIdSchema,
-  nickname: z.string(),
-  mine: z.boolean(),
-  /** 지금 그 집에 있는 사람 수 */
-  visitors: z.number(),
-});
-export type Home = z.infer<typeof homeSchema>;
-export const homesSchema = z.object({ homes: z.array(homeSchema) });
-
 /** 마을 발전도가 한 판 늘었다는 알림(점수 응답과 열린 방 반영이 같은 모양을 쓴다) */
 export const villagePlaySchema = z.object({
   plays: z.number(),

@@ -7,6 +7,7 @@ import {
   Gamepad2,
   Gift,
   Hand,
+  House,
   LogOut,
   Menu,
   Settings as SettingsIcon,
@@ -36,7 +37,8 @@ import { FloatActions } from './FloatActions';
 import { EditBar } from './home/EditBar';
 import { FurnitureShop } from './home/FurnitureShop';
 import { HomeBar } from './home/HomeBar';
-import { HomeDoorSheet } from './home/HomeDoorSheet';
+import { HouseConfirm } from './home/HouseConfirm';
+import { HouseList } from './home/HouseList';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
@@ -118,7 +120,8 @@ export function SandboxHud() {
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />
-      <HomeDoorSheet />
+      <HouseList />
+      <HouseConfirm />
       <FurnitureShop />
       <SceneNotice />
       <ReconnectNotice className="bottom-(--edge)" />
@@ -205,7 +208,7 @@ function MenuDrawer() {
           <div className="mt-auto border-t border-line pt-1">
             {atHome && (
               <ListRow icon={<DoorOpen aria-hidden />} onClick={choose(leaveHome)}>
-                101동으로 나가기
+                박승마을로 나가기
               </ListRow>
             )}
             <ListRow
@@ -225,6 +228,7 @@ function MenuDrawer() {
 const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   minigame: Gamepad2,
   portal: DoorOpen,
+  house: House,
   catMenu: Cat,
   giveBugeo: Fish,
   patMash: Hand,
@@ -270,7 +274,7 @@ function PlayerMenuSlot() {
 const TRAVEL_TEXT = {
   dong101: '101동 앞마당으로 가는 중…',
   parkseung: '박승마을로 가는 중…',
-  myroom: '마이룸으로 가는 중…',
+  myroom: '집에 들어가는 중…',
 } as const;
 
 function SceneNotice() {

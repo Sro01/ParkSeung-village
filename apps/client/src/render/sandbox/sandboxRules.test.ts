@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHASE_SPEED_FACTOR,
   ENTRANCE_RADIUS,
+  HOUSE_RADIUS,
   INTERACTION_IDS,
   MAPS,
   PLAYER_WALK_SPEED,
@@ -16,6 +17,7 @@ import {
   canStand,
   entranceNear,
   floatsNear,
+  houseNear,
   portalNear,
   portalOpen,
   sameStatus,
@@ -171,8 +173,20 @@ describe('포털', () => {
     const door = MAPS.myroom.portals[0];
     if (!door) throw new Error('마이룸 문이 없다');
     const r = door.radius ?? 0;
-    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r + 0.05 })).toBe('dong101');
+    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r + 0.05 })).toBe('parkseung');
     expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r - 0.05 })).toBeNull();
+  });
+});
+
+describe('houseNear', () => {
+  it('문 앞 2.5m 안이면 그 집의 번호. 집이 없는 맵은 늘 null', () => {
+    const { houses } = MAPS.parkseung;
+    houses.forEach(({ door }, i) => {
+      expect(houseNear(MAPS.parkseung, door)).toBe(i);
+      expect(houseNear(MAPS.parkseung, { x: door.x + HOUSE_RADIUS - 0.05, z: door.z })).toBe(i);
+      expect(houseNear(MAPS.parkseung, { x: door.x + HOUSE_RADIUS + 0.05, z: door.z })).toBeNull();
+    });
+    expect(houseNear(MAPS.dong101, houses[0]!.door)).toBeNull();
   });
 });
 

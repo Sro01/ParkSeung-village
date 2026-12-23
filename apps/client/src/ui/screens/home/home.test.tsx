@@ -1,10 +1,17 @@
-import { createProgress, type Home, type PlayerProgress } from '@psv/shared';
+import {
+  createProgress,
+  HOUSE_ITEM_ID,
+  MAPS,
+  type HouseResident,
+  type PlayerProgress,
+} from '@psv/shared';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as HomeStore from '@/store/home';
 import { useHomeStore } from '@/store/home';
 import { useCatStore } from '@/store/cat';
+import { useHouseStore, type ClaimKind } from '@/store/house';
 import { useSandboxHud } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import { useRoomStore } from '@/store/room';
@@ -12,11 +19,11 @@ import { SandboxHud } from '../SandboxHud';
 import { EditBar } from './EditBar';
 import { FurnitureShop } from './FurnitureShop';
 import { HomeBar } from './HomeBar';
-import { HomeDoorSheet } from './HomeDoorSheet';
+import { HouseConfirm } from './HouseConfirm';
+import { HouseList } from './HouseList';
 
 const calls = vi.hoisted(() => ({
-  enterHome: vi.fn(() => Promise.resolve()),
-  refreshHomes: vi.fn(() => Promise.resolve()),
+  enterHome: vi.fn(),
   leaveHome: vi.fn(),
   setCatInvited: vi.fn(),
   setShopOpen: vi.fn(),
@@ -41,15 +48,14 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error:
 vi.mock('@/ui/components/Toast', () => ({ toast }));
 
 const EMPTY_HOME = useHomeStore.getState();
-const MY_ROOM = { mine: true, ownerName: '나', catHere: false };
+const EMPTY_HOUSE = useHouseStore.getState();
+const MY_ROOM = { homeId: 'me', mine: true, ownerName: '나', catHere: false };
 
 function progress(patch: Partial<PlayerProgress> = {}) {
   useProgressStore.setState({
     progress: { ...createProgress('p1', '나', 'female', 1), ...patch },
   });
 }
-const homes = (status: 'loading' | 'ready' | 'error', list: Home[] = []) =>
-  act(() => useHomeStore.setState({ homes: { status, list } }));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
 beforeAll(() => {
@@ -58,40 +64,85 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   useHomeStore.setState(EMPTY_HOME, true);
+  useHouseStore.setState(EMPTY_HOUSE, true);
   progress();
 });
 afterEach(cleanup);
 
-describe('101동 현관 시트', () => {
-  test('불러오는 중·실패에도 내 집은 들어갈 수 있고, 실패하면 다시 부른다', async () => {
+describe('집 목록', () => {
+  const live = (homeId: string, nickname: string, visitors = 0, house = 3) => ({
+    homeId,
+    house,
+    nickname,
+    visitors,
+  });
+  /** 3번 말고는 모두 두 집씩 살아 3번에만 같이 살 수 있다 */
+  const crowded = MAPS.parkseung.houses.flatMap((_, i) =>
+    i === 3 ? [] : [live(`x${i}`, '이웃', 0, i), live(`y${i}`, '이웃', 0, i)],
+  );
+  const show = (residents: HouseResident[]) =>
+    act(() => useHouseStore.setState({ listed: 3, homeId: 'me', residents }));
+
+  test('내 집이 맨 위에 따로 있고, 별명이 같은 이웃도 고른 집으로 간다. 보는 중에도 바뀐다', async () => {
     const user = userEvent.setup();
-    useHomeStore.setState({ doorOpen: true, homes: { status: 'loading', list: [] } });
-    render(<HomeDoorSheet />);
-    expect(screen.getByText('이웃 집을 불러오는 중…')).toBeTruthy();
+    progress({ ownedItems: [HOUSE_ITEM_ID] });
+    render(<HouseList />);
+    show([live('a', '집사'), live('me', '나'), live('b', '집사', 2)]);
+    const names = () => screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names().slice(0, 3)).toEqual(['내 집 들어가기', '집사네 집', '집사네 집2명']);
+    expect(screen.queryByRole('button', { name: /같이 살기/ })).toBeNull();
+    show([live('me', '나', 1), live('b', '집사', 3)]);
+    expect(names().slice(0, 2)).toEqual(['내 집 들어가기 · 1명', '집사네 집3명']);
+    await user.click(button(/집사네 집/));
+    expect(useHouseStore.getState().listed).toBeNull();
+    expect(calls.enterHome).toHaveBeenCalledWith('b');
+    show([live('me', '나'), live('b', '집사')]);
     await user.click(button('내 집 들어가기'));
-    expect(calls.enterHome).toHaveBeenCalledWith();
-    homes('error');
-    expect(button('내 집 들어가기')).toHaveProperty('disabled', false);
-    await user.click(button('다시 불러오기'));
-    expect(calls.refreshHomes).toHaveBeenCalledTimes(1);
-    homes('ready', [{ homeId: 'me', nickname: '나', mine: true, visitors: 0 }]);
-    expect(screen.getByText('같은 마을 주민이 생기면 여기서 놀러 갈 수 있어요')).toBeTruthy();
+    expect(calls.enterHome).toHaveBeenLastCalledWith(undefined);
   });
 
-  test('별명이 같은 이웃도 따로 보이고 고른 집으로 간다. 들어가는 중에는 막힌다', async () => {
+  test('같이 살기는 값을 보이고 모자라면 막는다. 산 사람은 무료이고, 누르면 확인 창으로 간다', async () => {
     const user = userEvent.setup();
-    useHomeStore.setState({ doorOpen: true });
-    render(<HomeDoorSheet />);
-    homes('ready', [
-      { homeId: 'a', nickname: '집사', mine: false, visitors: 0 },
-      { homeId: 'b', nickname: '집사', mine: false, visitors: 2 },
-    ]);
-    expect(screen.getAllByRole('button', { name: /집사네 집/ })).toHaveLength(2);
-    await user.click(button(/지금 2명/));
-    expect(calls.enterHome).toHaveBeenCalledWith('b');
-    act(() => useHomeStore.setState({ entering: true }));
-    expect(button('들어가는 중…')).toHaveProperty('disabled', true);
-    expect(button(/지금 2명/)).toHaveProperty('disabled', true);
+    progress({ coin: 40 });
+    render(<HouseList />);
+    show([...crowded, live('a', '집사')]);
+    expect(button('여기 같이 살기 · 100')).toHaveProperty('disabled', true);
+    expect(screen.getByText('씅코인 60개가 더 필요해요')).toBeTruthy();
+    act(() => progress({ coin: 100 }));
+    expect(button('여기 같이 살기 · 100')).toHaveProperty('disabled', false);
+    act(() => progress({ ownedItems: [HOUSE_ITEM_ID] }));
+    await user.click(button('여기 같이 살기'));
+    expect(useHouseStore.getState()).toMatchObject({
+      listed: null,
+      confirm: { house: 3, offer: { kind: 'join', price: 0 } },
+    });
+  });
+});
+
+describe('집 확인 창', () => {
+  const open = (kind: ClaimKind, price: number) =>
+    act(() =>
+      useHouseStore.setState({ confirm: { house: 3, offer: { kind, price, missing: 0 } } }),
+    );
+
+  test.each<[ClaimKind, number, RegExp, string]>([
+    ['buy', 100, /한 번만 사면/, '100개로 사기'],
+    ['settle', 0, /무료/, '정하기'],
+    ['move', 0, /가구는 그대로 옮겨져요/, '이사하기'],
+    ['join', 100, /문패를 나란히/, '100개로 같이 살기'],
+    ['join', 0, /문패를 나란히/, '같이 살기'],
+  ])('%s(%i): 값과 설명을 보이고 취소하면 닫힌다', async (kind, price, about, ok) => {
+    const user = userEvent.setup();
+    progress({ coin: 130 });
+    render(<HouseConfirm />);
+    open(kind, price);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(about)).toBeTruthy();
+    expect(dialog.queryByText('지금 130개') !== null).toBe(price > 0);
+    expect(dialog.getByRole('button', { name: ok })).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: '취소' }));
+    expect(useHouseStore.getState().confirm).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -120,7 +171,9 @@ describe('마이룸 버튼', () => {
   });
 
   test('손님에게는 누구네 집인지와 방 불만 보인다', () => {
-    useHomeStore.setState({ room: { mine: false, ownerName: '츄르', catHere: false } });
+    useHomeStore.setState({
+      room: { homeId: 'b', mine: false, ownerName: '츄르', catHere: false },
+    });
     render(<HomeBar />);
     expect(screen.getByText('츄르네 집에 놀러 왔어요')).toBeTruthy();
     expect(screen.getAllByRole('button')).toEqual([button('불 끄기')]);
@@ -239,13 +292,13 @@ describe('마이룸 안의 HUD', () => {
     useHomeStore.setState({ room: MY_ROOM });
   });
 
-  test('미니맵·마을 칩이 없고 메뉴에서 101동으로 나간다', async () => {
+  test('미니맵·마을 칩이 없고 메뉴에서 박승마을로 나간다', async () => {
     const user = userEvent.setup();
     render(<SandboxHud />);
     expect(screen.queryByRole('button', { name: /미니맵|우리 마을/ })).toBeNull();
     expect(button('이모티콘·채팅')).toBeTruthy();
     await user.click(button('메뉴'));
-    await user.click(button('101동으로 나가기'));
+    await user.click(button('박승마을로 나가기'));
     expect(calls.leaveHome).toHaveBeenCalledTimes(1);
   });
 

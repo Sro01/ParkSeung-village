@@ -1,18 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Browser,
-  type Locator,
-  type Page,
-} from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { findPath } from '@psv/game-core';
 import {
   furnitureCenter,
   furnitureDef,
+  HOUSE_RADIUS,
   MAPS,
+  PLAYER_WALK_SPEED,
   ROOM_LIGHT_ID,
   type HomeStyle,
   type PlacedFurniture,
@@ -21,12 +16,12 @@ import {
 import { PerspectiveCamera, Vector3 } from 'three';
 import type * as netRoom from '../src/net/room';
 import { editCameraPose } from '../src/render/sandbox/homeEditor';
+import { ENTER_MY_HOME } from '../src/store/catFlow';
 import { markHintsSeen, pressMenuItem, walkTo } from './helpers';
 
-// 실제 서버: 9판 + 1판으로 101동을 연 친구 마을에서, 집주인이 마이룸을 꾸미고 이웃이 놀러 온다.
-const SHOTS = '/tmp/myroom/e2e';
+// 실제 서버: 101동이 아직 닫힌 새 친구 마을에서 집을 사고, 마이룸을 꾸미고, 이웃이 놀러 온다.
+const SHOTS = '/tmp/house-sale/v2';
 mkdirSync(SHOTS, { recursive: true });
-const SERVER = `http://localhost:${process.env.E2E_SERVER_PORT ?? '2571'}`;
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
@@ -85,45 +80,79 @@ async function resident(browser: Browser, nickname: string, patch: object = {}) 
   return { page, errors, playerId };
 }
 
-/** 가짜 주민을 잠깐 들였다 내보내 10판을 채운다(한 playerId는 10초에 3판까지라 넷이 나눠 낸다) */
-async function revealVillage(page: Page, request: APIRequestContext, code: string) {
-  const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-  await page.evaluate(
-    async ({ code, ids }) => {
+/** 마을을 만들고 화면에 보인 코드를 돌려준다. 입장은 아직 하지 않는다 */
+async function createVillage(page: Page) {
+  await page.getByRole('button', { name: '마을 만들기' }).tap();
+  return (await page.getByTestId('village-code').textContent()) ?? '';
+}
+
+const villageLabel = (shown: string) => `박승마을 · ${shown.replace('-', '')}`;
+
+async function enterCreated(page: Page, shown: string) {
+  await page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
+  await expect(label(page)).toHaveText(villageLabel(shown));
+  await loaded(page);
+}
+
+async function enterByCode(page: Page, shown: string) {
+  await page.getByLabel('마을 코드').fill(shown);
+  await page.getByRole('button', { name: '코드로 입장' }).tap();
+  await expect(label(page)).toHaveText(villageLabel(shown));
+  await loaded(page);
+}
+
+/** 가짜 주민이 집마다 한 명씩 걸어가 자리를 잡고 떠난다 */
+async function fillHouses(page: Page, shown: string) {
+  const start = { x: 9.5, z: 20 };
+  const routes = MAPS.parkseung.houses.map(({ door }) => [
+    start,
+    ...(findPath(MAPS.parkseung, start, door) ?? []),
+  ]);
+  const claimed = await page.evaluate(
+    async ({ code, routes, speed }) => {
       const url = '/src/net/room.ts';
       const net = (await import(/* @vite-ignore */ url)) as typeof netRoom;
-      for (const playerId of ids) {
+      const settle = async (route: { x: number; z: number }[], house: number) => {
         const h = await net.joinVillage({
           kind: 'friend',
           map: 'parkseung',
           code,
-          playerId,
-          nickname: '도우미',
+          playerId: crypto.randomUUID(),
+          nickname: '이웃',
           gender: 'male',
           outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
           level: 1,
         });
+        const me = () => h.state.players.get(h.sessionId);
+        while (!me()) await new Promise((r) => setTimeout(r, 50));
+        const at = { x: me()!.x, z: me()!.z };
+        for (const to of route) {
+          for (;;) {
+            const left = Math.hypot(to.x - at.x, to.z - at.z);
+            const step = Math.min(left, speed * 0.1);
+            if (left > 0) {
+              at.x += ((to.x - at.x) / left) * step;
+              at.z += ((to.z - at.z) / left) * step;
+            }
+            h.setLocalPose({ ...at, ry: 0 });
+            if (left - step < 0.01) break;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        }
+        await new Promise((r) => setTimeout(r, 500));
+        const ok = new Promise<boolean>((resolve) => {
+          h.onEvent('claimResult', (m) => resolve(m.ok));
+        });
+        h.send('claimHouse', { house });
+        const done = await ok;
         await h.leave();
-      }
+        return done;
+      };
+      return Promise.all(routes.map(settle));
     },
-    { code, ids },
+    { code: shown.replace('-', ''), routes, speed: PLAYER_WALK_SPEED * 0.8 },
   );
-  let plays = 0;
-  for (let i = 0; i < 10; i++) {
-    const res = await request.post(`${SERVER}/api/scores`, {
-      data: {
-        playerId: ids[Math.floor(i / 3)],
-        nickname: '도우미',
-        game: 'patChallenge',
-        score: 30,
-        durationMs: 10_000,
-        villageCode: code,
-      },
-    });
-    const body = (await res.json()) as { village?: { plays: number } };
-    plays = body.village?.plays ?? plays;
-  }
-  expect(plays).toBe(10);
+  expect(claimed).toEqual(routes.map(() => true));
 }
 
 const catBanner = (page: Page) => page.getByText(/이장님에게 쫓기는 중…|이장님이 북어를 달라신다/);
@@ -159,6 +188,8 @@ interface Probe {
   x: number;
   z: number;
   cat: (Vec2 & { spot: string }) | null;
+  /** 보이는 문패 수. null = 집을 분양하지 않는 곳 */
+  housePlates: number | null;
   /** 서버가 아는 내 자리(SeatSpot.key). 모든 맵 */
   seat: string | null;
   floats: { key: string; kind: string; target: string }[];
@@ -184,17 +215,22 @@ const savedProgress = (page: Page) =>
   page.evaluate(
     () =>
       JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}') as {
+        playerId: string;
         coin: number;
         ownedItems: string[];
       },
   );
 
 async function loaded(page: Page) {
-  await expect(page.getByText(/마을을 불러오는 중|가는 중/)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(/마을을 불러오는 중|가는 중/)).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await expect.poll(() => probe(page), { timeout: 30_000 }).not.toBeNull();
 }
 
 const label = (page: Page) => page.getByTestId('channel-label');
+
+const platesOf = async (page: Page) => (await probe(page))?.housePlates;
 
 const mySeat = async (page: Page) => (await probe(page))?.seat;
 
@@ -230,6 +266,24 @@ async function walkPath(
   }
 }
 
+/** 먼 곳까지: 벽을 돌아가는 길을 찾아 짧게 끊어 걷는다 */
+async function walkFar(page: Page, map: 'parkseung' | 'dong101', to: Vec2) {
+  const from = await probe(page);
+  if (!from) throw new Error('샌드박스 씬이 없다');
+  let prev: Vec2 = from;
+  for (const corner of findPath(MAPS[map], from, to) ?? [to]) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(corner.x - prev.x, corner.z - prev.z) / 3));
+    for (let i = 1; i <= steps; i++) {
+      const point = {
+        x: prev.x + ((corner.x - prev.x) * i) / steps,
+        z: prev.z + ((corner.z - prev.z) * i) / steps,
+      };
+      await walkPath(page, map, [{ ...point, radius: 0.5 }]);
+    }
+    prev = corner;
+  }
+}
+
 /** 박승마을 스폰 곁의 포털로 101동 앞마당에 간다 */
 async function goDong101(page: Page, channel: RegExp) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -248,40 +302,85 @@ async function goDong101(page: Page, channel: RegExp) {
   throw new Error('101동으로 가지 못했다');
 }
 
-const doorButton = (page: Page) => page.getByRole('button', { name: '마이룸', exact: true });
+const houseButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-/** 101동 어디서든 마이룸 현관 앞까지 걷는다(연석 화분 사이 x 32~33 틈으로 올라간다) */
-async function walkToDoor(page: Page) {
+const nearHouse = async (page: Page, house: number) => {
   const at = await probe(page);
-  if (at && at.z > 57) {
-    await walkPath(page, 'dong101', [
-      { x: 24.5, z: 58.5 },
-      { x: 32.75, z: 58.5, radius: 0.5 },
-      { x: 32.6, z: 55, radius: 0.5 },
-    ]);
+  const door = MAPS.parkseung.houses[house]?.door;
+  return (
+    at !== null && door !== undefined && Math.hypot(at.x - door.x, at.z - door.z) <= HOUSE_RADIUS
+  );
+};
+
+/** 그 집 문 앞까지 걸어가 버튼이 나올 때까지. 씅질이가 곁에 와 버튼을 가져가면 떠나실 때까지 다시 한다 */
+async function walkToHouse(page: Page, house: number, name: string) {
+  const door = MAPS.parkseung.houses[house]?.door;
+  if (!door) throw new Error(`${house}: 집이 없다`);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await walkFar(page, 'parkseung', door);
+    await settleCat(page);
+    const ok = await expect(houseButton(page, name))
+      .toBeVisible({ timeout: 8000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (ok) return;
   }
-  await walkPath(page, 'dong101', [{ x: 31.5, z: 47.8 }]);
-  await settleCat(page);
-  await expect(doorButton(page)).toBeVisible();
+  throw new Error(`${name}: 버튼이 나오지 않았다`);
 }
 
-async function openDoorSheet(page: Page) {
-  const sheet = page.getByRole('dialog', { name: '마이룸' });
+/** 문 앞에서 버튼을 눌러 그 집에 들어간다 */
+async function enterFromDoor(page: Page, house: number, name: string, ownerName: string) {
   for (let attempt = 0; attempt < 4; attempt++) {
-    await walkToDoor(page);
-    await doorButton(page)
+    await walkToHouse(page, house, name);
+    await houseButton(page, name)
       .tap({ timeout: 3000 })
       .catch(() => undefined);
-    if (
-      await sheet
-        .waitFor({ timeout: 5000 })
-        .then(() => true)
-        .catch(() => false)
-    )
-      return sheet;
-    await settleCat(page);
+    const ok = await expect(label(page))
+      .toHaveText(`${ownerName}네 집`, { timeout: 15_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (ok) return loaded(page);
   }
-  throw new Error('집 목록이 열리지 않았다');
+  throw new Error(`${ownerName}네 집에 들어가지 못했다`);
+}
+
+/** 문 앞 버튼 → 확인 창 → 확인. 확인 창이 보이면 before를 부른다 */
+async function claimHouse(
+  page: Page,
+  house: number,
+  name: string,
+  confirm: string,
+  before?: () => Promise<void>,
+) {
+  const dialog = page.getByRole('dialog', { name: /이 집/ });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await walkToHouse(page, house, name);
+    await houseButton(page, name)
+      .tap({ timeout: 3000 })
+      .catch(() => undefined);
+    const ok = await dialog.waitFor({ timeout: 4000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) continue;
+    await before?.();
+    await dialog.getByRole('button', { name: confirm, exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
+    return;
+  }
+  throw new Error(`${name}: 확인 창이 열리지 않았다`);
+}
+
+/** 메뉴로 집에서 나와 그 집 문 앞에 선다 */
+async function leaveToDoor(page: Page, shown: string, house: number) {
+  await pressMenuItem(page, '박승마을로 나가기');
+  await expect(label(page)).toHaveText(villageLabel(shown), { timeout: 30_000 });
+  await loaded(page);
+  await expect.poll(() => nearHouse(page, house)).toBe(true);
 }
 
 /** 꾸미기 고정 시점에서 방바닥 자리가 화면 어디인지 */
@@ -324,45 +423,46 @@ async function touchDrag(page: Page, from: Vec2, to: Vec2) {
   await cdp.detach();
 }
 
-test('마이룸: 집주인이 사고 꾸미고 씅질이를 부르면 이웃도 같은 방을 본다. 낮은 친밀도는 초대가 잠긴다', async ({
+test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같은 방을 보고, 나오면 그 집 문 앞이다', async ({
   browser,
-  request,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 여러 화면 시험은 크로미움에서만');
-  test.setTimeout(420_000);
+  test.setTimeout(480_000);
+  const HOUSE = 1;
   const a = await resident(browser, '집주인', {
     affinityPoints: 1000,
     affinityBonusLevel: 7,
-    coin: 60,
+    coin: 160,
     ownedItems: ['top_basic', 'bottom_basic', 'furn_bed', 'furn_sofa', 'furn_chair'],
   });
   const b = await resident(browser, '놀러온이');
+  const shown = await createVillage(a.page);
+  await enterCreated(a.page, shown);
+  await enterByCode(b.page, shown);
 
-  await a.page.getByRole('button', { name: '마을 만들기' }).tap();
-  const shown = (await a.page.getByTestId('village-code').textContent()) ?? '';
-  const code = shown.replace('-', '');
-  await revealVillage(a.page, request, code);
-  await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
-  await b.page.getByLabel('마을 코드').fill(shown);
-  await b.page.getByRole('button', { name: '코드로 입장' }).tap();
-  // 두 화면의 연출이 동시에 나와 차례로 기다리면 뒤 사람의 연출을 놓친다. 연출 동안 HUD는 숨는다
-  await Promise.all(
-    [a, b].map(async (r) => {
-      await expect(r.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
-      await expect(r.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
-      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
-    }),
-  );
-  const dong = new RegExp(`^101동 · ${code}$`);
-  await goDong101(a.page, dong);
-  await goDong101(b.page, dong);
-  await walkToDoor(b.page);
+  // 씅코인이 모자란 이웃: 버튼이 막히고 얼마가 모자란지 보인다
+  const buy = '이 집 사기 · 100';
+  await walkToHouse(b.page, HOUSE, buy);
+  await expect(houseButton(b.page, buy)).toBeDisabled();
+  await expect(b.page.getByText('씅코인 97개가 더 필요해요')).toBeVisible();
+  await shot(b.page, 'not-enough-coin');
 
-  // 집주인: 현관 → 내 집
-  const door = await openDoorSheet(a.page);
-  await door.getByRole('button', { name: '내 집 들어가기' }).tap();
-  await expect(label(a.page)).toHaveText('집주인네 집', { timeout: 30_000 });
-  await loaded(a.page);
+  expect(await platesOf(b.page)).toBe(0);
+
+  // 집주인: 확인 창을 거쳐 산다. 100이 한 번만 빠진다
+  await walkToHouse(a.page, HOUSE, buy);
+  await expect(houseButton(a.page, buy)).toBeEnabled();
+  await shot(a.page, 'vacant-button');
+  await claimHouse(a.page, HOUSE, buy, '100개로 사기', () => shot(a.page, 'confirm-buy'));
+  await expect(a.page.getByText('집을 샀어요! 문패를 걸었어요')).toBeVisible();
+  const paid = await savedProgress(a.page);
+  expect(paid.coin).toBe(60);
+  expect(paid.ownedItems).toContain('house');
+
+  // 이웃 화면에도 바로 문패가 걸린다
+  await expect.poll(() => platesOf(b.page)).toBe(1);
+
+  await enterFromDoor(a.page, HOUSE, ENTER_MY_HOME, '집주인');
   await expect
     .poll(() => probe(a.page).then((p) => p?.home))
     .toMatchObject({
@@ -417,16 +517,14 @@ test('마이룸: 집주인이 사고 꾸미고 씅질이를 부르면 이웃도 
   await expect(homeBar).toBeVisible();
   const layout = await layoutOf(a.page);
 
-  // 이웃: 집 목록에서 "집주인네 집"
-  const bDoor = await openDoorSheet(b.page);
-  const neighbour = bDoor.getByRole('button', { name: /집주인네 집/ });
-  await expect(neighbour).toBeVisible();
-  await shot(b.page, 'door-sheet');
-  await neighbour.tap();
-  await expect(label(b.page)).toHaveText('집주인네 집', { timeout: 30_000 });
-  await loaded(b.page);
+  // 이웃: 문 앞에서 바로 놀러 간다. 안에 사람이 있으면 버튼에 보인다
+  const visit = '집주인네 놀러 가기 · 1명';
+  await walkToHouse(b.page, HOUSE, visit);
+  await shot(b.page, 'plate-solo-visit-button');
+  await enterFromDoor(b.page, HOUSE, visit, '집주인');
   await expect(b.page.getByText('집주인네 집에 놀러 왔어요')).toBeVisible();
-  await expect(b.page.getByRole('button', { name: '꾸미기' })).toHaveCount(0);
+  for (const name of ['꾸미기', '씅질이 초대'])
+    await expect(b.page.getByRole('button', { name })).toHaveCount(0);
   for (const r of [a, b]) await expect(r.page.getByTestId('player-count')).toHaveText('2명');
   await expect.poll(() => layoutOf(b.page)).toEqual(layout);
 
@@ -453,37 +551,142 @@ test('마이룸: 집주인이 사고 꾸미고 씅질이를 부르면 이웃도 
   await expect.poll(() => layoutOf(a.page)).toEqual(layout);
   await expect(b.page.getByTestId('player-count')).toHaveText('2명');
 
-  // 이웃은 메뉴로 나간다
-  await pressMenuItem(b.page, '101동으로 나가기');
-  await expect(label(b.page)).toHaveText(dong, { timeout: 30_000 });
-  await loaded(b.page);
+  // 둘 다 나오면 그 집 문 앞이다(집주인은 새로고침한 뒤, 문으로)
+  await leaveToDoor(b.page, shown, HOUSE);
   await expect(a.page.getByTestId('player-count')).toHaveText('1명');
-
-  // 친밀도가 낮은 주인: 자기 집의 초대 버튼은 잠겨 있다
-  const own = await openDoorSheet(b.page);
-  await own.getByRole('button', { name: '내 집 들어가기' }).tap();
-  await expect(label(b.page)).toHaveText('놀러온이네 집', { timeout: 30_000 });
-  await loaded(b.page);
-  await b.page.getByRole('button', { name: /씅질이 초대/ }).tap();
-  await expect(b.page.getByText(/집사\(7단계\)가 되면 초대할 수 있어요/)).toBeVisible();
-  expect((await probe(b.page))?.home?.catHere).toBe(false);
+  await walkHome(a.page, { x: 6, z: 8 });
+  await houseButton(a.page, '박승마을로').tap();
+  await expect(label(a.page)).toHaveText(villageLabel(shown), { timeout: 30_000 });
+  await loaded(a.page);
+  await expect.poll(() => nearHouse(a.page, HOUSE)).toBe(true);
+  expect((await savedProgress(a.page)).coin).toBe(55);
 
   expect(a.errors).toEqual([]);
   expect(b.errors).toEqual([]);
   for (const r of [a, b]) await r.page.context().close();
 });
 
-test('공개 채널의 101동에서는 마이룸 버튼이 막히고 이유를 알려 준다', async ({ browser }, info) => {
+test('이미 산 사람은 새 마을에서 무료로 정하고 이사한다. 옛 집은 다시 빈집이 된다', async ({
+  browser,
+}, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
-  test.setTimeout(180_000);
-  const a = await resident(browser, '공개주민');
-  await a.page.getByRole('button', { name: '공개 채널 입장' }).tap();
-  await expect(label(a.page)).toHaveText(/^박승마을 \d+채널$/);
+  test.setTimeout(420_000);
+  const [from, to] = [6, 7];
+  const chair = { id: 'furn_chair', x: 1, z: 1, rot: 0 };
+  const a = await resident(browser, '이사왕', {
+    ownedItems: ['top_basic', 'bottom_basic', 'house', 'furn_chair'],
+    homeLayout: [chair],
+  });
+  const shown = await createVillage(a.page);
+  await enterCreated(a.page, shown);
+  await claimHouse(a.page, from, '이 집으로 정하기', '정하기');
+  await expect(a.page.getByText('이 집으로 정했어요. 문패를 걸었어요')).toBeVisible();
+
+  // 친밀도가 낮은 주인: 초대 버튼은 잠겨 있다
+  await enterFromDoor(a.page, from, ENTER_MY_HOME, '이사왕');
+  await a.page.getByRole('button', { name: /씅질이 초대/ }).tap();
+  await expect(a.page.getByText(/집사\(7단계\)가 되면 초대할 수 있어요/)).toBeVisible();
+  expect((await probe(a.page))?.home?.catHere).toBe(false);
+  await leaveToDoor(a.page, shown, from);
+
+  await claimHouse(a.page, to, '이 집으로 이사하기', '이사하기', () =>
+    shot(a.page, 'confirm-move'),
+  );
+  await expect(a.page.getByText('이사했어요! 가구도 그대로 옮겨 왔어요')).toBeVisible();
+  expect((await savedProgress(a.page)).coin).toBe(3);
+  await enterFromDoor(a.page, to, ENTER_MY_HOME, '이사왕');
+  await expect.poll(() => layoutOf(a.page)).toEqual([chair]);
+  await leaveToDoor(a.page, shown, to);
+  await walkToHouse(a.page, from, '이 집으로 이사하기');
+  expect(await platesOf(a.page)).toBe(1);
+  await shot(a.page, 'moved-away');
+
+  expect(a.errors).toEqual([]);
+  await a.page.context().close();
+});
+
+test('마을에 있는 채로 이전 코드를 넣으면 같은 마을에 새 사람으로 다시 들어와 집을 정한다', async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
+  test.setTimeout(300_000);
+  const openTransfer = async (page: Page) => {
+    await pressMenuItem(page, '설정');
+    await page.getByRole('tab', { name: '이전 코드' }).tap();
+  };
+  const old = await resident(browser, '본캐', {
+    ownedItems: ['top_basic', 'bottom_basic', 'house'],
+  });
+  await openTransfer(old.page);
+  await old.page.getByRole('button', { name: '코드 발급' }).tap();
+  const transfer = (await old.page.getByLabel('발급한 이전 코드').textContent()) ?? '';
+  await old.page.context().close();
+
+  const a = await resident(browser, '부캐');
+  const shown = await createVillage(a.page);
+  await enterCreated(a.page, shown);
+  await openTransfer(a.page);
+  await a.page.getByRole('button', { name: '코드 입력' }).tap();
+  const dialog = a.page.getByRole('dialog', { name: '이전 코드 입력' });
+  await dialog.getByLabel('이전 코드').fill(transfer);
+  await dialog.getByRole('button', { name: '불러오기' }).tap();
+  // 합친 뒤 별명은 더 나중에 저장한 쪽의 것이다
+  await expect(a.page.getByText('부캐님의 진행을 불러왔어요!')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect((await savedProgress(a.page)).playerId).toBe(old.playerId);
+  await a.page.keyboard.press('Escape');
+  await expect(a.page.getByRole('dialog')).toHaveCount(0);
+  await expect(label(a.page)).toHaveText(villageLabel(shown));
   await loaded(a.page);
-  await goDong101(a.page, /^101동 \d+채널$/);
-  await walkToDoor(a.page);
-  await expect(doorButton(a.page)).toBeDisabled();
-  await expect(a.page.getByText('101동이 열린 친구 마을에서 들어갈 수 있어요')).toBeVisible();
+  await expect(a.page.getByTestId('player-count')).toHaveText('1명');
+  await claimHouse(a.page, 1, '이 집으로 정하기', '정하기');
+  await expect(a.page.getByText('이 집으로 정했어요. 문패를 걸었어요')).toBeVisible();
+
+  expect(a.errors).toEqual([]);
+  await a.page.context().close();
+});
+
+test('집이 모두 찬 마을: 목록에서 이웃집을 고르고, 같이 살면 문패가 나란히 걸린다', async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
+  test.setTimeout(420_000);
+  const HOUSE = 7;
+  const a = await resident(browser, '한지붕', { coin: 120 });
+  const shown = await createVillage(a.page);
+  await fillHouses(a.page, shown);
+  await enterCreated(a.page, shown);
+
+  const sheet = a.page.getByRole('dialog', { name: '누구네로 갈까요?' });
+  const dialog = a.page.getByRole('dialog', { name: '여기서 같이 살까요?' });
+  const openList = async () => {
+    for (let attempt = 0; attempt < 4 && !(await sheet.isVisible()); attempt++) {
+      await walkToHouse(a.page, HOUSE, '집 들어가기');
+      await houseButton(a.page, '집 들어가기')
+        .tap({ timeout: 3000 })
+        .catch(() => undefined);
+      await sheet.waitFor({ timeout: 4000 }).catch(() => undefined);
+    }
+    await expect(sheet).toBeVisible();
+  };
+  await openList();
+  await expect(sheet.getByRole('button', { name: '이웃네 집' })).toBeVisible();
+  await shot(a.page, 'list-join');
+  await sheet.getByRole('button', { name: '여기 같이 살기 · 100' }).tap();
+  await expect(dialog).toBeVisible();
+  await shot(a.page, 'confirm-join');
+  await dialog.getByRole('button', { name: '100개로 같이 살기' }).tap();
+  await expect(a.page.getByText('집을 샀어요! 이웃과 문패를 나란히 걸었어요')).toBeVisible();
+  expect((await savedProgress(a.page)).coin).toBe(20);
+  await shot(a.page, 'plate-two');
+
+  await openList();
+  await shot(a.page, 'list-mine');
+  await sheet.getByRole('button', { name: ENTER_MY_HOME }).tap();
+  await expect(label(a.page)).toHaveText('한지붕네 집', { timeout: 30_000 });
+  await loaded(a.page);
+  await leaveToDoor(a.page, shown, HOUSE);
+
   expect(a.errors).toEqual([]);
   await a.page.context().close();
 });
@@ -513,14 +716,13 @@ const walkHome = (page: Page, target: Vec2) => walkTo(page, target, { map: 'myro
 
 test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다시 부르기를 이웃도 같이 본다', async ({
   browser,
-  request,
 }) => {
   test.setTimeout(420_000);
   const a = await resident(browser, '꾸민이', {
     affinityPoints: 1000,
     affinityBonusLevel: 7,
     coin: 40,
-    ownedItems: ['top_basic', 'bottom_basic', 'furn_sofa', 'furn_bed', 'furn_lamp'],
+    ownedItems: ['top_basic', 'bottom_basic', 'house', 'furn_sofa', 'furn_bed', 'furn_lamp'],
     homeLayout: [
       { id: 'furn_bed', x: 1, z: 1, rot: 0 },
       { id: 'furn_sofa', x: 7, z: 3, rot: 0 },
@@ -528,30 +730,11 @@ test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다�
     ],
   });
   const b = await resident(browser, '마실온이');
-
-  await a.page.getByRole('button', { name: '마을 만들기' }).tap();
-  const shown = (await a.page.getByTestId('village-code').textContent()) ?? '';
-  const code = shown.replace('-', '');
-  await revealVillage(a.page, request, code);
-  await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
-  await b.page.getByLabel('마을 코드').fill(shown);
-  await b.page.getByRole('button', { name: '코드로 입장' }).tap();
-  await Promise.all(
-    [a, b].map(async (r) => {
-      await expect(r.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
-      await expect(r.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
-      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
-    }),
-  );
-  const dong = new RegExp(`^101동 · ${code}$`);
-  await goDong101(a.page, dong);
-  await goDong101(b.page, dong);
-  await walkToDoor(b.page);
-
-  const door = await openDoorSheet(a.page);
-  await door.getByRole('button', { name: '내 집 들어가기' }).tap();
-  await expect(label(a.page)).toHaveText('꾸민이네 집', { timeout: 30_000 });
-  await loaded(a.page);
+  const shown = await createVillage(a.page);
+  await enterCreated(a.page, shown);
+  await enterByCode(b.page, shown);
+  await claimHouse(a.page, 1, '이 집으로 정하기', '정하기');
+  await enterFromDoor(a.page, 1, ENTER_MY_HOME, '꾸민이');
   await expect.poll(async () => (await layoutOf(a.page)).length).toBe(3);
 
   // 가구점의 벽지·바닥 탭에서 사면 바로 발린다
@@ -568,10 +751,7 @@ test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다�
   await shop.getByRole('button', { name: '닫기' }).tap();
   await expect.poll(() => wallOf(a.page)).toBe('wall_paw');
 
-  const bDoor = await openDoorSheet(b.page);
-  await bDoor.getByRole('button', { name: /꾸민이네 집/ }).tap();
-  await expect(label(b.page)).toHaveText('꾸민이네 집', { timeout: 30_000 });
-  await loaded(b.page);
+  await enterFromDoor(b.page, 1, '꾸민이네 놀러 가기 · 1명', '꾸민이');
   await expect.poll(() => wallOf(b.page)).toBe('wall_paw');
 
   // 소파에 앉기. 이웃 화면에서 앉은 모습은 탐침에 없어 스크린샷으로 본다
@@ -633,21 +813,8 @@ test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다�
   for (const r of [a, b]) await r.page.context().close();
 });
 
-/** 혼자 친구 마을을 만들어 101동이 열린 앞마당까지 간다 */
-async function openOwnDong(a: Awaited<ReturnType<typeof resident>>, request: APIRequestContext) {
-  await a.page.getByRole('button', { name: '마을 만들기' }).tap();
-  const shown = (await a.page.getByTestId('village-code').textContent()) ?? '';
-  const code = shown.replace('-', '');
-  await revealVillage(a.page, request, code);
-  await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
-  await expect(a.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
-  await expect(a.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
-  await goDong101(a.page, new RegExp(`^101동 · ${code}$`));
-}
-
 test('마이룸 3차: 씅질이가 침대 한쪽에 있어도 같은 침대의 다른 쪽에 눕는다', async ({
   browser,
-  request,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
   test.setTimeout(420_000);
@@ -655,14 +822,12 @@ test('마이룸 3차: 씅질이가 침대 한쪽에 있어도 같은 침대의 �
   const a = await resident(browser, '같이눕자', {
     affinityPoints: 1000,
     affinityBonusLevel: 7,
-    ownedItems: ['top_basic', 'bottom_basic', 'furn_bed'],
+    ownedItems: ['top_basic', 'bottom_basic', 'house', 'furn_bed'],
     homeLayout: [{ id: 'furn_bed', x: 4, z: 2, rot: 1 }],
   });
-  await openOwnDong(a, request);
-  const door = await openDoorSheet(a.page);
-  await door.getByRole('button', { name: '내 집 들어가기' }).tap();
-  await expect(label(a.page)).toHaveText('같이눕자네 집', { timeout: 30_000 });
-  await loaded(a.page);
+  await enterCreated(a.page, await createVillage(a.page));
+  await claimHouse(a.page, 1, '이 집으로 정하기', '정하기');
+  await enterFromDoor(a.page, 1, ENTER_MY_HOME, '같이눕자');
   await a.page.getByRole('button', { name: '씅질이 초대' }).tap();
 
   const catSide = async () => /^furn_bed:([01])$/.exec((await probe(a.page))?.cat?.spot ?? '')?.[1];
@@ -703,28 +868,10 @@ test('마이룸 3차: 씅질이가 침대 한쪽에 있어도 같은 침대의 �
   await a.page.context().close();
 });
 
-/** 101동의 먼 곳까지: 벽을 돌아가는 길을 찾아 짧게 끊어 걷는다 */
-async function walkDong(page: Page, to: Vec2) {
-  const from = await probe(page);
-  if (!from) throw new Error('샌드박스 씬이 없다');
-  let prev: Vec2 = from;
-  for (const corner of findPath(MAPS.dong101, from, to) ?? [to]) {
-    const steps = Math.max(1, Math.ceil(Math.hypot(corner.x - prev.x, corner.z - prev.z) / 3));
-    for (let i = 1; i <= steps; i++) {
-      const point = {
-        x: prev.x + ((corner.x - prev.x) * i) / steps,
-        z: prev.z + ((corner.z - prev.z) * i) / steps,
-      };
-      await walkPath(page, 'dong101', [{ ...point, radius: 0.5 }]);
-    }
-    prev = corner;
-  }
-}
-
 /** 자리 곁까지 걸어가 떠 있는 버튼으로 앉는다. 씅질이가 쫓아오면 달래고 다시 한다 */
 async function sitAt(page: Page, stand: Vec2, name: '앉기' | '그네 타기') {
   for (let attempt = 0; attempt < 4; attempt++) {
-    await walkDong(page, stand);
+    await walkFar(page, 'dong101', stand);
     await settleCat(page);
     await floatButton(page, name)
       .tap({ timeout: 3000 })
@@ -748,8 +895,9 @@ test('101동: 벤치에 앉았다가 움직이면 일어나고, 그네를 탄다
   await a.page.getByRole('button', { name: '공개 채널 입장' }).tap();
   await expect(label(a.page)).toHaveText(/^박승마을 \d+채널$/);
   await loaded(a.page);
+  // 공개 채널의 집은 장식이다
+  expect(await platesOf(a.page)).toBeNull();
   await goDong101(a.page, /^101동 \d+채널$/);
-  await walkToDoor(a.page);
 
   await sitAt(a.page, { x: 32, z: 35.3 }, '앉기');
   await expect(floatButton(a.page, '앉기')).toHaveCount(0);

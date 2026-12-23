@@ -75,7 +75,7 @@ export const joinOptionsSchema = z.object({
   kind: z.enum(ROOM_KINDS),
   map: z.enum(MAP_IDS),
   code: codeInputSchema.optional(),
-  /** map이 myroom일 때 들어갈 집(homesSchema의 homeId). 없으면 내 집 */
+  /** map이 myroom일 때 들어갈 집(`HouseResident.homeId`). 없으면 내 집 */
   home: homeIdSchema.optional(),
   /** map이 parkseung일 때 방금 나온 집(homeId). 그 집 문 앞에서 시작한다. 틀린 값은 입장을 막지 않고 버린다 */
   fromHome: homeIdSchema.optional().catch(undefined),

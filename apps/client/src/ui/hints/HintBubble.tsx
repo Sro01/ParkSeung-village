@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
 import { useCatStore } from '@/store/cat';
 import { useHomeStore } from '@/store/home';
+import { useHouseStore } from '@/store/house';
 import { useSandboxHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useRoomStore } from '@/store/room';
@@ -34,8 +35,9 @@ function usePaused(): boolean {
   );
   // 단계 상승 카드는 폭이 넓어 말풍선 자리까지 걸친다
   const cat = useCatStore((s) => s.menuOpen || s.patMash !== null || s.levelUp !== null);
+  const house = useHouseStore((s) => s.listed !== null || s.confirm !== null);
   const offline = useRoomStore((s) => s.status !== 'connected');
-  return portrait || background || settings || hud || cat || offline;
+  return portrait || background || settings || hud || cat || house || offline;
 }
 
 /**

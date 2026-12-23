@@ -249,11 +249,14 @@ export interface Stairs {
 export interface HouseDef {
   /** 문 앞에 서는 자리(통행 칸). 집 버튼 거리를 재는 곳이고, 집에서 나오면 여기 선다 */
   door: Vec2;
-  /** 문패 가운데(문 차양 위, 처마 끝 바로 앞) */
+  /** 문패 앞면의 가운데(문 차양 위, 벽 바로 앞) */
   sign: Vec2 & { y: number };
   /** 집 앞면이 보는 방향(라디안). 문을 등지고 선 주민의 ry와 문패 앞면이 모두 이 값이다 */
   rotY: number;
 }
+
+/** 포털로 가는 맵. 마이룸은 박승마을의 집 문으로만 들어간다 */
+export type PortalMap = Exclude<MapId, 'myroom'>;
 
 export interface MapDef {
   id: MapId;
@@ -275,7 +278,7 @@ export interface MapDef {
   props: readonly MapProp[];
   /** 다른 맵으로 가는 자리(통행 칸). 열림 조건은 클라이언트·서버가 판단 */
   portals: readonly {
-    to: MapId;
+    to: PortalMap;
     at: Vec2;
     /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
   }[];

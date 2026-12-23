@@ -254,6 +254,14 @@ describe('입장', () => {
     expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
   });
 
+  test('이전 코드로 사람이 바뀌었으면 옛 사람의 자리로 돌아가지 않는다', async () => {
+    await joined();
+    sdk.joinOrCreate.mockResolvedValueOnce(new FakeRoom('r1', 's-new'));
+    await joinVillage({ ...options, playerId: 'p-2' });
+    expect(sdk.reconnect).not.toHaveBeenCalled();
+    expect(sdk.joinOrCreate).toHaveBeenLastCalledWith('village', { ...options, playerId: 'p-2' });
+  });
+
   test('토큰 재접속이 실패하면 같은 옵션으로 새로 입장한다', async () => {
     await joined();
     sdk.reconnect.mockRejectedValueOnce(new Error('expired'));
@@ -385,6 +393,40 @@ describe('마이룸', () => {
     expect(layout).toHaveBeenCalledTimes(2);
     room.patch((s) => Object.assign(s, { homeLayout: '[{' }));
     expect(layout).toHaveBeenLastCalledWith([]);
+  });
+});
+
+describe('박승마을의 집', () => {
+  test('사는 사람·내 homeId·들어온 집을 바뀔 때만 알리고, 늦게 구독해도 받는다', async () => {
+    const { room, handle } = await joined();
+    const early = vi.fn();
+    handle.on('residents', early);
+    // 집이 없던 서버: 비어 있다
+    room.patch((s) => s.players.set('s-me', fakePlayer('s-me')));
+    expect(early.mock.calls).toEqual([[[]]]);
+
+    const resident = { homeId: 'h-b', house: 3, nickname: '츄르', visitors: 0 };
+    const residents = new Map([['h-b', { ...resident }]]);
+    room.patch((s) => {
+      Object.assign(s, { residents, homeId: 'h-b' });
+      Object.assign(s.players.get('s-me')!, { homeId: 'h-me' });
+    });
+    room.patch();
+    expect(early).toHaveBeenCalledTimes(2);
+    room.patch(() => (residents.get('h-b')!.visitors = 2));
+    expect(early).toHaveBeenLastCalledWith([{ ...resident, visitors: 2 }]);
+
+    const late = vi.fn();
+    const mine = vi.fn();
+    const home = vi.fn();
+    handle.on('residents', late);
+    handle.on('myHomeId', mine);
+    handle.on('homeId', home);
+    expect(late.mock.calls).toEqual([[[{ ...resident, visitors: 2 }]]]);
+    expect(mine.mock.calls).toEqual([['h-me']]);
+    expect(home.mock.calls).toEqual([['h-b']]);
+    room.patch(() => residents.clear());
+    expect(late).toHaveBeenLastCalledWith([]);
   });
 });
 

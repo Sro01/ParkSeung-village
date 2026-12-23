@@ -18,8 +18,6 @@ const STAIRS: Stairs = {
   topY: 2.4,
 };
 const STATUE = { x: 24, z: 50 };
-// 마이룸 현관. 로비 북쪽, 통로 바로 옆
-const MYROOM_DOOR = { x: 31.5, z: 46.5 };
 const SOUTH = 0;
 const NORTH = Math.PI;
 const EAST = Math.PI / 2;
@@ -154,10 +152,7 @@ export const DONG101_MAP: MapDef = {
   decorationSlots: [],
   statue: null,
   props,
-  portals: [
-    { to: 'parkseung', at: { x: 3.5, z: 60.5 } },
-    { to: 'myroom', at: MYROOM_DOOR },
-  ],
+  portals: [{ to: 'parkseung', at: { x: 3.5, z: 60.5 } }],
   houses: [],
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 48, z: 64 } },

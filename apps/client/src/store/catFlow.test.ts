@@ -1,4 +1,4 @@
-import { dayKey } from '@psv/game-core';
+import { dayKey, type HouseAction } from '@psv/game-core';
 import {
   CHASE_GIVEUP_PENALTY,
   INTERACTIONS,
@@ -172,6 +172,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   entrance: null,
   statue: false,
   portal: null,
+  house: null,
   nearCat: false,
   demandedMe: false,
   chased: false,
@@ -192,8 +193,9 @@ describe('decideAction', () => {
     coin: 2,
     chasePatReady: false,
     statueReady: true,
-    kind: 'friend',
-  } as const;
+    house: null,
+    claiming: false,
+  };
 
   it('아무것도 없으면 버튼 없음, 입구 근처면 미니게임', () => {
     expect(decideAction(status(), ctx)).toBeNull();
@@ -464,8 +466,9 @@ describe('석상 버튼', () => {
     coin: 2,
     chasePatReady: false,
     statueReady: true,
-    kind: 'friend',
-  } as const;
+    house: null,
+    claiming: false,
+  };
 
   it('석상 곁이면 "씅코인 받기", 오늘 받았으면 막고 안내', () => {
     expect(decideAction(status({ statue: true }), ctx)).toEqual({
@@ -522,8 +525,9 @@ describe('포털 버튼', () => {
     coin: 2,
     chasePatReady: false,
     statueReady: true,
-    kind: 'friend',
-  } as const;
+    house: null,
+    claiming: false,
+  };
 
   it('포털 앞이면 그 맵으로 가는 버튼', () => {
     expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({
@@ -534,21 +538,6 @@ describe('포털 버튼', () => {
     });
     expect(decideAction(status({ portal: 'parkseung' }), ctx)).toMatchObject({
       label: '박승마을로',
-    });
-  });
-
-  it('마이룸 현관은 친구 마을에서만 열리고, 공개 채널에서는 막고 까닭을 알린다', () => {
-    const door = status({ portal: 'myroom' });
-    expect(decideAction(door, ctx)).toMatchObject({
-      kind: 'portal',
-      map: 'myroom',
-      label: '마이룸',
-      disabled: false,
-      hint: null,
-    });
-    expect(decideAction(door, { ...ctx, kind: 'public' })).toMatchObject({
-      disabled: true,
-      hint: '101동이 열린 친구 마을에서 들어갈 수 있어요',
     });
   });
 
@@ -578,6 +567,58 @@ describe('포털 버튼', () => {
     const a = decideAction(status({ portal: 'dong101' }), ctx);
     expect(sameAction(a, decideAction(status({ portal: 'dong101' }), ctx))).toBe(true);
     expect(sameAction(a, decideAction(status({ portal: 'parkseung' }), ctx))).toBe(false);
+  });
+});
+
+describe('집 앞 버튼', () => {
+  const ctx = {
+    bugeo: 2,
+    coin: 2,
+    chasePatReady: false,
+    statueReady: true,
+    claiming: false,
+  };
+  const live = (nickname: string, visitors = 0) => ({ homeId: 'n', house: 3, nickname, visitors });
+  const at = (house: HouseAction | null, patch: Partial<SceneStatus> = {}, claiming = false) =>
+    decideAction(status({ house: 3, ...patch }), { ...ctx, house, claiming });
+
+  it.each<[HouseAction, string]>([
+    [{ kind: 'buy', missing: 0 }, '이 집 사기 · 100'],
+    [{ kind: 'settle' }, '이 집으로 정하기'],
+    [{ kind: 'move' }, '이 집으로 이사하기'],
+    [{ kind: 'enter' }, '내 집 들어가기'],
+    [{ kind: 'visit', resident: live('츄르') }, '츄르네 놀러 가기'],
+    [{ kind: 'visit', resident: live('츄르', 2) }, '츄르네 놀러 가기 · 2명'],
+    [{ kind: 'visit', resident: live('고양이집사님') }, '고양이집사님네 놀러 가기'],
+    [{ kind: 'visit', resident: live('고양이집사님들') }, '고양이집사님…네 놀러 가기'],
+    [{ kind: 'list', residents: [live('츄르')], join: null }, '집 들어가기'],
+  ])('%j → %s', (action, label) => {
+    expect(at(action)).toEqual({ kind: 'house', house: 3, label, disabled: false, hint: null });
+  });
+
+  it('씅코인이 모자라거나 답을 기다리거나 쫓기는 중이면 막고 까닭을 알린다', () => {
+    const buy = { kind: 'buy', missing: 70 } as const;
+    expect(at(buy)).toMatchObject({ disabled: true, hint: '씅코인 70개가 더 필요해요' });
+    expect(at({ kind: 'enter' }, {}, true)).toMatchObject({ disabled: true });
+    expect(at(buy, { chased: true })).toMatchObject({
+      disabled: true,
+      hint: '이장님이 따라와서 못 들어가요',
+    });
+  });
+
+  it('씅질이가 먼저다: 추격 해제·요구·메뉴 > 집. 앉아 있거나 집이 장식인 공개 채널이면 없다', () => {
+    const enter = { kind: 'enter' } as const;
+    expect(at(enter, { nearCat: true })).toMatchObject({ kind: 'catMenu' });
+    expect(at(enter, { nearCat: true, demandedMe: true })).toMatchObject({ kind: 'giveBugeo' });
+    expect(at(enter, { nearCat: true, chased: true })).toMatchObject({ kind: 'giveBugeo' });
+    expect(at(enter, { seated: true })).toBeNull();
+    expect(at(null)).toBeNull();
+  });
+
+  it('sameAction은 어느 집인지도 본다', () => {
+    const a = at({ kind: 'settle' });
+    expect(sameAction(a, at({ kind: 'settle' }))).toBe(true);
+    expect(sameAction(a, at({ kind: 'settle' }, { house: 4 }))).toBe(false);
   });
 });
 

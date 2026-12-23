@@ -747,6 +747,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     background,
     fog,
     setDecorations() {},
+    setResidents() {},
     setSwingRiders() {},
     swingSeat: () => false,
     decoration: () => undefined,

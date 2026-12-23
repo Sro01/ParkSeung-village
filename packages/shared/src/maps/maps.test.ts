@@ -250,7 +250,7 @@ describe('박승마을', () => {
     ]);
   });
 
-  test('집 소품마다 하나씩이고 문패는 앞면 바로 앞, 방향은 집과 같다', () => {
+  test('집 소품마다 하나씩이고 문패는 처마 아래 앞벽에, 방향은 집과 같다', () => {
     const props = map.props.filter((p) => p.kind.startsWith('house_'));
     expect(map.houses).toHaveLength(props.length);
     map.houses.forEach(({ sign, rotY }, i) => {
@@ -259,7 +259,7 @@ describe('박승마을', () => {
       expect(rotY).toBe(prop.rotY);
       expect(sign.x).toBeCloseTo(prop.at.x);
       const { min, max } = propRect(prop);
-      expect(rotY === 0 ? sign.z - max.z : min.z - sign.z).toBeCloseTo(0.05);
+      expect(rotY === 0 ? sign.z - max.z : min.z - sign.z).toBeCloseTo(-0.22);
     });
   });
 
@@ -357,7 +357,11 @@ describe('101동 앞마당', () => {
 
   test('미니게임 입구 없음, 박승마을 포털 있음', () => {
     expect(map.minigameEntrances).toEqual([]);
-    expect(map.portals.map((p) => p.to)).toEqual(['parkseung', 'myroom']);
+    expect(map.portals.map((p) => p.to)).toEqual(['parkseung']);
+  });
+
+  test('마이룸 문은 박승마을로 나간다', () => {
+    expect(MAPS.myroom.portals.map((p) => p.to)).toEqual(['parkseung']);
   });
 
   test('groundHeight: 평지 0, 윗단 topY, 계단 중간은 그 사이', () => {
