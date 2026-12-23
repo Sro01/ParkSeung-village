@@ -254,6 +254,107 @@ describe('createActionStream', () => {
   });
 });
 
+describe('떠 있는 버튼(data-drag-through)', () => {
+  let target: HTMLDivElement;
+  let button: HTMLButtonElement;
+  let stream: ActionStream;
+  const onClick = vi.fn();
+  const click = (detail = 1) =>
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+
+  beforeEach(() => {
+    target = document.createElement('div');
+    button = document.createElement('button');
+    button.dataset.ui = '';
+    button.dataset.dragThrough = '';
+    onClick.mockReset();
+    button.addEventListener('click', onClick);
+    target.append(button);
+    document.body.append(target);
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 800, height: 400 }),
+    );
+    stream = createActionStream(target);
+  });
+
+  afterEach(() => {
+    stream.dispose();
+    target.remove();
+  });
+
+  it.each(['touch', 'mouse'])('%s: 짧게 누르면 버튼이고 카메라는 돌지 않는다', (kind) => {
+    pointer('pointerdown', { id: 1, x: 600, y: 200, kind, target: button, primary: true });
+    pointer('pointermove', { id: 1, x: 604, y: 203, kind, primary: true });
+    pointer('pointerup', { id: 1, x: 604, y: 203, kind, primary: true });
+    click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('끌면 카메라가 돌고 click은 막히며 포커스도 남지 않는다. 다음에 누르면 다시 버튼이다', () => {
+    button.focus();
+    pointer('pointerdown', { id: 1, x: 600, y: 200, kind: 'mouse', target: button });
+    pointer('pointermove', { id: 1, x: 560, y: 200, kind: 'mouse' });
+    expect(stream.cameraDelta.yaw).toBeCloseTo(dragToCameraDelta(-40, 0, 400).yaw, 10);
+    pointer('pointerup', { id: 1, x: 560, y: 200, kind: 'mouse' });
+    click();
+    expect(onClick).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(button);
+    // 키보드로 누른 것은 막지 않는다
+    click(0);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    pointer('pointerdown', { id: 1, x: 600, y: 200, kind: 'mouse', target: button });
+    pointer('pointerup', { id: 1, x: 600, y: 200, kind: 'mouse' });
+    click();
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('왼쪽 절반의 버튼에서 끌면 조이스틱이 된다', () => {
+    pointer('pointerdown', { id: 1, x: 300, y: 200, target: button });
+    expect(joystickShown(target)).toBe(false);
+    pointer('pointermove', { id: 1, x: 300 + JOYSTICK_MAX_RADIUS * 2, y: 200 });
+    expect(joystickShown(target)).toBe(true);
+    expect(stream.move.x).toBeCloseTo(1, 10);
+    pointer('pointerup', { id: 1, x: 0, y: 0 });
+    expect(stream.move).toEqual({ x: 0, z: 0 });
+  });
+
+  it('첫 손가락이나 두 번째 손가락이 버튼 위여도 핀치가 된다', () => {
+    pointer('pointerdown', { id: 1, x: 500, y: 200, target: button, primary: true });
+    pointer('pointerdown', { id: 2, x: 600, y: 200, target });
+    pointer('pointermove', { id: 2, x: 700, y: 200 });
+    expect(stream.zoom).toBeCloseTo(0.5, 6);
+    pointer('pointerup', { id: 1, x: 500, y: 200 });
+    pointer('pointerup', { id: 2, x: 700, y: 200 });
+    click();
+    expect(onClick).not.toHaveBeenCalled();
+
+    pointer('pointerdown', { id: 3, x: 500, y: 200, target, primary: true });
+    pointer('pointerdown', { id: 4, x: 600, y: 200, target: button });
+    pointer('pointermove', { id: 4, x: 700, y: 200 });
+    expect(stream.zoom).toBeCloseTo(0.5, 6);
+    expect(stream.cameraDelta).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('조이스틱을 쥔 채 다른 손가락으로 누르면 click이 오지 않아도 한 번 눌리고 이동은 이어진다', () => {
+    pointer('pointerdown', { id: 1, x: 100, y: 300, target, primary: true });
+    pointer('pointermove', { id: 1, x: 100 + JOYSTICK_MAX_RADIUS * 2, y: 300 });
+    pointer('pointerdown', { id: 2, x: 600, y: 200, target: button });
+    pointer('pointerup', { id: 2, x: 600, y: 200 });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    // 브라우저가 click을 내더라도 두 번 눌리지 않는다
+    click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(stream.move.x).toBeCloseTo(1, 10);
+  });
+
+  it('버튼 위에서 굴린 휠도 줌이 된다', () => {
+    button.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }));
+    expect(stream.zoom).toBeGreaterThan(1);
+  });
+});
+
 describe('핀치·휠 줌', () => {
   let target: HTMLDivElement;
   let stream: ActionStream;

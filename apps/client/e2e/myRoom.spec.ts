@@ -755,6 +755,8 @@ test('101동: 벤치에 앉았다가 움직이면 일어나고, 그네를 탄다
   await expect(floatButton(a.page, '앉기')).toHaveCount(0);
   await shot(a.page, 'bench');
   await standUp(a.page, 'KeyW');
+  // 일어나며 걸은 만큼 닿는 거리(1.2m) 밖일 수 있어 벤치에 바짝 다가간다
+  await walkPath(a.page, 'dong101', [{ x: 32, z: 35.7, radius: 0.43 }]);
   await expect(floatButton(a.page, '앉기')).toBeVisible();
 
   await sitAt(a.page, { x: 8.1, z: 24.4 }, '그네 타기');

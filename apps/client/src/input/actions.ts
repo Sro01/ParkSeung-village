@@ -23,6 +23,10 @@ export interface ActionStream {
 
 /** 이 속성이 있는 요소(와 그 안)에서 시작한 터치·클릭은 조이스틱·카메라가 가로채지 않는다. */
 export const UI_ATTR = 'data-ui';
+/** 화면 가운데에 떠 있는 버튼의 표시: 짧게 누르면 그 버튼, 끌면 빈 화면에서 시작한 것처럼 조이스틱·카메라가 된다. */
+export const DRAG_THROUGH_ATTR = 'data-drag-through';
+// 이보다 움직이면 누른 것이 아니라 끈 것이다
+const TAP_SLOP_PX = 8;
 
 // 이 요소들 위에서 시작한 포인터는 표시가 없어도 그 요소의 것이다(클릭이 버튼에 닿아야 한다)
 const INTERACTIVE = `[${UI_ATTR}], button, a[href], input, textarea, select, label, summary, [role="button"], [role="tab"], [role="link"], [role="slider"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])`;
@@ -66,6 +70,10 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   let pinch: { a: Drag; b: Drag; span: number } | null = null;
   // 핀치가 끝나고 남은 손가락: 떨어질 때까지 아무것도 하지 않는다(시점이 튀지 않게)
   let rest: Drag | null = null;
+  // DRAG_THROUGH 버튼을 누른 채 아직 끌지 않은 포인터
+  const presses = new Map<number, Drag & { button: HTMLElement }>();
+  // 버튼에서 시작해 끈 뒤에도 브라우저에 따라 그 버튼에 click이 온다. 다음에 다시 누를 때까지 막는다
+  let swallowClick = false;
   let yaw = 0;
   let pitch = 0;
   let zoom = 1;
@@ -82,8 +90,18 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
 
   const surfaceShown = () => getComputedStyle(surface).visibility !== 'hidden';
 
+  const dragThrough = (el: EventTarget | null) =>
+    el instanceof Element ? el.closest<HTMLElement>(`[${DRAG_THROUGH_ATTR}]`) : null;
+
   const startsGesture = (el: EventTarget | null) =>
-    el instanceof Element && surface.contains(el) && !el.closest(INTERACTIVE) && surfaceShown();
+    el instanceof Element &&
+    (dragThrough(el) !== null || (surface.contains(el) && !el.closest(INTERACTIVE))) &&
+    surfaceShown();
+
+  const onLeftHalf = (x: number) => {
+    const rect = target.getBoundingClientRect();
+    return x < rect.left + rect.width / 2;
+  };
 
   const span = (a: Drag, b: Drag) => Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY);
 
@@ -94,6 +112,36 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     // 두 번째 손가락이 닿기 전 첫 손가락이 끈 시점 회전은 버린다
     yaw = 0;
     pitch = 0;
+  };
+
+  const begin = (drag: Drag) => {
+    if (!drag.mouse && onLeftHalf(drag.startX)) {
+      if (joystick) return;
+      joystick = drag;
+      view.show(drag.startX, drag.startY);
+    } else {
+      if (pinch) return;
+      // 여기 오는 터치는 오른쪽 절반: 시점 드래그(또는 핀치에서 남은) 손가락과 핀치를 이룬다
+      const partner = look ?? rest;
+      if (partner && partner.id !== drag.id && !partner.mouse && !drag.mouse) {
+        startPinch(partner, drag);
+      } else if (look) return;
+      else look = drag;
+    }
+    try {
+      target.setPointerCapture(drag.id);
+    } catch {
+      // 합성 이벤트나 이미 끝난 포인터는 잡을 수 없지만 창 리스너로 계속 받는다
+    }
+  };
+
+  const pressToDrag = (press: Drag) => {
+    presses.delete(press.id);
+    swallowClick = true;
+    // 끌기만 한 버튼에 포커스가 남으면 다음 Enter가 그 버튼을 누른다
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && dragThrough(focused)) focused.blur();
+    begin(press);
   };
 
   const onPointerDown = (e: PointerEvent) => {
@@ -112,30 +160,27 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       if (look && !look.mouse) look = null;
       pinch = null;
       rest = null;
+      presses.clear();
     }
-    const rect = target.getBoundingClientRect();
-    const leftHalf = e.clientX < rect.left + rect.width / 2;
-    if (e.pointerType !== 'mouse' && leftHalf) {
-      if (joystick) return;
-      joystick = drag;
-      view.show(e.clientX, e.clientY);
-    } else {
-      if (pinch) return;
-      // 여기 오는 터치는 오른쪽 절반: 시점 드래그(또는 핀치에서 남은) 손가락과 핀치를 이룬다
-      const partner = look ?? rest;
-      if (partner && partner.id !== drag.id && !partner.mouse && !drag.mouse) {
-        startPinch(partner, drag);
-      } else if (look) return;
-      else look = drag;
+    const button = dragThrough(e.target);
+    if (button) {
+      swallowClick = false;
+      presses.set(drag.id, { ...drag, button });
+      return;
     }
-    try {
-      target.setPointerCapture(e.pointerId);
-    } catch {
-      // 합성 이벤트나 이미 끝난 포인터는 잡을 수 없지만 창 리스너로 계속 받는다
-    }
+    // 오른쪽 버튼을 누른 채 곁에 두 번째 손가락을 대면 핀치다
+    if (!drag.mouse && !onLeftHalf(drag.startX))
+      for (const press of [...presses.values()])
+        if (!press.mouse && !onLeftHalf(press.startX)) pressToDrag(press);
+    begin(drag);
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    const press = presses.get(e.pointerId);
+    if (press) {
+      if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) <= TAP_SLOP_PX) return;
+      pressToDrag(press);
+    }
     if (joystick?.id === e.pointerId) {
       const dx = e.clientX - joystick.startX;
       const dy = e.clientY - joystick.startY;
@@ -165,6 +210,13 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   };
 
   const onPointerEnd = (e: PointerEvent) => {
+    const press = presses.get(e.pointerId);
+    presses.delete(e.pointerId);
+    // 조이스틱을 쥔 채 다른 손가락으로 누르면 브라우저가 click을 내지 않는다(mobileGuards가 여러 손가락 터치를 막는다)
+    if (press && !press.mouse && !e.isPrimary && e.type === 'pointerup') {
+      swallowClick = true;
+      press.button.click();
+    }
     if (joystick?.id === e.pointerId) endJoystick();
     if (look?.id === e.pointerId) look = null;
     if (rest?.id === e.pointerId) rest = null;
@@ -172,6 +224,13 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       rest = pinch.a.id === e.pointerId ? pinch.b : pinch.a;
       pinch = null;
     }
+  };
+
+  const onClick = (e: MouseEvent) => {
+    // detail 0은 키보드·보조 기술로 누른 것이다
+    if (!swallowClick || e.detail === 0 || !dragThrough(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -207,6 +266,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     look = null;
     pinch = null;
     rest = null;
+    presses.clear();
     zoom = 1;
   };
   const onVisibility = () => {
@@ -218,6 +278,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerEnd);
   window.addEventListener('pointercancel', onPointerEnd);
+  window.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', releaseAll);
@@ -259,6 +320,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
+      window.removeEventListener('click', onClick, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releaseAll);

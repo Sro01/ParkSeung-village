@@ -30,6 +30,7 @@ function FloatButton({ float }: { float: FloatAction }) {
     <div ref={ref} className="fixed top-0 left-0" style={OFFSCREEN}>
       <GameButton
         data-ui
+        data-drag-through
         variant="hud"
         size="sm"
         className="pointer-events-auto animate-fade-in border-line-strong bg-glass-strong shadow-sheet"
