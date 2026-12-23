@@ -56,5 +56,6 @@ export const CAT_STATE_NAMES = [
   'lickNose',
   'bellyUp',
   'bellyNap',
+  'scratch',
 ] as const;
 export type CatStateName = (typeof CAT_STATE_NAMES)[number];

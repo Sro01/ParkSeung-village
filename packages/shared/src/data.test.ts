@@ -8,6 +8,7 @@ import {
   DEFAULT_OUTFIT,
   EMOTES,
   EXCLUSIVE_MAX_MS,
+  FURNITURE,
   INTERACTIONS,
   INTERACTION_IDS,
   MINIGAMES,
@@ -19,7 +20,7 @@ import {
   createProgress,
   exposedParts,
 } from './index';
-import type { BodyPart, InteractionId } from './index';
+import type { BodyPart, FurnitureDef, InteractionId } from './index';
 
 const hasNoDuplicates = (values: readonly string[]): boolean =>
   new Set(values).size === values.length;
@@ -264,5 +265,24 @@ describe('코드', () => {
     expect(CODE_ALPHABET).toBe('23456789ABCDEFGHJKMNPQRSTUVWXYZ');
     expect(VILLAGE_CODE_LENGTH).toBe(6);
     expect(TRANSFER_CODE_LENGTH).toBe(8);
+  });
+});
+
+describe('가구 설명과 씅질이 자리', () => {
+  test.each(FURNITURE.map((f) => [f.id, f as FurnitureDef] as const))('%s', (_id, def) => {
+    expect(def.note.length).toBeGreaterThan(0);
+    expect(def.note.length).toBeLessThanOrEqual(30);
+    const uses = def.catUses ?? [];
+    for (const { x, z } of uses) {
+      expect(Math.abs(x)).toBeLessThan(def.w / 2);
+      expect(Math.abs(z)).toBeLessThan(def.d / 2);
+    }
+    // 올라앉는 가구와 rest 자리는 늘 함께 있다
+    expect(uses.some((u) => u.act === 'rest')).toBe(def.perch !== null);
+    // 설명이 규칙과 어긋나지 않게
+    if (uses.length === 0) expect(def.note).toMatch(/장식|않아요/);
+    else expect(def.note).toContain('씅질이');
+    expect(def.note.includes('켜고 끌 수')).toBe(def.switchable === true);
+    expect(/앉아요|앉을|앉는|누워요/.test(def.note)).toBe(def.seats !== undefined);
   });
 });

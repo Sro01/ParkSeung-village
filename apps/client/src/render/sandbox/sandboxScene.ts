@@ -1,4 +1,4 @@
-import { createHomeMaps, perchHeight, seatByKey } from '@psv/game-core';
+import { createHomeMaps, homeSeats, perchHeight, seatByKey } from '@psv/game-core';
 import {
   CHASE_SPEED_FACTOR,
   EMOTES,
@@ -234,7 +234,7 @@ export async function createSandbox(
     if (!key) return null;
     let place = places.get(key);
     if (place === undefined) {
-      const spot = seatByKey(homeLayout, key);
+      const spot = seatByKey(homeSeats(homeLayout), key);
       place = spot && seatPlace(spot);
       places.set(key, place);
     }
@@ -280,7 +280,7 @@ export async function createSandbox(
   let patting = false;
   let speed = 0;
   const myMotion = createSeatMotion();
-  const stand = { x: 0, y: 0, z: 0, ry: 0 };
+  const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
   // 움직여 일어난 자리. 서버 상태에서 비워질 때까지 다시 앉은 것으로 보지 않는다
   let leftSeat = '';
   let furnitureClock = FURNITURE_CHECK_MS;
@@ -665,7 +665,7 @@ export async function createSandbox(
     if (place) me.setLocomotion(0, place.activity);
     else me.setLocomotion(speed, restOf(selfId) ?? exclusiveOf(self?.exclusive));
     me.root.position.set(at.x, at.y, at.z);
-    me.root.rotation.y = at.ry;
+    me.root.rotation.set(at.tilt, at.ry, 0);
     me.update(dt);
     pose.x = pos.x;
     pose.z = pos.z;

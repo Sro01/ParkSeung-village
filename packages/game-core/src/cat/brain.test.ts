@@ -1339,7 +1339,7 @@ describe('마이룸에 초대된 씅질이', () => {
       sim.step();
       if (!['nap', 'loaf', 'groom', 'bellyUp'].includes(brain.state)) continue;
       for (const [id, spot] of Object.entries(maps.cat.catSpots))
-        if (dist(spot, brain.pos) < 0.1) rested.add(id);
+        if (dist(spot, brain.pos) < 0.1) rested.add(id.split(':')[0] ?? id);
     }
     expect([...rested]).toEqual(
       expect.arrayContaining(['furn_bed', 'furn_sofa', 'furn_cat_tower']),

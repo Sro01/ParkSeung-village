@@ -49,6 +49,16 @@ import {
 } from './propFader';
 import { createSignTexture, isSignFaceNode, signSpec, type SignFaceNode } from './signs';
 
+/** 지금 흔들린 그네 좌석 */
+export interface SwingSeatPose {
+  /** 앉는 면 가운데의 맵 좌표 */
+  x: number;
+  y: number;
+  z: number;
+  /** 그네 로컬 x축 회전(three.js rotation.x, 순서 YXZ). 양수면 좌석이 뒤(로컬 -z)로 올라간 것 */
+  tilt: number;
+}
+
 export interface MapView {
   /** 맵 전체(지면·소품·표시). 원점 = 맵 격자 북서 모서리라 맵 좌표 그대로 놓인다 */
   readonly root: Group;
@@ -63,7 +73,11 @@ export interface MapView {
   setPortalVisible(visible: boolean): void;
   /** 카메라를 가리는 소품·장식을 반투명하게 한다. 매 프레임 update를 부르고, 해제는 이 뷰의 dispose가 한다 */
   readonly fader: PropFader;
-  /** 입구 표시 깜빡임 */
+  /** 사람이 탄 그네 자리(SeatSpot.key) 전부. 바뀔 때만 부른다. 빠진 자리는 흔들림이 잦아든다 */
+  setSwingRiders(keys: ReadonlySet<string>): void;
+  /** 그네 자리의 지금 모습을 out에 쓴다(update 뒤에 부른다). 그네 자리가 아니면 false */
+  swingSeat(key: string, out: SwingSeatPose): boolean;
+  /** 입구 표시 깜빡임, 그네 흔들림 */
   update(dtMs: number): void;
   /** 만든 지오메트리·재질·텍스처를 해제하고 소품 glb를 쓰는 맵이 더 없으면 캐시에서 내린다. 두 번 불러도 안전 */
   dispose(): void;
@@ -573,6 +587,8 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
     setPortalVisible(visible) {
       portalGroup.visible = visible;
     },
+    setSwingRiders: () => undefined,
+    swingSeat: () => false,
     update(dtMs) {
       clock += dtMs;
       const k = 0.8 + 0.2 * Math.sin(clock / 400);

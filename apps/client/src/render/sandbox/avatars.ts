@@ -253,7 +253,7 @@ export interface PlayOptions {
 }
 
 export interface ResidentView {
-  /** 맵 좌표 그대로 position·rotation.y를 넣는다 */
+  /** 맵 좌표 그대로 position·rotation.y를 넣는다. rotation.x는 그네의 기울기(회전 순서 YXZ) */
   readonly root: Group;
   readonly gender: Gender;
   setOutfit(outfit: Outfit): void;
@@ -289,6 +289,8 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
 
   const root = new Group();
   root.name = `Resident_${gender}`;
+  // 바라보는 쪽을 기준으로 앞뒤로 기운다(그네)
+  root.rotation.order = 'YXZ';
   const rig = cloneRig(template.rig);
   root.add(rig);
   const bones = template.boneNames
@@ -515,7 +517,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   const q = new Quaternion();
   const blobScale = new Vector3(BLOB_RADIUS * 2, 1, BLOB_RADIUS * 2);
   const p = new Vector3();
-  const stand = { x: 0, y: 0, z: 0, ry: 0 };
+  const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
 
   const spawn = (id: string, e: Entry) => {
     const { gender } = e.snap;
@@ -623,7 +625,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         e.motion.update(s.place, stand, dtMs);
         const { at } = e.motion;
         view.root.position.set(at.x, at.y, at.z);
-        view.root.rotation.y = at.ry;
+        view.root.rotation.set(at.tilt, at.ry, 0);
 
         // 보간된 위치 변화로 속도를 추정한다(서버 값에 속도가 없다)
         if (e.prev && dtMs > 0) {

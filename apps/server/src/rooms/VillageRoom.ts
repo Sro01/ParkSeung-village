@@ -48,10 +48,12 @@ import {
   createHomeMaps,
   createRng,
   findPath,
-  nearestSeat,
+  homeSeats,
   sanitizeLayout,
   sanitizeStyle,
+  SEAT_REACH_M,
   seatByKey,
+  seatsBlockedByCat,
   type CatPlayerView,
   type HomeMaps,
 } from '@psv/game-core';
@@ -435,18 +437,16 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.state.homeFloor = floor;
   }
 
-  /** 손이 닿는 빈자리이고 그 가구에 씅질이가 없는지. 안거나 산책하는 중에는 못 앉는다 */
+  /** 손이 닿는 빈자리이고 씅질이와 겹치지 않는지. 안거나 산책하는 중에는 못 앉는다 */
   private canSit(publicId: string, player: PlayerState, key: string): boolean {
     const layout = this.#home?.layout ?? [];
-    const id = seatByKey(layout, key)?.furnitureId;
-    if (id === undefined || player.exclusive !== '') return false;
-    // 고른 자리만 비워 두고 물으면 거리·씅질이 규칙이 클라이언트의 버튼과 같아진다
-    const taken = new Set(furnitureDef(id)?.seats?.map((_, i) => `${id}:${i}`));
-    taken.delete(key);
-    for (const [other, p] of this.state.players) if (other !== publicId) taken.add(p.seat);
+    const seat = seatByKey(homeSeats(layout), key);
+    if (!seat || player.exclusive !== '') return false;
+    if (Math.hypot(seat.x - player.x, seat.z - player.z) > SEAT_REACH_M) return false;
+    for (const [other, p] of this.state.players)
+      if (other !== publicId && p.seat === key) return false;
     const { cat, catHere } = this.state;
-    const own = layout.filter((item) => item.id === id);
-    return nearestSeat(own, player, taken, catHere ? cat : null) !== null;
+    return !catHere || !seatsBlockedByCat(layout, cat).has(key);
   }
 
   private setSeat(player: PlayerState, key: string): void {
@@ -455,19 +455,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.updateHomeMaps();
   }
 
-  /** 배치와 앉은 사람에 맞춘다. 사람이 앉은 가구는 씅질이에게 막힌 칸이고 쉴 자리도 아니다 */
+  /** 배치와 앉은 사람에 맞춘다 */
   private updateHomeMaps(): void {
     if (!this.#home) return;
     const { layout, maps } = this.#home;
-    maps.setLayout(layout);
-    const used = new Set<string | undefined>();
-    for (const p of this.state.players.values()) used.add(seatByKey(layout, p.seat)?.furnitureId);
-    const free = createHomeMaps(layout.filter((item) => !used.has(item.id))).cat;
-    const sat = createHomeMaps(layout.filter((item) => used.has(item.id))).walk;
-    maps.cat.catSpots = free.catSpots;
-    maps.cat.blocked = free.blocked.map((row, z) =>
-      [...row].map((cell, x) => (sat.blocked[z]?.[x] === '#' ? '#' : cell)).join(''),
-    );
+    maps.setLayout(layout, new Set([...this.state.players.values()].map((p) => p.seat)));
   }
 
   private switchLight(id: string, on: boolean): void {
@@ -488,8 +480,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     home.layout = layout;
     this.state.homeLayout = JSON.stringify(layout);
     for (const player of this.state.players.values()) {
-      const was = seatByKey(before, player.seat);
-      const now = seatByKey(layout, player.seat);
+      const was = seatByKey(homeSeats(before), player.seat);
+      const now = seatByKey(homeSeats(layout), player.seat);
       if (was?.x !== now?.x || was?.z !== now?.z || was?.ry !== now?.ry) player.seat = '';
     }
     this.updateHomeMaps();

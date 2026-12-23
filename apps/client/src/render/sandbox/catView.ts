@@ -11,7 +11,7 @@ import {
   type Object3D,
 } from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { CAT_TUNING } from '@psv/game-core';
+import { CAT_TUNING, type GuestSpot } from '@psv/game-core';
 import type { CatStateName, Vec2 } from '@psv/shared';
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
@@ -71,6 +71,8 @@ export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loo
   bellyUp: { clip: 'bellyUp', loop: true },
   // 고개를 든 식빵 자세라야 누운 주민의 얼굴을 마주 본다
   bellyNap: { clip: 'loaf', loop: true },
+  // 긁는 클립이 생기기 전까지
+  scratch: { clip: 'groom', loop: true },
 };
 
 /** 게임 안 씅질이 배율. 원본(등 높이 0.45m)은 주민(1.8m) 옆에서 너무 작아 화면에서 찾기 어렵다 */
@@ -190,6 +192,11 @@ export interface CatView {
   resetPose(): void;
   /** held·lapSit·bellyNap 때 주민의 받침 노드(ResidentView.anchor)에 붙인다. null이면 떼어 제자리로 */
   attachTo(anchor: Object3D | null): void;
+  /**
+   * 가구에 자리를 잡았으면 그 자리, 떠나면 null. 바뀔 때만 부른다.
+   * 자리가 있는 동안에는 setPose 대신 spot.place·ry에 그리고, 놓을 곳·동작의 세부는 이 뷰가 정한다
+   */
+  setGuestSpot(spot: GuestSpot | null): void;
   /** 상태가 바뀔 때(소리는 조립 쪽이 이 콜백에서 낸다). 반환값은 해제 */
   onStateChange(cb: (next: CatStateName, prev: CatStateName) => void): () => void;
   update(dtMs: number): void;
@@ -369,6 +376,7 @@ export async function createCatView(): Promise<CatView> {
         applyPose();
       }
     },
+    setGuestSpot: () => undefined,
     onStateChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);

@@ -114,6 +114,20 @@ export function pressHudAction(): void {
 
 export type { SandboxAction } from './catFlow';
 
+/**
+ * 가구·소품 위에 떠 있는 버튼 하나.
+ * key는 물건마다 하나(SeatSpot.owner 또는 가구 id)라 가까운 자리가 바뀌어도 누르던 버튼이 새로 그려지지 않는다
+ */
+export interface FloatAction {
+  key: string;
+  kind: 'sit' | 'lie' | 'swing' | 'switchOn' | 'switchOff';
+  label: string;
+  /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
+  target: string;
+}
+
+export const MAX_FLOATS = 2;
+
 export interface SandboxHudState {
   chatOpen: boolean;
   /** 보조 기능(옷장·도감·랭킹·설정·나가기)을 접어 둔 오른쪽 서랍 */
@@ -125,6 +139,8 @@ export interface SandboxHudState {
   scene: 'idle' | 'loading' | 'ready' | 'error';
   /** 큰 행동 버튼 내용. null이면 숨김. 씬이 바뀔 때만 쓴다 */
   action: SandboxAction | null;
+  /** 떠 있는 버튼. 가까운 순으로 MAX_FLOATS개까지. 바뀔 때만 쓴다(화면 위치는 registerFloatEl) */
+  floats: readonly FloatAction[];
   /** 이름표를 탭한 주민(PlayerMenu를 띄운다) */
   playerMenu: { id: string; nickname: string } | null;
   /** 반전 연출 중: 자막 단계·건너뛰기 가능 여부(단계가 바뀔 때만 쓴다). 그동안 HUD를 숨기고 조작을 잠근다 */
@@ -145,6 +161,7 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   minimapExpanded: false,
   scene: 'idle',
   action: null,
+  floats: [],
   playerMenu: null,
   reveal: null,
   travel: null,
@@ -177,4 +194,30 @@ export function bindSandboxMinimap(
 /** 씬이 React를 거치지 않고 미니맵에 바로 그린다 */
 export function drawSandboxMinimap(frame: SandboxMinimapFrame): void {
   minimap?.draw(frame);
+}
+
+// ---- 떠 있는 버튼: 화면이 요소를 걸어 두면 씬이 매 프레임 위치를 직접 쓰고, 누름은 조립 쪽이 건 처리기로 간다 ----
+
+const floatEls = new Map<string, HTMLElement>();
+let floatHandler: ((float: FloatAction) => void) | null = null;
+
+/** 버튼의 ref 콜백에서 부른다. key = FloatAction.key, 사라지면 null */
+export function registerFloatEl(key: string, el: HTMLElement | null): void {
+  if (el) floatEls.set(key, el);
+  else floatEls.delete(key);
+}
+
+/** 씬에 넘겨 위치를 쓰게 한다(아직 그려지지 않았으면 undefined) */
+export function floatEl(key: string): HTMLElement | undefined {
+  return floatEls.get(key);
+}
+
+export function setFloatHandler(fn: ((float: FloatAction) => void) | null): void {
+  floatHandler = fn;
+}
+
+/** 버튼·E키가 부른다. 누르는 순간 떠 있는 것만 받는다 */
+export function pressFloat(key: string): void {
+  const float = useSandboxHud.getState().floats.find((f) => f.key === key);
+  if (float) floatHandler?.(float);
 }

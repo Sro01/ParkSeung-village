@@ -43,7 +43,7 @@ export interface PlayerView {
   chased: boolean;
   exclusive: '' | ExclusiveInteractionId;
   emote: string;
-  /** 마이룸에서 앉거나 누운 자리(SeatSpot.key), 서 있으면 ''. x·z는 앉기 전 자리 그대로 */
+  /** 앉거나 누운 자리(SeatSpot.key), 서 있으면 ''. x·z는 앉기 전 자리 그대로 */
   seat: string;
   /** 서버 시각(ms). 같은 이모티콘을 다시 써도 바뀐다 */
   emoteAt: number;
@@ -56,6 +56,8 @@ export interface CatView {
   state: CatStateName;
   targetId: string;
   mood: CatMood;
+  /** 자리를 잡은 가구 자리(GuestSpot.key), 아니면 ''. 옛 서버의 방에는 없다 */
+  spot?: string;
 }
 
 interface MapLike<V> {
@@ -93,7 +95,7 @@ export interface RoomStateEvents {
   playerRemove: string;
   /** 위치를 뺀 칸(닉네임·옷·단계·추격·독점·이모티콘)이 바뀜 */
   playerChange: PlayerView;
-  /** 씅질이 상태·대상·기분이 바뀜(위치 제외) */
+  /** 씅질이 상태·대상·기분·가구 자리가 바뀜(위치 제외) */
   cat: CatView;
   decorations: readonly string[];
   revealed: boolean;
@@ -322,8 +324,9 @@ const catView = (c: CatView): CatView => ({
   state: c.state,
   targetId: c.targetId,
   mood: c.mood,
+  spot: c.spot ?? '',
 });
-const catKey = (c: CatView) => `${c.state}\u0000${c.targetId}\u0000${c.mood}`;
+const catKey = (c: CatView) => `${c.state}\u0000${c.targetId}\u0000${c.mood}\u0000${c.spot ?? ''}`;
 
 function parseLayout(json: string): readonly PlacedFurniture[] {
   try {

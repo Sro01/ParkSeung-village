@@ -1,3 +1,4 @@
+import type { SeatPose } from '../furniture';
 import type { MapId, MinigameId } from '../ids';
 
 /** 미터 단위. x는 동쪽(오른쪽), z는 남쪽(화면 아래)으로 커진다. 원점은 격자 북서쪽 모서리. */
@@ -182,6 +183,31 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   exercise_pullup: { w: 1.5, d: 1, h: 2.4, walkable: false, label: '야외 운동기구: 철봉' },
   sign_parkseung: { w: 1.2, d: 0.3, h: 2.2, walkable: false, label: '"박승마을 ←" 표지판' },
 };
+
+export interface PropSeat {
+  /** 소품 원점에서의 거리(m). 앞면은 로컬 +Z */
+  x: number;
+  z: number;
+  /** 앉는 면의 높이(소품 바닥 기준) */
+  y: number;
+  pose: Exclude<SeatPose, 'lie'>;
+}
+
+/** 앉을 수 있는 소품의 자리. 소품 glb에서 잰 값이라 모델을 바꾸면 함께 고친다 */
+export const PROP_SEATS: Partial<Readonly<Record<PropKind, readonly PropSeat[]>>> = {
+  // 앉는 면이 분홍 벤치는 0.50, 나무 벤치는 0.46이라 가운데 값을 쓴다
+  bench: [
+    { x: -0.5, z: 0.05, y: 0.48, pose: 'sit' },
+    { x: 0.5, z: 0.05, y: 0.48, pose: 'sit' },
+  ],
+  swing: [
+    { x: -0.9, z: 0, y: 0.505, pose: 'swing' },
+    { x: 0.9, z: 0, y: 0.505, pose: 'swing' },
+  ],
+};
+
+/** 그넷줄이 매달린 축(로컬 x축 방향, z = 0)의 높이(소품 바닥 기준) */
+export const SWING_PIVOT_Y = 2.38;
 
 export interface MapProp {
   kind: PropKind;

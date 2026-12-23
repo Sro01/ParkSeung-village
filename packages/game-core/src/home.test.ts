@@ -13,15 +13,13 @@ import {
   createHomeMaps,
   findFreeSpot,
   moveFurniture,
-  nearestSeat,
-  nearestSwitch,
+  nearSwitches,
   perchHeight,
   placeFurniture,
   placementProblem,
   rotateFurniture,
   sanitizeLayout,
   sanitizeStyle,
-  seatByKey,
 } from './home';
 
 const at = (id: string, x: number, z: number, rot: PlacedFurniture['rot'] = 0) => ({
@@ -116,7 +114,7 @@ describe('createHomeMaps', () => {
     expect(isWalkable(maps.cat, onBed)).toBe(true);
     expect(isWalkable(maps.cat, furnitureCenter(shelf))).toBe(false);
     expect(isWalkable(maps.walk, { x: 8, z: 5 })).toBe(true);
-    expect(maps.cat.catSpots.furn_bed).toEqual(onBed);
+    expect(maps.cat.catSpots['furn_bed:0']).toEqual({ x: 1.5, z: 2.5 });
     expect(perchHeight([bed], onBed)).toBe(0.55);
     expect(perchHeight([bed], { x: 5, z: 5 })).toBe(0);
   });
@@ -126,7 +124,7 @@ describe('createHomeMaps', () => {
     const { walk, cat } = maps;
     maps.setLayout([]);
     expect(isWalkable(walk, furnitureCenter(bed))).toBe(true);
-    expect(cat.catSpots.furn_bed).toBeUndefined();
+    expect(Object.keys(cat.catSpots)).toEqual(['middle']);
     expect(MAPS.myroom.catSpots).toEqual({ middle: { x: 6, z: 4.5 } });
   });
 
@@ -136,35 +134,16 @@ describe('createHomeMaps', () => {
   });
 });
 
-describe('앉는 자리·스위치·벽지', () => {
+describe('스위치·벽지', () => {
   const sofa: PlacedFurniture = { id: 'furn_sofa', x: 4, z: 4, rot: 1 };
   const lamp: PlacedFurniture = { id: 'furn_lamp', x: 8, z: 1, rot: 0 };
 
-  test('돌린 가구의 자리는 차지한 칸 안에 있고 앞면(+x)을 본다', () => {
-    for (const i of [0, 1, 2]) {
-      const s = seatByKey([sofa], `furn_sofa:${i}`);
-      expect(s?.x).toBeCloseTo(4.5);
-      expect(s?.z).toBeGreaterThan(4);
-      expect(s?.z).toBeLessThan(7);
-      expect(s?.ry).toBeCloseTo(Math.PI / 2);
-    }
-    expect(seatByKey([sofa], 'furn_sofa:3')).toBeNull();
-    expect(seatByKey([], 'furn_sofa:0')).toBeNull();
-  });
-
-  test('가까운 빈자리를 고르고, 먼 곳·찬 자리·씅질이가 있는 가구는 뺀다', () => {
-    const at = { x: 5.5, z: 6.5 };
-    const first = nearestSeat([sofa], at, new Set(), null);
-    expect(first).not.toBeNull();
-    const next = nearestSeat([sofa], at, new Set([first?.key ?? '']), null);
-    expect(next?.key).not.toBe(first?.key);
-    expect(nearestSeat([sofa], { x: 9, z: 6 }, new Set(), null)).toBeNull();
-    expect(nearestSeat([sofa], at, new Set(), { x: 4.5, z: 5 })).toBeNull();
-  });
-
-  test('곁의 켜고 끄는 가구만 고른다', () => {
-    expect(nearestSwitch([sofa, lamp], { x: 8.5, z: 2.5 })?.id).toBe('furn_lamp');
-    expect(nearestSwitch([sofa, lamp], { x: 5.5, z: 5 })).toBeNull();
+  test('곁의 켜고 끄는 가구만 가까운 순으로 고른다', () => {
+    const tv: PlacedFurniture = { id: 'furn_tv', x: 9, z: 1, rot: 0 };
+    const near = (x: number, z: number) =>
+      nearSwitches([sofa, tv, lamp], { x, z }).map((item) => item.id);
+    expect(near(8.5, 2.5)).toEqual(['furn_lamp', 'furn_tv']);
+    expect(near(5.5, 5)).toEqual([]);
   });
 
   test('모르거나 가지지 않은 벽지·바닥은 기본으로 바꾼다', () => {

@@ -21,12 +21,27 @@ export interface FurnitureDef {
   seats?: readonly FurnitureSeat[];
   /** 곁에서 켜고 끌 수 있다 */
   switchable?: true;
+  /** 가구점에 보이는 한 줄: 씅질이와 주민이 실제로 할 수 있는 것 */
+  note: string;
+  /** 초대한 씅질이가 쓰는 자리. 돌리지 않은 가구 가운데에서의 거리(m) */
+  catUses?: readonly FurnitureCatUse[];
 }
+
+export type SeatPose = 'sit' | 'lie' | 'swing';
 
 export interface FurnitureSeat {
   x: number;
   z: number;
-  pose: 'sit' | 'lie';
+  pose: Exclude<SeatPose, 'swing'>;
+}
+
+/** rest: 윗면에 올라가 쉰다, inside: 앞(+z)으로 난 입구로 들어간다, scratch: 옆에서 기둥을 긁는다 */
+export type CatAct = 'rest' | 'inside' | 'scratch';
+
+export interface FurnitureCatUse {
+  x: number;
+  z: number;
+  act: CatAct;
 }
 
 // id는 진행의 ownedItems에 옷과 함께 들어가므로 furn_로 시작한다
@@ -41,6 +56,8 @@ export const FURNITURE = [
     solid: true,
     perch: 0.18,
     seats: [{ x: 0, z: 0, pose: 'sit' }],
+    note: '앉을 수 있어요. 비어 있으면 씅질이가 쉬어요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_chair',
@@ -52,6 +69,8 @@ export const FURNITURE = [
     solid: true,
     perch: 0.48,
     seats: [{ x: 0, z: 0, pose: 'sit' }],
+    note: '앉을 수 있어요. 비워 두면 씅질이가 올라와요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_armchair',
@@ -63,6 +82,8 @@ export const FURNITURE = [
     solid: true,
     perch: 0.45,
     seats: [{ x: 0, z: 0, pose: 'sit' }],
+    note: '푹 앉는 자리. 비워 두면 씅질이가 차지해요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_sofa',
@@ -78,6 +99,12 @@ export const FURNITURE = [
       { x: 0, z: 0, pose: 'sit' },
       { x: 0.8, z: 0, pose: 'sit' },
     ],
+    note: '셋이 앉아요. 빈자리에 씅질이가 와서 쉬어요',
+    catUses: [
+      { x: -0.8, z: 0, act: 'rest' },
+      { x: 0, z: 0, act: 'rest' },
+      { x: 0.8, z: 0, act: 'rest' },
+    ],
   },
   {
     id: 'furn_bed',
@@ -92,6 +119,12 @@ export const FURNITURE = [
       { x: -0.5, z: 0, pose: 'lie' },
       { x: 0.5, z: 0, pose: 'lie' },
     ],
+    note: '둘이 누워요. 씅질이는 옆이나 발치에서 쉬어요',
+    catUses: [
+      { x: -0.5, z: 0, act: 'rest' },
+      { x: 0.5, z: 0, act: 'rest' },
+      { x: 0, z: 1.05, act: 'rest' },
+    ],
   },
   {
     id: 'furn_low_table',
@@ -102,6 +135,8 @@ export const FURNITURE = [
     price: 6,
     solid: true,
     perch: 0.38,
+    note: '씅질이가 밥상 위에 올라가 쉬어요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_desk',
@@ -112,6 +147,8 @@ export const FURNITURE = [
     price: 10,
     solid: true,
     perch: 0.75,
+    note: '씅질이가 책상 위에 올라가 쉬어요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_kotatsu',
@@ -122,6 +159,8 @@ export const FURNITURE = [
     price: 24,
     solid: true,
     perch: 0.45,
+    note: '씅질이가 폭신한 이불 위에서 쉬어요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_bookshelf',
@@ -132,6 +171,7 @@ export const FURNITURE = [
     price: 12,
     solid: true,
     perch: null,
+    note: '장식이에요. 씅질이는 쓰지 않아요',
   },
   {
     id: 'furn_wardrobe',
@@ -142,6 +182,7 @@ export const FURNITURE = [
     price: 14,
     solid: true,
     perch: null,
+    note: '장식이에요. 옷은 메뉴의 옷장에서 갈아입어요',
   },
   {
     id: 'furn_fridge',
@@ -152,6 +193,7 @@ export const FURNITURE = [
     price: 15,
     solid: true,
     perch: null,
+    note: '장식이에요. 씅질이는 쓰지 않아요',
   },
   {
     id: 'furn_plant',
@@ -162,6 +204,7 @@ export const FURNITURE = [
     price: 5,
     solid: true,
     perch: null,
+    note: '장식이에요. 씅질이는 건드리지 않아요',
   },
   {
     id: 'furn_rug_long',
@@ -172,6 +215,7 @@ export const FURNITURE = [
     price: 5,
     solid: false,
     perch: null,
+    note: '밟고 다니는 장식. 위에 가구도 놓을 수 있어요',
   },
   {
     id: 'furn_rug_round',
@@ -182,6 +226,7 @@ export const FURNITURE = [
     price: 6,
     solid: false,
     perch: null,
+    note: '밟고 다니는 장식. 위에 가구도 놓을 수 있어요',
   },
   {
     id: 'furn_lamp',
@@ -193,6 +238,7 @@ export const FURNITURE = [
     solid: true,
     perch: null,
     switchable: true,
+    note: '켜고 끌 수 있어요. 씅질이는 쓰지 않아요',
   },
   {
     id: 'furn_fishbowl',
@@ -203,6 +249,7 @@ export const FURNITURE = [
     price: 9,
     solid: true,
     perch: null,
+    note: '장식이에요. 씅질이는 금붕어를 노리지 않아요',
   },
   {
     id: 'furn_tv',
@@ -214,6 +261,7 @@ export const FURNITURE = [
     solid: true,
     perch: null,
     switchable: true,
+    note: '켜고 끌 수 있어요. 씅질이는 쓰지 않아요',
   },
   {
     id: 'furn_scratcher',
@@ -224,6 +272,8 @@ export const FURNITURE = [
     price: 6,
     solid: true,
     perch: null,
+    note: '씅질이가 기둥을 긁어요. 옆 칸을 비워 두세요',
+    catUses: [{ x: 0, z: 0, act: 'scratch' }],
   },
   {
     id: 'furn_cat_house',
@@ -233,7 +283,9 @@ export const FURNITURE = [
     d: 1,
     price: 12,
     solid: true,
-    perch: 0.75,
+    perch: null,
+    note: '씅질이가 들어가 쉬어요. 입구 앞을 비워 두세요',
+    catUses: [{ x: 0, z: 0, act: 'inside' }],
   },
   {
     id: 'furn_cat_tower',
@@ -244,6 +296,8 @@ export const FURNITURE = [
     price: 22,
     solid: true,
     perch: 1.4,
+    note: '씅질이가 꼭대기에 올라가 쉬어요',
+    catUses: [{ x: 0, z: 0, act: 'rest' }],
   },
   {
     id: 'furn_statue',
@@ -254,6 +308,7 @@ export const FURNITURE = [
     price: 30,
     solid: true,
     perch: null,
+    note: '장식이에요. 이 석상은 씅코인을 주지 않아요',
   },
   {
     id: 'furn_billboard',
@@ -264,6 +319,7 @@ export const FURNITURE = [
     price: 35,
     solid: true,
     perch: null,
+    note: '장식이에요. 씅질이는 쓰지 않아요',
   },
 ] as const satisfies readonly FurnitureDef[];
 

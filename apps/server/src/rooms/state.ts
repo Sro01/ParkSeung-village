@@ -17,7 +17,7 @@ export const PlayerState = schema(
     exclusive: t.string().default(''),
     emote: t.string().default(''),
     emoteAt: t.float64().default(0),
-    /** 마이룸에서 앉거나 누운 자리(game-core SeatSpot.key). x·z는 앉기 전 서 있던 자리 그대로 */
+    /** 앉거나 누운 자리(game-core SeatSpot.key). x·z는 앉기 전 서 있던 자리 그대로 */
     seat: t.string().default(''),
   },
   'PlayerState',
@@ -32,6 +32,8 @@ export const CatState = schema(
     state: t.string().default('idle'),
     targetId: t.string().default(''),
     mood: t.string().default('normal'),
+    /** 자리를 잡은 가구 자리(game-core GuestSpot.key). 가구를 쓰는 중이 아니면 '' */
+    spot: t.string().default(''),
   },
   'CatState',
 );

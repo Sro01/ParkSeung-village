@@ -148,7 +148,7 @@ export const clientMessageSchemas = {
   ignoreDemand: noBody,
   /** 마이룸 주인만: 가구 배치 전체와 벽지·바닥. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
   homeLayout: z.object({ layout: homeLayoutSchema, style: homeStyleSchema }),
-  /** 마이룸의 누구나: 앉거나 눕는 자리(game-core SeatSpot.key). null이면 일어난다 */
+  /** 앉거나 눕거나 그네를 타는 자리(game-core SeatSpot.key). null이면 일어난다 */
   seat: z.object({ seat: z.string().max(40).nullable() }),
   /** 마이룸의 누구나: 불·가전 켜고 끄기. id는 switchable 가구 또는 ROOM_LIGHT_ID */
   switchLight: z.object({ id: z.string().max(32), on: z.boolean() }),

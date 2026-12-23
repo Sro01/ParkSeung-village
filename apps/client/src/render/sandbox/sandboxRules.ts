@@ -1,4 +1,4 @@
-import { nearestSeat, nearestSwitch } from '@psv/game-core';
+import { homeSeats, nearSeats, nearSwitches, seatsBlockedByCat } from '@psv/game-core';
 import {
   furnitureCenter,
   PROP_FOOTPRINTS,
@@ -13,6 +13,7 @@ import {
   type MinigameId,
   type PlacedFurniture,
   type RoomKind,
+  type SeatPose,
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
@@ -142,7 +143,7 @@ export interface SceneStatus {
   seated: boolean;
   /** 앉거나 누울 수 있는 가까운 자리(SeatSpot.key). 스위치가 더 가까우면 null */
   seat: string | null;
-  seatPose: 'sit' | 'lie';
+  seatPose: SeatPose;
   /** 켜고 끌 수 있는 가까운 가전(가구 id). 자리가 더 가까우면 null */
   light: string | null;
   lightOn: boolean;
@@ -175,8 +176,9 @@ export function furnitureNear(
   cat: Vec2 | null,
   off: ReadonlySet<string>,
 ): Pick<SceneStatus, 'seat' | 'seatPose' | 'light' | 'lightOn'> {
-  const seat = nearestSeat(layout, me, taken, cat);
-  const item = nearestSwitch(layout, me);
+  const full = cat ? new Set([...taken, ...seatsBlockedByCat(layout, cat)]) : taken;
+  const seat = nearSeats(homeSeats(layout), me, full)[0] ?? null;
+  const item = nearSwitches(layout, me)[0] ?? null;
   const at = item && furnitureCenter(item);
   const seatFirst =
     seat !== null &&

@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { describe, expect, it, vi } from 'vitest';
-import { seatByKey } from '@psv/game-core';
+import { homeSeats, seatByKey } from '@psv/game-core';
 import { furnitureDef, type Gender } from '@psv/shared';
 
 // 실제 glb를 파일에서 읽어 주민 뷰를 만든다(네트워크 없이)
@@ -130,7 +130,7 @@ describe.each(['male', 'female'] as const)('앉기·눕기 (%s)', (gender) => {
 
   /** 가구에 앉힌 뒤 뼈의 자리(가구를 돌리지 않았을 때 방 좌표) */
   const seated = async (id: string) => {
-    const spot = seatByKey([{ id, x: 4, z: 4, rot: 0 }], `${id}:0`)!;
+    const spot = seatByKey(homeSeats([{ id, x: 4, z: 4, rot: 0 }]), `${id}:0`)!;
     const place = seatPlace(spot);
     const view = await createResidentView(gender, OUTFIT);
     view.root.position.set(place.x, place.y, place.z);

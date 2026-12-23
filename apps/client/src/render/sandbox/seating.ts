@@ -8,6 +8,8 @@ interface Placing {
   y: number;
   z: number;
   ry: number;
+  /** 그네가 흔들린 각도(MapView.swingSeat의 tilt). 그네가 아니면 0 */
+  tilt: number;
 }
 
 /** 자리에 앉은 주민을 그릴 곳. 서버의 x·z는 앉기 전 자리 그대로다 */
@@ -39,6 +41,7 @@ export function seatPlace(spot: SeatSpot): SeatPlace {
     y: spot.y - sink,
     z: spot.z + Math.cos(spot.ry) * forward,
     ry: spot.ry,
+    tilt: 0,
     activity,
     labelHeight,
   };
@@ -56,7 +59,7 @@ export interface SeatMotion {
 
 /** 서 있던 자리와 앉은 자리 사이를 미끄러지듯 잇는다. 이미 앉아 있던 주민은 처음부터 자리에 있다 */
 export function createSeatMotion(): SeatMotion {
-  const at: Placing = { x: 0, y: 0, z: 0, ry: 0 };
+  const at: Placing = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
   let last: SeatPlace | null = null;
   let t: number | null = null;
   let k = 0;
@@ -74,6 +77,7 @@ export function createSeatMotion(): SeatMotion {
       at.y = stand.y + (to.y - stand.y) * k;
       at.z = stand.z + (to.z - stand.z) * k;
       at.ry = stand.ry + turn * k;
+      at.tilt = stand.tilt + (to.tilt - stand.tilt) * k;
     },
   };
 }
