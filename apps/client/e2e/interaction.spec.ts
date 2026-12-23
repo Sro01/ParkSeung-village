@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { INTERACT_RANGE } from '@psv/shared';
+import { findPath } from '@psv/game-core';
+import { INTERACT_RANGE, MAPS } from '@psv/shared';
 import { markHintsSeen } from './helpers';
 
 // 실제 서버에 붙어 씅질이에게 걸어가 메뉴 → 북어 드리기 → 궁디팡팡 연타까지 화면 조작으로 한다.
@@ -76,7 +77,7 @@ async function resident(browser: Browser, nickname: string) {
 
 /**
  * 씅질이 곁(옆 1.5m)으로 키보드로 따라간다. 카메라를 돌리지 않으면 박승마을에서 W = 동쪽, D = 남쪽.
- * 막히면 잠깐 옆으로 비켜 선다. `until`이 참이 되면 멈춘다
+ * 집·화단은 길을 찾아 돌아가고, 그래도 막히면 잠깐 옆으로 비켜 선다. `until`이 참이 되면 멈춘다
  */
 async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 60_000) {
   const held = new Set<string>();
@@ -100,9 +101,13 @@ async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 
       if (await until()) return;
       const p = await probe(page);
       if (!p?.cat) throw new Error('씅질이 위치를 모른다');
-      const dx = p.cat.x - 1.5 - p.x;
-      const dz = p.cat.z - p.z;
-      if (Math.hypot(dx, dz) < 0.5) {
+      const me = { x: p.x, z: p.z };
+      const beside = { x: p.cat.x - 1.5, z: p.cat.z };
+      const path = findPath(MAPS.parkseung, me, beside) ?? findPath(MAPS.parkseung, me, p.cat);
+      const next = path?.find((c) => Math.hypot(c.x - p.x, c.z - p.z) > 0.4);
+      const dx = (next ?? beside).x - p.x;
+      const dz = (next ?? beside).z - p.z;
+      if (Math.hypot(beside.x - p.x, beside.z - p.z) < 0.5) {
         await setKeys(new Set());
         await page.waitForTimeout(150);
         continue;
