@@ -30,6 +30,12 @@ const CHAT_COOLDOWN_MS = CHAT_INTERVAL_MS;
 /** 화면이 이보다 낮으면 키보드가 올라온 것으로 보고 대화와 입력창만 남긴다 */
 const KEYBOARD_UP_PX = 240;
 
+/** 보이는 높이는 32px, 누르는 높이는 위아래로 6px씩 넓혀 44px */
+const CHIP = cn(
+  'relative h-8 min-h-0 shrink-0 rounded-full border-0 bg-fg/12 text-caption font-medium hover:bg-fg/20',
+  'before:absolute before:inset-x-0 before:-inset-y-1.5',
+);
+
 /**
  * 샌드박스 채팅: 왼쪽 위 칩 아래의 버튼이 같은 자리에서 패널로 펼쳐진다.
  * 걷기·카메라·씅질이 메뉴·맵 이동에도 그대로 남고, 닫기 버튼으로만 닫힌다. 아래쪽은 조이스틱 엄지 자리로 비운다.
@@ -85,9 +91,10 @@ function OpenChat({ onClose }: { onClose: () => void }) {
       data-ui
       aria-label="채팅"
       className={cn(
-        'pointer-events-auto relative flex min-h-0 flex-col gap-1.5 rounded-panel border border-line bg-glass-strong p-2 text-body text-fg shadow-sheet',
-        'max-h-60 w-[min(280px,calc(var(--app-w,100vw)*0.34))] animate-fade-in touch-pan-y overflow-y-auto overscroll-contain',
-        !typing && 'mb-(--thumb-h)',
+        'pointer-events-auto relative flex min-h-0 flex-1 flex-col rounded-panel bg-panel/92 p-2 text-body text-fg shadow-sheet',
+        'max-h-80 w-[min(300px,calc(var(--app-w,100vw)*0.36))] animate-fade-in touch-pan-y overflow-y-auto overscroll-contain',
+        // 조이스틱을 잡는 엄지 자리
+        !typing && 'mb-18',
       )}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && e.target instanceof HTMLElement) e.target.blur();
@@ -101,7 +108,8 @@ function OpenChat({ onClose }: { onClose: () => void }) {
       <IconButton
         label="채팅 접기"
         variant="ghost"
-        className="absolute top-1 right-1"
+        // 흐림 마스크를 건 대화 목록이 뒤에 그려져 버튼을 덮지 않게 위로 올린다
+        className="absolute top-0 right-0 z-1 text-fg-dim [&_svg]:size-4"
         onClick={onClose}
       >
         <X />
@@ -111,7 +119,7 @@ function OpenChat({ onClose }: { onClose: () => void }) {
           playerId={menu.id}
           nickname={menu.name}
           onClose={() => setMenu(null)}
-          className="mr-12 bg-panel-item shadow-none"
+          className="mr-9 mb-1.5 bg-panel-item shadow-none"
         />
       )}
       <ChatLog entries={visible} onName={(e) => setMenu({ id: e.from, name: e.name })} />
@@ -129,6 +137,7 @@ function ChatLog({
   entries: readonly ChatEntry[];
   onName: (entry: ChatEntry) => void;
 }) {
+  const selfId = useRoomStore((s) => s.selfId);
   const ref = useRef<HTMLOListElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -140,19 +149,23 @@ function ChatLog({
       ref={ref}
       role="log"
       aria-label="최근 대화"
-      className="min-h-5 flex-1 basis-16 touch-pan-y overflow-y-auto overscroll-contain pr-12 text-body"
+      className="flex min-h-5 flex-1 basis-16 touch-pan-y flex-col gap-1 overflow-y-auto overscroll-contain mask-t-from-[calc(100%-10px)] pt-2 pr-9 pl-1 text-body font-medium"
     >
-      {entries.length === 0 && <li className="text-fg-mute">아직 대화가 없어요</li>}
+      {entries.length === 0 && <li className="mt-auto text-fg-dim">아직 대화가 없어요</li>}
       {entries.map((e) => (
-        <li key={e.key} className="break-words">
+        <li key={e.key} className="break-words first:mt-auto">
           <button
             type="button"
-            className="focus-ring cursor-pointer font-extrabold text-fg underline underline-offset-2"
+            className={cn(
+              'focus-ring relative cursor-pointer rounded-chip text-caption font-semibold',
+              'before:absolute before:-inset-x-1 before:-inset-y-1',
+              e.from === selfId ? 'text-accent' : 'text-fg-dim',
+            )}
             onClick={() => onName(e)}
           >
             {e.name}
           </button>{' '}
-          <span className={cn(e.kind === 'phrase' && 'text-fg-dim')}>{e.text}</span>
+          <span>{e.text}</span>
         </li>
       ))}
     </ol>
@@ -202,21 +215,21 @@ function Picker() {
   return (
     <div className="flex items-center gap-1.5">
       <IconButton
-        variant="solid"
+        variant="ghost"
         label={tab === 'phrase' ? '이모티콘' : '문구'}
-        className="shrink-0"
+        className={cn(CHIP, 'w-11 [&_svg]:size-4.5')}
         onClick={() => setTab(tab === 'phrase' ? 'emote' : 'phrase')}
       >
         {tab === 'phrase' ? <Smile aria-hidden /> : <Type aria-hidden />}
       </IconButton>
-      <div className="flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto overscroll-contain">
+      <div className="flex min-w-0 touch-pan-x [scrollbar-width:none] gap-1.5 overflow-x-auto overscroll-contain mask-r-from-[calc(100%-20px)] py-1.5 pr-5">
         {tab === 'phrase'
           ? PRESET_PHRASES.map((p) => (
               <GameButton
                 key={p.id}
                 variant="secondary"
                 size="sm"
-                className="shrink-0"
+                className={cn(CHIP, 'px-3')}
                 onClick={() => sendPhrase(p.id)}
               >
                 {p.text}
@@ -227,7 +240,7 @@ function Picker() {
                 key={e.id}
                 variant="secondary"
                 aria-label={`이모티콘 ${e.glyph}`}
-                className="shrink-0 text-title"
+                className={cn(CHIP, 'px-2.5 text-title')}
                 onClick={() => sendEmote(e.id)}
               >
                 {e.glyph}
@@ -260,7 +273,7 @@ function ChatInput() {
   };
 
   return (
-    <form onSubmit={submit} className="flex gap-1.5">
+    <form onSubmit={submit} className="relative">
       <label htmlFor={id} className="sr-only">
         채팅 입력
       </label>
@@ -272,13 +285,14 @@ function ChatInput() {
         placeholder="친구에게 한마디"
         autoComplete="off"
         enterKeyHint="send"
+        className="h-11 border-0 bg-fg/12 pr-11 font-medium"
       />
       <IconButton
         type="submit"
-        variant="solid"
+        variant="ghost"
         label="보내기"
         disabled={!valid || cooling}
-        className="shrink-0"
+        className="absolute top-0 right-0 text-accent"
       >
         <Send aria-hidden />
       </IconButton>
