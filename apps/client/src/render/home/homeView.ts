@@ -7,20 +7,26 @@ import {
   DoubleSide,
   Fog,
   Group,
+  Light,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
+  PointLight,
   RingGeometry,
   Vector3,
   type MeshLambertMaterial,
+  type Object3D,
   type Raycaster,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  DEFAULT_HOME_STYLE,
   furnitureCenter,
   furnitureDef,
   furnitureSize,
   MYROOM_DOORWAY,
+  ROOM_LIGHT_ID,
+  type HomeStyle,
   type MapDef,
   type PlacedFurniture,
 } from '@psv/shared';
@@ -28,7 +34,8 @@ import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
 import { createPropFader } from '../sandbox/propFader';
-import { createFurnitureModel, furnitureMaterial } from './furnitureModels';
+import { createFurnitureModel, furnitureMaterial, GLOW_NAME } from './furnitureModels';
+import { addFloor, addWallpaper, styleIdFor } from './homeStyles';
 import { addCatFace, BLACK_CAT, ShapeKit } from './shapeKit';
 
 export interface HomeView extends MapView {
@@ -42,9 +49,28 @@ export interface HomeView extends MapView {
   setGrid(visible: boolean): void;
   /** 맞은 가구 id. 놓는 가구가 러그보다 먼저 */
   pick(ray: Raycaster): string | null;
+  /** 벽지·바닥을 바꾼다. 모르는 id는 기본으로 본다 */
+  setStyle(style: HomeStyle): void;
+  /** 꺼진 불의 id(ROOM_LIGHT_ID, furn_lamp, furn_tv) */
+  setLightsOff(off: ReadonlySet<string>): void;
+}
+
+// 어두워도 검은 씅질이의 윤곽이 남게 뒤쪽 림은 덜 낮춘다
+const DIM: Readonly<Record<string, number>> = { hemi: 0.34, sun: 0.16, rim: 0.55 };
+const fullIntensity = new WeakMap<Light, number>();
+
+/** createDefaultLights가 만든 조명을 방 불이 꺼진 만큼 낮추거나 되돌린다. 여러 번 불러도 안전 */
+export function dimLights(lights: Object3D, dim: boolean): void {
+  lights.traverse((o) => {
+    if (!(o instanceof Light)) return;
+    const full = fullIntensity.get(o) ?? o.intensity;
+    fullIntensity.set(o, full);
+    o.intensity = dim ? full * (DIM[o.name] ?? 0.3) : full;
+  });
 }
 
 const BACKGROUND = '#bcd5dd';
+const NIGHT_BACKGROUND = '#2a3154';
 const WALL_H = 2.7;
 const RAIL_Y = 0.85;
 const PREVIEW_LIFT = 0.08;
@@ -58,6 +84,15 @@ const OK_COLOR = '#ffe14d';
 const BAD_COLOR = '#ff4a4a';
 const PORTAL_COLOR = '#b57bff';
 
+const FULL_LIGHT = '#ffffff';
+const NIGHT_LIGHT = '#8088b4';
+const GLOW_RADIUS = 4.5;
+/** 방 불을 껐을 때 둘레를 밝히는 가구. forward는 가구 가운데에서 앞으로 나온 거리(m) */
+const LAMPS = [
+  { id: 'furn_lamp', color: '#ffc070', y: 1.35, forward: 0, power: 4, glow: 1.5 },
+  { id: 'furn_tv', color: '#78aeff', y: 1.0, forward: 0.45, power: 3.2, glow: 1.2 },
+] as const;
+
 interface Room {
   x0: number;
   z0: number;
@@ -68,13 +103,6 @@ interface Room {
 // ---------- 방 껍데기 ----------
 
 function wallBase(k: ShapeKit, length: number): void {
-  const stripes = Math.round(length / 0.5);
-  const w = length / stripes;
-  for (let i = 0; i < stripes; i++) {
-    const g = new PlaneGeometry(w, WALL_H - RAIL_Y);
-    g.translate(-length / 2 + w * (i + 0.5), (WALL_H + RAIL_Y) / 2, 0);
-    k.add(g, i % 2 ? '#ffe3d6' : '#ffd9cb');
-  }
   const wainscot = new PlaneGeometry(length, RAIL_Y);
   wainscot.translate(0, RAIL_Y / 2, 0);
   k.add(wainscot, '#f6efe2');
@@ -90,34 +118,49 @@ function wallBase(k: ShapeKit, length: number): void {
   k.box('#f3dfd0', [length + 0.36, 0.05, 0.18], [0, WALL_H - 0.02, -0.09], { r: 0 });
 }
 
-function addWindow(k: ShapeKit): void {
-  const W = 2.3;
-  const y0 = 1.05;
-  const H = 1.2;
+const WINDOW = { w: 2.3, h: 1.2, y0: 1.05 };
+
+function addSky(k: ShapeKit, night: boolean): void {
+  const { w: W, h: H, y0 } = WINDOW;
   const sky = new PlaneGeometry(W, H, 1, 4);
   sky.translate(0, y0 + H / 2, 0.004);
-  const low = new Color('#e4f7ff');
-  const high = new Color('#7fc8f5');
+  const low = new Color(night ? '#4a5a9c' : '#e4f7ff');
+  const high = new Color(night ? '#1b2450' : '#7fc8f5');
   k.add(sky, (p) => low.clone().lerp(high, (p.y - y0) / H));
-  const disc = (color: string, r: number, x: number, y: number, z: number, sy = 1) =>
-    k.cyl(color, r, r, 0.004, [x, y, z], { rot: [Math.PI / 2, 0, 0], scale: [1, 1, sy], seg: 24 });
-  for (const [x, y, r] of [
-    [-0.5, 1.88, 0.13],
-    [-0.34, 1.93, 0.16],
-    [-0.18, 1.87, 0.12],
-    [0.42, 1.68, 0.1],
-    [0.55, 1.72, 0.13],
-    [0.68, 1.67, 0.09],
-  ] as const)
-    disc('#ffffff', r, x, y, 0.008);
-  k.box('#8fd07a', [W, 0.2, 0.01], [0, y0, 0.008], { r: 0 });
+  const disc = (color: string, r: number, x: number, y: number, z: number) =>
+    k.cyl(color, r, r, 0.004, [x, y, z], { rot: [Math.PI / 2, 0, 0], seg: 24 });
+  if (night) {
+    disc('#fff0b8', 0.14, 0.45, 1.98, 0.008);
+    for (const [x, y] of [
+      [-0.75, 1.75],
+      [-0.5, 2.05],
+      [-0.28, 1.68],
+      [-0.12, 1.98],
+      [0.2, 1.72],
+      [0.75, 1.62],
+    ] as const)
+      disc('#ffffff', 0.018, x, y, 0.008);
+  } else
+    for (const [x, y, r] of [
+      [-0.5, 1.88, 0.13],
+      [-0.34, 1.93, 0.16],
+      [-0.18, 1.87, 0.12],
+      [0.42, 1.68, 0.1],
+      [0.55, 1.72, 0.13],
+      [0.68, 1.67, 0.09],
+    ] as const)
+      disc('#ffffff', r, x, y, 0.008);
+  k.box(night ? '#2c5148' : '#8fd07a', [W, 0.2, 0.01], [0, y0, 0.008], { r: 0 });
   for (const [x, r] of [
     [-0.7, 0.2],
     [-0.1, 0.16],
     [0.5, 0.22],
   ] as const)
-    k.ball('#74bd64', r, [x, y0 + 0.2, 0.012], { scale: [1.4, 0.7, 0.03] });
+    k.ball(night ? '#23433f' : '#74bd64', r, [x, y0 + 0.2, 0.012], { scale: [1.4, 0.7, 0.03] });
+}
 
+function addWindow(k: ShapeKit): void {
+  const { w: W, h: H, y0 } = WINDOW;
   const white = '#fffdf6';
   for (const s of [-1, 1]) {
     k.box(white, [0.1, H + 0.16, 0.09], [s * (W / 2), y0 - 0.08, 0.03]);
@@ -165,7 +208,7 @@ function addDoor(k: ShapeKit): void {
   k.ball('#ffd46b', 0.055, [-0.48, 1.05, 0.09], { seg: 12 });
 }
 
-function floorKit({ x0, z0, x1, z1 }: Room): ShapeKit {
+function slabKit({ x0, z0, x1, z1 }: Room): ShapeKit {
   const k = new ShapeKit();
   const flat = (color: string, ax: number, az: number, bx: number, bz: number, y: number) => {
     const g = new PlaneGeometry(bx - ax, bz - az);
@@ -173,22 +216,6 @@ function floorKit({ x0, z0, x1, z1 }: Room): ShapeKit {
     g.translate((ax + bx) / 2, y, (az + bz) / 2);
     k.add(g, color);
   };
-  flat('#b57d4b', x0, z0, x1, z1, -0.006);
-  const tones = ['#e3b27c', '#dba870', '#e8bb88', '#d9a56c'];
-  const row = 0.25;
-  const gap = 0.007;
-  for (let r = 0; z0 + r * row < z1 - 0.01; r++) {
-    const z = z0 + r * row;
-    let x = x0 - ((r * 0.83) % 2.2);
-    for (let i = 0; x < x1; i++) {
-      const next = x + 2.2;
-      const a = Math.max(x0, x);
-      const b = Math.min(x1, next);
-      if (b - a > gap * 2)
-        flat(tones[(r * 5 + i * 3) % 4] ?? '#e3b27c', a + gap, z + gap, b - gap, z + row - gap, 0);
-      x = next;
-    }
-  }
   // 바닥판 둘레: 벽이 사라져도 방이 떠 보이지 않게 두꺼운 테두리를 남긴다
   const t = 0.18;
   const cx = (x0 + x1) / 2;
@@ -197,72 +224,177 @@ function floorKit({ x0, z0, x1, z1 }: Room): ShapeKit {
     k.box('#8a5b3b', [x1 - x0 + t * 2, 0.34, t], [cx, -0.33, z], { r: 0.012 });
   for (const x of [x0 - t / 2, x1 + t / 2])
     k.box('#8a5b3b', [t, 0.34, z1 - z0], [x, -0.33, cz], { r: 0.012 });
-  k.box('#a4bfc9', [x1 - x0 + 1.1, 0.01, z1 - z0 + 1.1], [cx, -0.34, cz], { r: 0 });
   // 문 앞 깔개
   flat('#7f9c86', 5.35, 8.3, 6.65, 8.92, 0.002);
   flat('#b9d2b4', 5.42, 8.37, 6.58, 8.85, 0.0035);
   return k;
 }
 
-/** 벽면 표시(안쪽 법선 x·z, 안쪽이 되는 값)를 버텍스마다 단다 */
-function markWall(g: BufferGeometry, nx: number, nz: number, min: number): BufferGeometry {
-  const n = g.getAttribute('position').count;
-  const wall = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) wall.set([nx, nz, min], i * 3);
-  g.setAttribute('wall', new BufferAttribute(wall, 3));
-  g.deleteAttribute('normal');
-  return g;
+interface WallSide {
+  length: number;
+  at: readonly [number, number];
+  rotY: number;
+  /** 벽마다 다른 밝기(방 모서리가 읽히게) */
+  tone: number;
 }
 
-function buildShell(room: Room): Mesh {
-  const { x0, z0, x1, z1 } = room;
+type WallName = 'north' | 'south' | 'west' | 'east';
+
+function wallSides({ x0, z0, x1, z1 }: Room): Record<WallName, WallSide> {
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
   const w = x1 - x0;
   const d = z1 - z0;
-  const wall = (
-    length: number,
-    at: readonly [number, number],
-    rotY: number,
-    tone: number,
-    extra?: (k: ShapeKit) => void,
-  ) => {
-    const k = new ShapeKit();
-    wallBase(k, length);
-    extra?.(k);
-    const g = k.build({ bake: true, gain: tone });
-    g.rotateY(rotY).translate(at[0], 0, at[1]);
-    const nx = Math.round(Math.sin(rotY));
-    const nz = Math.round(Math.cos(rotY));
-    return markWall(g, nx, nz, nx * at[0] + nz * at[1]);
+  return {
+    north: { length: w, at: [cx, z0], rotY: 0, tone: 1.06 },
+    south: { length: w, at: [cx, z1], rotY: Math.PI, tone: 1 },
+    west: { length: d, at: [x0, cz], rotY: Math.PI / 2, tone: 0.98 },
+    east: { length: d, at: [x1, cz], rotY: -Math.PI / 2, tone: 0.94 },
   };
-  const parts = [
-    markWall(floorKit(room).build({ bake: true }), 0, 0, -1),
-    wall(w, [cx, z0], 0, 1.06, (k) => {
+}
+
+/** 버텍스마다 벽면 표시(안쪽 법선 x·z, 안쪽이 되는 값)와 스스로 빛나는지(방 불에 어두워지지 않음)를 단다 */
+function markWall(
+  g: BufferGeometry,
+  nx: number,
+  nz: number,
+  min: number,
+  selfLit = false,
+): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const wall = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) wall.set([nx, nz, min, selfLit ? 1 : 0], i * 4);
+  g.setAttribute('wall', new BufferAttribute(wall, 4));
+  g.deleteAttribute('normal');
+  return g;
+}
+
+function wallGeometry(
+  { at, rotY, tone }: WallSide,
+  build: (k: ShapeKit) => void,
+  selfLit = false,
+): BufferGeometry {
+  const k = new ShapeKit();
+  build(k);
+  const g = k.build({ bake: true, gain: tone });
+  g.rotateY(rotY).translate(at[0], 0, at[1]);
+  const nx = Math.round(Math.sin(rotY));
+  const nz = Math.round(Math.cos(rotY));
+  return markWall(g, nx, nz, nx * at[0] + nz * at[1], selfLit);
+}
+
+const floorGeometry = (k: ShapeKit) => markWall(k.build({ bake: true }), 0, 0, -1);
+
+function mergeParts(parts: BufferGeometry[]): BufferGeometry {
+  const merged = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return merged;
+}
+
+function shellGeometry(room: Room): BufferGeometry {
+  const { north, south, west, east } = wallSides(room);
+  return mergeParts([
+    floorGeometry(slabKit(room)),
+    wallGeometry(north, (k) => {
+      wallBase(k, north.length);
       addWindow(k);
       addPicture(k, 3.1);
     }),
-    wall(w, [cx, z1], Math.PI, 1.0, addDoor),
-    wall(d, [x0, cz], Math.PI / 2, 0.98),
-    wall(d, [x1, cz], -Math.PI / 2, 0.94),
-  ];
-  const geometry = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
+    wallGeometry(south, (k) => {
+      wallBase(k, south.length);
+      addDoor(k);
+    }),
+    wallGeometry(west, (k) => wallBase(k, west.length)),
+    wallGeometry(east, (k) => wallBase(k, east.length)),
+  ]);
+}
 
+function wallpaperGeometry(room: Room, id: string): BufferGeometry {
+  return mergeParts(
+    Object.values(wallSides(room)).map((side) =>
+      wallGeometry(side, (k) =>
+        addWallpaper(k, id, {
+          x0: -side.length / 2,
+          y0: RAIL_Y,
+          x1: side.length / 2,
+          y1: WALL_H,
+        }),
+      ),
+    ),
+  );
+}
+
+function flooringGeometry({ x0, z0, x1, z1 }: Room, id: string): BufferGeometry {
+  const k = new ShapeKit();
+  addFloor(k, id, { x0, y0: z0, x1, y1: z1 });
+  return floorGeometry(k);
+}
+
+/** 낮에만 보이는 것: 창밖 하늘과 바닥판 밑 그림자(밤 배경에서는 그림자가 더 밝게 떠 보인다) */
+function dayGeometry(room: Room): BufferGeometry {
+  const { x0, z0, x1, z1 } = room;
+  const shadow = new ShapeKit().box(
+    '#a4bfc9',
+    [x1 - x0 + 1.1, 0.01, z1 - z0 + 1.1],
+    [(x0 + x1) / 2, -0.34, (z0 + z1) / 2],
+    { r: 0 },
+  );
+  return mergeParts([
+    floorGeometry(shadow),
+    wallGeometry(wallSides(room).north, (k) => addSky(k, false)),
+  ]);
+}
+
+interface ShellLight {
+  /** 방 불을 껐을 때 남는 밝기. 켜면 흰색 1 */
+  readonly ambient: Color;
+  /** 스탠드·텔레비전 빛의 자리와 색(꺼지면 검정) */
+  readonly at: readonly [Vector3, Vector3];
+  readonly glow: readonly [Color, Color];
+}
+
+/** 조명 없는 재질이라 스탠드·텔레비전 둘레의 빛은 셰이더에서 직접 더한다 */
+function shellMaterial(light: ShellLight): MeshBasicMaterial {
   const material = new MeshBasicMaterial({ vertexColors: true, fog: false });
   // 카메라가 벽 바깥이면 벽에 달린 창·문까지 통째로 접는다(면 방향만으로는 액자 옆면·커튼이 남는다)
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.homeAmbient = { value: light.ambient };
+    shader.uniforms.homeLightAt = { value: light.at };
+    shader.uniforms.homeGlow = { value: light.glow };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 wall;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec4 wall;
+        varying vec4 vHome;`,
+      )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
+        vHome = vec4((modelMatrix * vec4(transformed, 1.0)).xyz, wall.w);
         if (dot(wall.xy, cameraPosition.xz) < wall.z) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
       );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 homeAmbient;
+        uniform vec3 homeLightAt[2];
+        uniform vec3 homeGlow[2];
+        varying vec4 vHome;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 homeLit = homeAmbient;
+        for (int i = 0; i < 2; i++) {
+          float k = max(0.0, 1.0 - distance(vHome.xyz, homeLightAt[i]) / ${GLOW_RADIUS.toFixed(1)});
+          homeLit += homeGlow[i] * k * k;
+        }
+        diffuseColor.rgb *= mix(min(homeLit, vec3(1.0)), vec3(1.0), vHome.w);`,
+      );
   };
-  const mesh = new Mesh(geometry, material);
-  mesh.name = 'HomeShell';
-  return mesh;
+  return material;
 }
 
 // ---------- 바닥 표시 ----------
@@ -401,7 +533,8 @@ interface Piece {
 }
 
 function setMaterial(piece: Piece, material: MeshLambertMaterial): void {
-  for (const child of piece.model.children) if (child instanceof Mesh) child.material = material;
+  for (const child of piece.model.children)
+    if (child instanceof Mesh && child.name !== GLOW_NAME) child.material = material;
 }
 
 function show(piece: Piece, item: PlacedFurniture, lift = 0): void {
@@ -420,7 +553,40 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
   const grid = buildGrid(room);
   const furniture = new Group();
   furniture.name = 'Furniture';
-  root.add(buildShell(room), grid, furniture, portal.group);
+  const shellLight: ShellLight = {
+    ambient: new Color(FULL_LIGHT),
+    at: [new Vector3(), new Vector3()],
+    glow: [new Color(0), new Color(0)],
+  };
+  const roomMaterial = shellMaterial(shellLight);
+  const roomMesh = (name: string, geometry: BufferGeometry) => {
+    const mesh = new Mesh(geometry, roomMaterial);
+    mesh.name = name;
+    root.add(mesh);
+    return mesh;
+  };
+  roomMesh('HomeShell', shellGeometry(room));
+  const day = roomMesh('HomeDay', dayGeometry(room));
+  const night = roomMesh(
+    'HomeNight',
+    wallGeometry(wallSides(room).north, (k) => addSky(k, true), true),
+  );
+  night.visible = false;
+  let style: HomeStyle = { ...DEFAULT_HOME_STYLE };
+  const wallpaper = roomMesh('HomeWallpaper', wallpaperGeometry(room, style.wall));
+  const flooring = roomMesh('HomeFlooring', flooringGeometry(room, style.floor));
+  root.add(grid, furniture, portal.group);
+
+  // 조명 수가 바뀌면 모든 재질의 셰이더를 다시 컴파일하므로 늘 두 개를 두고 세기만 바꾼다
+  const pointLights = LAMPS.map(({ id, color }) => {
+    const light = new PointLight(color, 0, 6, 1);
+    light.name = `Light_${id}`;
+    root.add(light);
+    return light;
+  });
+  const background = new Color(BACKGROUND);
+  const fog = new Fog(BACKGROUND, 90, 260);
+  let lightsOff: ReadonlySet<string> = new Set();
 
   const outline = new Mesh(outlineGeometry(1, 1), overlayMaterial(OK_COLOR));
   outline.name = 'HomeOutline';
@@ -465,6 +631,34 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
     pieces.delete(id);
   };
 
+  const refreshLights = () => {
+    const dark = lightsOff.has(ROOM_LIGHT_ID);
+    shellLight.ambient.set(dark ? NIGHT_LIGHT : FULL_LIGHT);
+    background.set(dark ? NIGHT_BACKGROUND : BACKGROUND);
+    fog.color.copy(background);
+    day.visible = !dark;
+    night.visible = dark;
+    LAMPS.forEach((lamp, i) => {
+      const light = pointLights[i];
+      const at = shellLight.at[i];
+      const glow = shellLight.glow[i];
+      if (!light || !at || !glow) return;
+      const piece = pieces.get(lamp.id);
+      const on = piece !== undefined && !lightsOff.has(lamp.id);
+      const lit = piece?.model.getObjectByName(GLOW_NAME);
+      // 끌고 있는 동안에는 초록·붉은 색이 갓과 화면에도 보이게 빛나는 면을 숨긴다
+      if (lit) lit.visible = on && previewing?.id !== lamp.id;
+      if (piece) {
+        const angle = piece.model.rotation.y;
+        const { x, z } = piece.model.position;
+        at.set(x + Math.sin(angle) * lamp.forward, lamp.y, z + Math.cos(angle) * lamp.forward);
+        light.position.copy(at);
+      }
+      light.intensity = dark && on ? lamp.power : 0;
+      glow.set(lamp.color).multiplyScalar(dark && on ? lamp.glow : 0);
+    });
+  };
+
   const refreshOutline = () => {
     const item = selected === null ? undefined : pieces.get(selected)?.shown;
     const def = item && furnitureDef(item.id);
@@ -502,8 +696,8 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
 
   return Promise.resolve({
     root,
-    background: new Color(BACKGROUND),
-    fog: new Fog(BACKGROUND, 90, 260),
+    background,
+    fog,
     setDecorations() {},
     decoration: () => undefined,
     fader,
@@ -535,6 +729,7 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
         if (previewing?.id !== item.id) show(piece, item);
       }
       refreshOutline();
+      refreshLights();
     },
     preview(item, ok) {
       if (disposed) return;
@@ -548,6 +743,7 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
         }
       }
       refreshOutline();
+      refreshLights();
     },
     select(id) {
       selected = id;
@@ -555,6 +751,25 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
     },
     setGrid(visible) {
       grid.visible = visible;
+    },
+    setStyle(next) {
+      if (disposed) return;
+      const wall = styleIdFor('wall', next.wall);
+      const floor = styleIdFor('floor', next.floor);
+      if (wall !== style.wall) {
+        wallpaper.geometry.dispose();
+        wallpaper.geometry = wallpaperGeometry(room, wall);
+      }
+      if (floor !== style.floor) {
+        flooring.geometry.dispose();
+        flooring.geometry = flooringGeometry(room, floor);
+      }
+      style = { wall, floor };
+    },
+    setLightsOff(off) {
+      if (disposed) return;
+      lightsOff = new Set(off);
+      refreshLights();
     },
     pick(ray) {
       let best: { id: string; solid: boolean; dist: number } | null = null;

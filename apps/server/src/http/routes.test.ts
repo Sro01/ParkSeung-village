@@ -708,6 +708,24 @@ describe('GET /api/villages/:code/homes', () => {
   });
 });
 
+test('돈을 쓴 뒤 백업 전에 자기 이전 코드를 넣어도 쓴 돈이 돌아오지 않는다', async () => {
+  await post('/api/players', {
+    playerId: 'p1',
+    progress: progress('p1', { coin: 30, churu: 2, updatedAt: 2000 }),
+  });
+  const { code } = (await post('/api/players/p1/transfer-code', {})).body as { code: string };
+  const localProgress = progress('p1', {
+    coin: 10,
+    churu: 1,
+    ownedItems: ['furn_bed'],
+    updatedAt: 3000,
+  });
+  const res = await post('/api/transfer', { code, localProgress });
+  expect(res.body).toMatchObject({ progress: { coin: 10, churu: 1 } });
+  expect(getPlayerProgress(db, 'p1')).toMatchObject({ coin: 10, churu: 1 });
+  expect(getPlayerProgress(db, 'p1')?.ownedItems).toContain('furn_bed');
+});
+
 describe('씅코인을 모르는 옛 클라이언트', () => {
   /** 옛 클라이언트가 보내는 모양: coin이 없고 북어가 돈이다 */
   function old(playerId: string, money: number, updatedAt: number) {
@@ -725,23 +743,29 @@ describe('씅코인을 모르는 옛 클라이언트', () => {
   });
 
   const homeLayout: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
+  const homeStyle = { wall: 'wall_mint', floor: 'floor_dark' };
 
   test('나중에 백업해도 서버의 간식 북어와 가구 배치를 덮지 않는다', async () => {
-    const stored = progress('p1', { coin: 20, bugeo: 7, homeLayout });
+    const stored = progress('p1', { coin: 20, bugeo: 7, homeLayout, homeStyle });
     await post('/api/players', { playerId: 'p1', progress: stored });
     await post('/api/players', { playerId: 'p1', progress: old('p1', 22, 5000) });
-    expect(getPlayerProgress(db, 'p1')).toMatchObject({ coin: 22, bugeo: 7, homeLayout });
+    expect(getPlayerProgress(db, 'p1')).toMatchObject({
+      coin: 22,
+      bugeo: 7,
+      homeLayout,
+      homeStyle,
+    });
   });
 
   test('이전 코드로 합칠 때도 돈을 북어로 답하고 DB에는 씅코인으로 남는다', async () => {
     await post('/api/players', {
       playerId: 'p1',
-      progress: progress('p1', { coin: 30, bugeo: 1, homeLayout }),
+      progress: progress('p1', { coin: 30, bugeo: 1, homeLayout, homeStyle }),
     });
     const { code } = (await post('/api/players/p1/transfer-code', {})).body as { code: string };
-    const res = await post('/api/transfer', { code, localProgress: old('p1', 20, 2000) });
+    const res = await post('/api/transfer', { code, localProgress: old('p2', 20, 2000) });
     const saved = getPlayerProgress(db, 'p1');
-    expect(saved).toMatchObject({ coin: 30, bugeo: 1, homeLayout });
+    expect(saved).toMatchObject({ coin: 30, bugeo: 1, homeLayout, homeStyle });
     expect(bugeoOf(res)).toBe(saved?.coin);
   });
 

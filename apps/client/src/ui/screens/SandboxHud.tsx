@@ -1,5 +1,6 @@
 import { MAPS } from '@psv/shared';
 import {
+  Armchair,
   BookOpen,
   Cat,
   DoorOpen,
@@ -10,6 +11,8 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  PersonStanding,
+  Power,
   Settings as SettingsIcon,
   Shirt,
   Trophy,
@@ -226,6 +229,9 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   giveBugeo: Fish,
   patMash: Hand,
   statue: Gift,
+  seat: Armchair,
+  stand: PersonStanding,
+  light: Power,
 };
 
 /** 오른쪽 아래: 채팅 버튼 + 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */

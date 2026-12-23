@@ -1,4 +1,4 @@
-import { MINIGAME_IDS, MINIGAMES } from '@psv/shared';
+import { DEFAULT_HOME_STYLE, MINIGAME_IDS, MINIGAMES } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
 
 type PerInteraction = PlayerProgress['affinityDay']['perInteraction'];
@@ -66,9 +66,16 @@ function mergeCollected(a: PlayerProgress, b: PlayerProgress): Collected {
   };
 }
 
+const isDecorated = ({ homeLayout, homeStyle }: PlayerProgress) =>
+  homeLayout.length > 0 ||
+  homeStyle.wall !== DEFAULT_HOME_STYLE.wall ||
+  homeStyle.floor !== DEFAULT_HOME_STYLE.floor;
+
 // 이전 코드로 다른 기기 진행을 가져올 때 덮어쓰지 않고 합친다. 이후 플레이어 ID는 remote로 통일한다.
 export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): PlayerProgress {
   const newer = local.updatedAt > remote.updatedAt ? local : remote;
+  // 새 기기의 진행은 늘 더 최신이라 updatedAt으로 고르면 꾸며 둔 집이 빈 방으로 덮인다
+  const home = isDecorated(remote) ? remote : local;
   return {
     version: 1,
     playerId: remote.playerId,
@@ -79,7 +86,8 @@ export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): Pl
     bugeo: Math.max(local.bugeo, remote.bugeo),
     churu: Math.max(local.churu, remote.churu),
     affinityDay: mergeAffinityDay(local.affinityDay, remote.affinityDay),
-    homeLayout: [...newer.homeLayout],
+    homeLayout: [...home.homeLayout],
+    homeStyle: { ...home.homeStyle },
     ...mergeCollected(local, remote),
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   };
@@ -87,7 +95,15 @@ export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): Pl
 
 type LastWrite = Pick<
   PlayerProgress,
-  'nickname' | 'gender' | 'outfit' | 'coin' | 'bugeo' | 'churu' | 'affinityDay' | 'homeLayout'
+  | 'nickname'
+  | 'gender'
+  | 'outfit'
+  | 'coin'
+  | 'bugeo'
+  | 'churu'
+  | 'affinityDay'
+  | 'homeLayout'
+  | 'homeStyle'
 >;
 
 // 마지막 저장 우선 값: 기기를 오가면 가장 나중에 저장한 쪽의 것을 그대로 쓴다(스펙 5.11).
@@ -101,6 +117,7 @@ function lastWrite(p: PlayerProgress): LastWrite {
     churu: p.churu,
     affinityDay: { ...p.affinityDay, perInteraction: { ...p.affinityDay.perInteraction } },
     homeLayout: [...p.homeLayout],
+    homeStyle: { ...p.homeStyle },
   };
 }
 
@@ -147,7 +164,9 @@ function sameLastWrite(a: PlayerProgress, b: PlayerProgress): boolean {
     a.affinityDay.dayKey === b.affinityDay.dayKey &&
     a.affinityDay.gained === b.affinityDay.gained &&
     sameCounts(a.affinityDay.perInteraction, b.affinityDay.perInteraction) &&
-    sameLayout(a.homeLayout, b.homeLayout)
+    sameLayout(a.homeLayout, b.homeLayout) &&
+    a.homeStyle.wall === b.homeStyle.wall &&
+    a.homeStyle.floor === b.homeStyle.floor
   );
 }
 

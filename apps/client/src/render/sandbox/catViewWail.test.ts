@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { CAT_TUNING } from '@psv/game-core';
 
@@ -56,5 +57,18 @@ it('추격 중 다리는 이동 속도에 맞춰 빨라져도 우는 입은 원�
     jaw.push(cat.root.getObjectByName('Jaw')!.rotation.x);
   }
   expect(Math.max(...jaw) - Math.min(...jaw)).toBeLessThan(open / 4);
+  cat.dispose();
+});
+
+it('배웅했다가 다시 부르면 옛 자리에서 미끄러지지 않고 새 자리에서 시작한다', async () => {
+  const cat = await createCatView();
+  const at = () => cat.root.getObjectByName('Seungjil')!.position;
+  cat.setPose({ x: 2, z: 2 }, 0.45, 0);
+  cat.update(16);
+  cat.resetPose();
+  cat.setPose({ x: 6, z: 4.5 }, 0, 0);
+  cat.update(16);
+  expect(at().distanceTo(new Vector3(6, 0, 4.5))).toBeLessThan(1e-6);
+  expect(cat.clip).toBe('idle');
   cat.dispose();
 });

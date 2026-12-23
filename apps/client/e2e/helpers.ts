@@ -44,6 +44,7 @@ export const probe = (page: Page) =>
 export const WALK_KEYS = {
   parkseung: { px: 'KeyW', nx: 'KeyS', pz: 'KeyD', nz: 'KeyA' },
   dong101: { px: 'KeyD', nx: 'KeyA', pz: 'KeyS', nz: 'KeyW' },
+  myroom: { px: 'KeyD', nx: 'KeyA', pz: 'KeyS', nz: 'KeyW' },
 } as const;
 
 interface WalkOptions {

@@ -1,8 +1,9 @@
-import { Raycaster, Vector3 } from 'three';
+import type { Mesh } from 'three';
+import { AmbientLight, Group, PointLight, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';
-import { buildHome, type HomeView } from './homeView';
+import { buildHome, dimLights, type HomeView } from './homeView';
 
 const bed: PlacedFurniture = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
 const rug: PlacedFurniture = { id: 'furn_rug_round', x: 4, z: 3, rot: 0 };
@@ -52,5 +53,53 @@ describe('buildHome', () => {
     expect(v.pick(down(4.3, 3.3))).toBe('furn_rug_round');
     expect(v.pick(down(9.5, 7.5))).toBeNull();
     v.dispose();
+  });
+
+  it('벽지·바닥은 바뀐 것만 다시 만들고 이전 것을 해제한다. 모르는 id는 기본', async () => {
+    const v = await build();
+    const geo = (name: string) => (model(v, name) as Mesh).geometry;
+    const wall = geo('HomeWallpaper');
+    const floor = geo('HomeFlooring');
+    let freed = 0;
+    wall.addEventListener('dispose', () => freed++);
+    v.setStyle({ wall: 'wall_none', floor: 'wall_paw' });
+    expect(geo('HomeWallpaper')).toBe(wall);
+    expect(geo('HomeFlooring')).toBe(floor);
+    v.setStyle({ wall: 'wall_paw', floor: 'floor_wood' });
+    expect(freed).toBe(1);
+    expect(geo('HomeWallpaper')).not.toBe(wall);
+    expect(geo('HomeFlooring')).toBe(floor);
+    v.dispose();
+  });
+
+  it('방 불을 끄면 켜진 스탠드만 둘레를 밝히고 조명 수는 그대로다', async () => {
+    const v = await build();
+    const power = () =>
+      v.root.children.filter((o) => o instanceof PointLight).map((l) => l.intensity > 0);
+    const glows = (id: string) => model(v, id)?.getObjectByName('Glow')?.visible;
+    v.setLayout([
+      { id: 'furn_lamp', x: 2, z: 2, rot: 0 },
+      { id: 'furn_tv', x: 5, z: 2, rot: 0 },
+    ]);
+    expect(power()).toEqual([false, false]);
+    expect(glows('furn_lamp')).toBe(true);
+    v.setLightsOff(new Set(['room', 'furn_tv']));
+    expect(power()).toEqual([true, false]);
+    expect(glows('furn_tv')).toBe(false);
+    v.setLayout([]);
+    expect(power()).toEqual([false, false]);
+    v.dispose();
+  });
+
+  it('dimLights는 여러 번 불러도 원래 세기로 돌아온다', () => {
+    const light = new AmbientLight(0xffffff, 2);
+    const group = new Group().add(light);
+    dimLights(group, true);
+    const dim = light.intensity;
+    dimLights(group, true);
+    expect(light.intensity).toBe(dim);
+    expect(dim).toBeLessThan(2);
+    dimLights(group, false);
+    expect(light.intensity).toBe(2);
   });
 });

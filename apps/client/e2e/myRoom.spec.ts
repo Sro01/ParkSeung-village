@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-import { furnitureCenter, type PlacedFurniture, type Vec2 } from '@psv/shared';
+import {
+  furnitureCenter,
+  ROOM_LIGHT_ID,
+  type HomeStyle,
+  type PlacedFurniture,
+  type Vec2,
+} from '@psv/shared';
 import { PerspectiveCamera, Vector3 } from 'three';
 import type * as netRoom from '../src/net/room';
 import { editCameraPose } from '../src/render/sandbox/homeEditor';
@@ -328,7 +334,7 @@ test('마이룸: 집주인이 사고 꾸미고 씅질이를 부르면 이웃도 
   await loaded(a.page);
   await expect
     .poll(() => probe(a.page).then((p) => p?.home))
-    .toEqual({
+    .toMatchObject({
       layout: [],
       catHere: false,
     });
@@ -443,4 +449,151 @@ test('공개 채널의 101동에서는 마이룸 버튼이 막히고 이유를 �
   await expect(a.page.getByText('101동이 열린 친구 마을에서 들어갈 수 있어요')).toBeVisible();
   expect(a.errors).toEqual([]);
   await a.page.context().close();
+});
+
+const SHOTS_V2 = '/tmp/myroom/v2';
+
+async function shotV2(page: Page, name: string) {
+  mkdirSync(SHOTS_V2, { recursive: true });
+  // 자세·조명이 바뀐 화면이 그려질 시간
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${SHOTS_V2}/${name}.png` });
+}
+
+/** 2차에서 탐침에 더해진 값. seat는 내 자리 key(서 있으면 null) */
+type HomeExtra = { style: HomeStyle; lightsOff: string[]; seat: string | null; catHere: boolean };
+
+const homeOf = async (page: Page) => (await probe(page))?.home as HomeExtra | null | undefined;
+const wallOf = async (page: Page) => (await homeOf(page))?.style.wall;
+const seatOf = async (page: Page) => (await homeOf(page))?.seat;
+const lightsOffOf = async (page: Page) => (await homeOf(page))?.lightsOff ?? [];
+
+const actionButton = (page: Page, name: '앉기' | '눕기' | '일어나기' | '켜기' | '끄기') =>
+  page.getByRole('button', { name, exact: true });
+
+/** 마이룸 안의 한 자리까지 걷는다 */
+const walkHome = (page: Page, target: Vec2) => walkTo(page, target, { map: 'myroom', radius: 0.4 });
+
+test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다시 부르기를 이웃도 같이 본다', async ({
+  browser,
+  request,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-phone', '3D 여러 화면 시험은 크로미움에서만');
+  test.setTimeout(420_000);
+  const a = await resident(browser, '꾸민이', {
+    affinityPoints: 1000,
+    affinityBonusLevel: 7,
+    coin: 40,
+    ownedItems: ['top_basic', 'bottom_basic', 'furn_sofa', 'furn_bed', 'furn_lamp'],
+    homeLayout: [
+      { id: 'furn_bed', x: 1, z: 1, rot: 0 },
+      { id: 'furn_sofa', x: 7, z: 3, rot: 0 },
+      { id: 'furn_lamp', x: 4, z: 1, rot: 0 },
+    ],
+  });
+  const b = await resident(browser, '마실온이');
+
+  await a.page.getByRole('button', { name: '마을 만들기' }).tap();
+  const shown = (await a.page.getByTestId('village-code').textContent()) ?? '';
+  const code = shown.replace('-', '');
+  await revealVillage(a.page, request, code);
+  await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
+  await b.page.getByLabel('마을 코드').fill(shown);
+  await b.page.getByRole('button', { name: '코드로 입장' }).tap();
+  await Promise.all(
+    [a, b].map(async (r) => {
+      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
+      await expect(r.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
+      await expect(r.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
+    }),
+  );
+  const dong = new RegExp(`^101동 · ${code}$`);
+  await goDong101(a.page, dong);
+  await goDong101(b.page, dong);
+  await walkToDoor(b.page);
+
+  const door = await openDoorSheet(a.page);
+  await door.getByRole('button', { name: '내 집 들어가기' }).tap();
+  await expect(label(a.page)).toHaveText('꾸민이네 집', { timeout: 30_000 });
+  await loaded(a.page);
+  await expect.poll(async () => (await layoutOf(a.page)).length).toBe(3);
+
+  // 가구점의 벽지·바닥 탭에서 사면 바로 발린다
+  const homeBar = a.page.getByRole('group', { name: '내 집' });
+  await homeBar.getByRole('button', { name: '가구점' }).tap();
+  const shop = a.page.getByRole('dialog', { name: '가구점' });
+  await shop.getByRole('tab', { name: '벽지·바닥' }).tap();
+  const paw = shop.getByRole('listitem', { name: '발바닥 벽지' });
+  await paw.getByRole('button', { name: /사기/ }).tap();
+  await expect(paw.getByRole('button', { name: '사용 중' })).toBeVisible();
+  await expect(shop.getByRole('group', { name: '씅코인 28개' })).toBeVisible();
+  expect((await savedProgress(a.page)).coin).toBe(28);
+  await shotV2(a.page, 'shop-style');
+  await shop.getByRole('button', { name: '닫기' }).tap();
+  await expect.poll(() => wallOf(a.page)).toBe('wall_paw');
+
+  const bDoor = await openDoorSheet(b.page);
+  await bDoor.getByRole('button', { name: /꾸민이네 집/ }).tap();
+  await expect(label(b.page)).toHaveText('꾸민이네 집', { timeout: 30_000 });
+  await loaded(b.page);
+  await expect.poll(() => wallOf(b.page)).toBe('wall_paw');
+
+  // 소파에 앉기. 이웃 화면에서 앉은 모습은 탐침에 없어 스크린샷으로 본다
+  await walkHome(a.page, { x: 8.5, z: 4.6 });
+  await actionButton(a.page, '앉기').tap();
+  await expect.poll(() => seatOf(a.page)).toMatch(/^furn_sofa:/);
+  expect(await seatOf(b.page)).toBeNull();
+  await shotV2(a.page, 'sit');
+  await shotV2(b.page, 'sit-visitor');
+  await actionButton(a.page, '일어나기').tap();
+  await expect.poll(() => seatOf(a.page)).toBeNull();
+
+  // 침대에 눕기
+  await walkHome(a.page, { x: 3.6, z: 3.7 });
+  await actionButton(a.page, '눕기').tap();
+  await expect.poll(() => seatOf(a.page)).toMatch(/^furn_bed:/);
+  await shotV2(a.page, 'lie');
+  await shotV2(b.page, 'lie-visitor');
+
+  // 방 불은 손님도 끈다
+  await b.page.getByRole('button', { name: '불 끄기', exact: true }).tap();
+  for (const r of [a, b]) {
+    await expect.poll(() => lightsOffOf(r.page)).toContain(ROOM_LIGHT_ID);
+    await expect(r.page.getByRole('button', { name: '불 켜기', exact: true })).toBeVisible();
+  }
+  await shotV2(a.page, 'dark');
+  await shotV2(b.page, 'dark-visitor');
+
+  // 스탠드 끄기
+  await actionButton(a.page, '일어나기').tap();
+  await expect.poll(() => seatOf(a.page)).toBeNull();
+  await walkHome(a.page, { x: 4.8, z: 2.6 });
+  await actionButton(a.page, '끄기').tap();
+  for (const r of [a, b]) await expect.poll(() => lightsOffOf(r.page)).toContain('furn_lamp');
+  await expect(actionButton(a.page, '켜기')).toBeVisible();
+  await shotV2(a.page, 'dark-lamp-off');
+
+  // 씅질이 초대 → 배웅 → 다시 초대
+  for (const [button, here] of [
+    ['씅질이 초대', true],
+    ['씅질이 배웅', false],
+    ['씅질이 초대', true],
+  ] as const) {
+    await homeBar.getByRole('button', { name: button }).tap();
+    for (const r of [a, b]) {
+      await expect.poll(async () => (await homeOf(r.page))?.catHere).toBe(here);
+      await expect.poll(async () => Boolean((await probe(r.page))?.cat)).toBe(here);
+    }
+  }
+
+  // 새로고침해도 벽지는 그대로
+  await a.page.reload();
+  await expect(label(a.page)).toHaveText('꾸민이네 집', { timeout: 30_000 });
+  await loaded(a.page);
+  await expect.poll(() => wallOf(a.page)).toBe('wall_paw');
+  await expect.poll(() => wallOf(b.page)).toBe('wall_paw');
+
+  expect(a.errors).toEqual([]);
+  expect(b.errors).toEqual([]);
+  for (const r of [a, b]) await r.page.context().close();
 });

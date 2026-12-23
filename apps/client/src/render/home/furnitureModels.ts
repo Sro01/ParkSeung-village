@@ -2,6 +2,7 @@ import {
   Color,
   Group,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
@@ -81,8 +82,9 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
 
   furn_sofa(k) {
     seat(k, 2.9, 3, '#6f9fd2', '#a9cbee');
-    k.box(YELLOW, [0.4, 0.38, 0.14], [-1.02, 0.44, 0.02], { r: 0.065, rot: [-0.3, 0.25, 0.1] });
-    k.box(PINK, [0.4, 0.38, 0.14], [1.02, 0.44, 0.02], { r: 0.065, rot: [-0.3, -0.25, -0.12] });
+    // 앉는 자리를 비우고 팔걸이에 기대 세운다
+    k.box(YELLOW, [0.14, 0.36, 0.4], [-1.15, 0.44, 0.1], { r: 0.065, rot: [0, 0, 0.14] });
+    k.box(PINK, [0.14, 0.36, 0.4], [1.15, 0.44, 0.1], { r: 0.065, rot: [0, 0, -0.14] });
   },
 
   furn_bed(k) {
@@ -97,7 +99,7 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
     for (const x of [-0.6, 0, 0.6])
       for (const z of [0.5, 1.05]) k.cyl(YELLOW, 0.07, 0.07, 0.012, [x, 0.545, z], { seg: 12 });
     for (const s of SIDES)
-      k.box('#ffffff', [0.74, 0.18, 0.44], [s * 0.42, 0.47, -1.0], { r: 0.085, rot: [0.15, 0, 0] });
+      k.box('#ffffff', [0.74, 0.18, 0.44], [s * 0.46, 0.47, -1.0], { r: 0.085, rot: [0.15, 0, 0] });
   },
 
   furn_low_table(k) {
@@ -319,7 +321,7 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
     k.cyl(WOOD_DARK, 0.2, 0.24, 0.06, [0, 0, 0]);
     k.cyl(WOOD, 0.03, 0.035, 1.25, [0, 0.05, 0], { seg: 10 });
     k.ball(YELLOW, 0.05, [0, 1.2, 0], { seg: 10 });
-    k.cyl('#fff2b8', 0.2, 0.36, 0.42, [0, 1.22, 0], { seg: 24 });
+    k.cyl('#a89a7c', 0.2, 0.36, 0.42, [0, 1.22, 0], { seg: 24 });
     k.ring('#e9a94f', 0.355, 0.022, [0, 1.235, 0]);
     k.ring('#e9a94f', 0.2, 0.018, [0, 1.635, 0]);
     k.cyl(WOOD_DARK, 0.007, 0.007, 0.22, [0.2, 1.02, 0.12], { seg: 6 });
@@ -379,17 +381,8 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
     k.box(INK, [0.6, 0.05, 0.3], [0, 0.44, -0.08], { r: 0.02 });
     k.box(INK, [0.14, 0.12, 0.08], [0, 0.46, -0.1]);
     k.box(INK, [1.6, 0.94, 0.1], [0, 0.55, -0.08], { r: 0.045 });
-    const screen = new PlaneGeometry(1.46, 0.8, 1, 6);
-    screen.translate(0, 1.02, -0.025);
-    const low = new Color('#bfeaff');
-    const high = new Color('#58aee8');
-    k.add(screen, (p) => low.clone().lerp(high, (p.y - 0.62) / 0.8));
-    const hill = new Shape().moveTo(-0.73, -0.4).lineTo(0.73, -0.4).lineTo(0.73, -0.22);
-    hill.quadraticCurveTo(0.35, 0.05, 0, -0.2).quadraticCurveTo(-0.4, -0.35, -0.73, -0.12);
-    k.shape('#7cc75f', hill, [0, 1.02, -0.022]);
-    k.ball('#ffe27a', 0.1, [0.5, 1.25, -0.022], { scale: [1, 1, 0.05] });
-    addCatFace(k, [-0.12, 0.93, -0.015], 0.2, BLACK_CAT, 0.08);
-    k.ball('#7dff8a', 0.012, [0.72, 0.585, -0.028], { seg: 6 });
+    k.box('#17161c', [1.46, 0.8, 0.01], [0, 0.62, -0.034], { r: 0 });
+    k.box('#34323d', [0.05, 0.62, 0.002], [0.45, 0.7, -0.029], { r: 0, rot: [0, 0, -0.5] });
   },
 
   furn_scratcher(k) {
@@ -507,7 +500,39 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
   },
 };
 
+/** 켜져 있을 때만 보이는 빛나는 면(스탠드 갓, 텔레비전 화면). 몸통은 꺼진 모습이다 */
+const GLOW: Partial<Record<FurnitureId, (k: ShapeKit) => void>> = {
+  furn_lamp(k) {
+    k.cyl('#fff0ae', 0.203, 0.363, 0.424, [0, 1.219, 0], { seg: 24 });
+  },
+  furn_tv(k) {
+    const screen = new PlaneGeometry(1.46, 0.8, 1, 6);
+    screen.translate(0, 1.02, -0.025);
+    const low = new Color('#bfeaff');
+    const high = new Color('#58aee8');
+    k.add(screen, (p) => low.clone().lerp(high, (p.y - 0.62) / 0.8));
+    const hill = new Shape().moveTo(-0.73, -0.4).lineTo(0.73, -0.4).lineTo(0.73, -0.22);
+    hill.quadraticCurveTo(0.35, 0.05, 0, -0.2).quadraticCurveTo(-0.4, -0.35, -0.73, -0.12);
+    k.shape('#7cc75f', hill, [0, 1.02, -0.022]);
+    k.ball('#ffe27a', 0.1, [0.5, 1.25, -0.022], { scale: [1, 1, 0.05] });
+    addCatFace(k, [-0.12, 0.93, -0.015], 0.2, BLACK_CAT, 0.08);
+    k.ball('#7dff8a', 0.012, [0.72, 0.585, -0.028], { seg: 6 });
+  },
+};
+
+export const GLOW_NAME = 'Glow';
+
 let material: MeshLambertMaterial | null = null;
+let glow: MeshBasicMaterial | null = null;
+
+function glowMaterial(): MeshBasicMaterial {
+  if (!glow) {
+    glow = new MeshBasicMaterial({ vertexColors: true });
+    glow.name = 'FurnitureGlow';
+    markShared(glow);
+  }
+  return glow;
+}
 
 /** 모든 가구가 같이 쓰는 재질. 공유 표시라 disposeObject가 건너뛴다 */
 export function furnitureMaterial(): MeshLambertMaterial {
@@ -525,12 +550,27 @@ function buildGeometry(id: FurnitureId): BufferGeometry {
   return kit.build({ gain: LIT_GAIN });
 }
 
+function glowGeometry(id: FurnitureId): BufferGeometry | null {
+  const build = GLOW[id];
+  if (!build) return null;
+  const kit = new ShapeKit();
+  build(kit);
+  return kit.build({ bake: true });
+}
+
 /** 원점 = 차지하는 칸의 바닥 가운데, 앞 = +z. 모르는 id면 빈 그룹. 해제는 disposeObject */
 export function createFurnitureModel(id: string): Group {
   const group = new Group();
   group.name = id;
   const def = furnitureDef(id);
-  if (def) group.add(new Mesh(buildGeometry(def.id), furnitureMaterial()));
+  if (!def) return group;
+  group.add(new Mesh(buildGeometry(def.id), furnitureMaterial()));
+  const lit = glowGeometry(def.id);
+  if (lit) {
+    const mesh = new Mesh(lit, glowMaterial());
+    mesh.name = GLOW_NAME;
+    group.add(mesh);
+  }
   return group;
 }
 
@@ -544,6 +584,7 @@ function renderThumbnails(): Map<string, string> {
   const scene = new Scene();
   // 공유 재질을 쓰면 버려질 렌더러가 재질의 dispose 리스너로 남는다
   const own = furnitureMaterial().clone();
+  const ownGlow = glowMaterial().clone();
   try {
     renderer.setPixelRatio(1);
     renderer.setSize(THUMB_SIZE, THUMB_SIZE, false);
@@ -562,14 +603,18 @@ function renderThumbnails(): Map<string, string> {
         center.z + Math.cos(0.55) * Math.cos(pitch) * dist,
       );
       camera.lookAt(center);
+      const lit = glowGeometry(id);
+      if (lit) mesh.add(new Mesh(lit, ownGlow));
       scene.add(mesh);
       renderer.render(scene, camera);
       out.set(id, canvas.toDataURL('image/webp', 0.9));
       scene.remove(mesh);
       mesh.geometry.dispose();
+      lit?.dispose();
     }
   } finally {
     own.dispose();
+    ownGlow.dispose();
     disposeObject(scene);
     renderer.dispose();
     renderer.forceContextLoss();

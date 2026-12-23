@@ -339,10 +339,17 @@ describe('씅코인·가구 배치 병합', () => {
   const older = base({ coin: 30, homeLayout: layout(1), updatedAt: 1_000 });
   const newer = base({ coin: 4, homeLayout: layout(2), updatedAt: 2_000 });
 
-  test('이전 코드 병합: 씅코인은 큰 쪽, 배치는 마지막 저장', () => {
-    const m = mergeProgress(older, newer);
+  test('이전 코드 병합: 씅코인은 큰 쪽, 집은 가져온 쪽(비어 있으면 이 기기 것)', () => {
+    // 새 기기(local)가 더 최신이어도 꾸며 둔 집이 남는다
+    const m = mergeProgress(newer, older);
     expect(m.coin).toBe(30);
-    expect(m.homeLayout).toEqual(layout(2));
+    expect(m.homeLayout).toEqual(layout(1));
+
+    const night = { wall: 'wall_night', floor: 'floor_wood' };
+    const styled = base({ homeLayout: [], homeStyle: night, updatedAt: 1_000 });
+    expect(mergeProgress(newer, styled)).toMatchObject({ homeLayout: [], homeStyle: night });
+    const empty = base({ homeLayout: [], updatedAt: 3_000 });
+    expect(mergeProgress(older, empty).homeLayout).toEqual(layout(1));
   });
 
   test('서버 백업과 흡수: 씅코인·배치 모두 마지막 저장 우선', () => {

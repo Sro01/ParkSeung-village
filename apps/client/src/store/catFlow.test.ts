@@ -177,6 +177,11 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   chased: false,
   exclusive: '',
   mood: 'normal',
+  seated: false,
+  seat: null,
+  seatPose: 'sit',
+  light: null,
+  lightOn: true,
   ...patch,
 });
 
@@ -548,6 +553,27 @@ describe('포털 버튼', () => {
     expect(decideAction(door, { ...ctx, kind: 'public' })).toMatchObject({
       disabled: true,
       hint: '101동이 열린 친구 마을에서 들어갈 수 있어요',
+    });
+  });
+
+  it('마이룸 가구: 앉아 있으면 일어나기가 맨 앞, 앉기·켜고 끄기는 포털과 씅질이 뒤', () => {
+    const near = { seat: 'furn_sofa:1', nearCat: true, portal: 'dong101' } as const;
+    expect(decideAction(status({ ...near, seated: true }), ctx)).toMatchObject({ kind: 'stand' });
+    expect(decideAction(status(near), ctx)).toMatchObject({ kind: 'portal' });
+    expect(decideAction(status({ ...near, portal: null }), ctx)).toMatchObject({ kind: 'catMenu' });
+    const sit = decideAction(status({ seat: 'furn_sofa:1' }), ctx);
+    expect(sit).toMatchObject({ kind: 'seat', seat: 'furn_sofa:1', label: '앉기' });
+    expect(sameAction(sit, decideAction(status({ seat: 'furn_sofa:2' }), ctx))).toBe(false);
+    expect(decideAction(status({ seat: 'furn_bed:0', seatPose: 'lie' }), ctx)).toMatchObject({
+      label: '눕기',
+    });
+    expect(decideAction(status({ light: 'furn_lamp' }), ctx)).toMatchObject({
+      kind: 'light',
+      id: 'furn_lamp',
+      label: '끄기',
+    });
+    expect(decideAction(status({ light: 'furn_lamp', lightOn: false }), ctx)).toMatchObject({
+      label: '켜기',
     });
   });
 

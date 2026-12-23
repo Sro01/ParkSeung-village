@@ -186,6 +186,8 @@ export interface CatView {
   setState(state: CatStateName, opts?: { speed?: number }): void;
   /** 서버 위치·방향(틱마다). 프레임 사이는 부드럽게 따라간다. 5m 넘게 뛰면 바로 옮긴다 */
   setPose(pos: Vec2, y: number, facing: number): void;
+  /** 다음 setPose에서 부드럽게 따라가지 않고 그 자리에서 시작한다(다시 초대했을 때) */
+  resetPose(): void;
   /** held·lapSit·bellyNap 때 주민의 받침 노드(ResidentView.anchor)에 붙인다. null이면 떼어 제자리로 */
   attachTo(anchor: Object3D | null): void;
   /** 상태가 바뀔 때(소리는 조립 쪽이 이 콜백에서 낸다). 반환값은 해제 */
@@ -342,6 +344,10 @@ export async function createCatView(): Promise<CatView> {
       Object.assign(target, { x: pos.x, y, z: pos.z, facing });
       if (Math.hypot(target.x - cur.x, target.z - cur.z) > SNAP_DIST) Object.assign(cur, target);
       if (!attached) applyPose();
+    },
+    resetPose() {
+      hasPose = false;
+      speed = 0;
     },
     attachTo(anchor) {
       if (anchor === attached) return;

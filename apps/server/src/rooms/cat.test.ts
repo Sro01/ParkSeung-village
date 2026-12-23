@@ -5,6 +5,7 @@ import { dailyCatPlan, dayKey } from '@psv/game-core';
 import {
   CHASE_GIVEUP_MS,
   CHASE_SPEED_FACTOR,
+  DEFAULT_HOME_STYLE,
   DEFAULT_OUTFIT,
   EXCLUSIVE_COOLDOWN_MS,
   EXCLUSIVE_MAX_MS,
@@ -837,14 +838,69 @@ test('마이룸 배치가 바뀌어 구석에 갇힌 씅질이는 문 앞으로,
     { id: 'furn_bookshelf', x: 1, z: 2, rot: 0 },
     { id: 'furn_lamp', x: 2, z: 1, rot: 0 },
   ];
-  await send(owner, room, 'homeLayout', { layout: walls });
+  await send(owner, room, 'homeLayout', { layout: walls, style: DEFAULT_HOME_STYLE });
   expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5 });
 
-  await send(owner, room, 'homeLayout', { layout: [] });
+  await send(owner, room, 'homeLayout', { layout: [], style: DEFAULT_HOME_STYLE });
   Object.assign(room.state.players.get(owner.id)!, { x: 1.5, z: 1.5 });
   clock.tick();
   await send(owner, room, 'endExclusive');
   expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5 });
-  await send(owner, room, 'homeLayout', { layout: walls });
+  await send(owner, room, 'homeLayout', { layout: walls, style: DEFAULT_HOME_STYLE });
   expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
+});
+
+test('마이룸: 사람이 앉은 가구에는 씅질이가 안 올라가고, 씅질이가 있는 가구·안고 있는 동안에는 못 앉는다', async () => {
+  const code = createVillage(db, 'cat-seat', Date.now(), Math.random);
+  saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+  const at = { kind: 'friend', map: 'myroom', code } as const;
+  const owner = await join({ ...at, playerId: 'cat-seat', level: 7 });
+  const guest = await join({ ...at, home: homeIdOf('cat-seat'), level: 7 });
+  const room = serverRoom(owner);
+  const clock = fakeClock(room);
+  const o = room.state.players.get(owner.id)!;
+  const g = room.state.players.get(guest.id)!;
+  const bed = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
+  await send(owner, room, 'homeLayout', { layout: [bed], style: DEFAULT_HOME_STYLE });
+  await send(owner, room, 'inviteCat', { here: true });
+  const onBed = () => {
+    const { x, z } = room.state.cat;
+    return x > 1 && x < 3 && z > 1 && z < 4;
+  };
+  const runCat = (untilOnBed: boolean) => {
+    for (let i = 0; i < 6000; i++) {
+      clock.tick();
+      if (onBed() && untilOnBed) return true;
+      if (onBed()) throw new Error('사람이 앉은 침대에 올라감');
+    }
+    return false;
+  };
+
+  // 손님은 앉아 있고 주인은 멀리: 씅질이가 방을 돌아다녀도 침대는 피한다
+  Object.assign(o, { x: 10.5, z: 8.5 });
+  Object.assign(g, { x: 3.5, z: 2.5 });
+  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
+  expect(g.seat).toBe('furn_bed:0');
+  runCat(false);
+
+  await send(guest, room, 'seat', { seat: null });
+  expect(runCat(true)).toBe(true);
+  clock.advance(5000);
+  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
+  expect(g.seat).toBe('');
+
+  // 앉은 채 안기를 신청해 뽑히면 일어나고, 안고 있는 동안에는 못 앉는다
+  await send(owner, room, 'inviteCat', { here: false });
+  clock.advance(5000);
+  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
+  expect(g.seat).toBe('furn_bed:0');
+  await send(owner, room, 'inviteCat', { here: true });
+  Object.assign(g, { x: 5, z: 7 });
+  await send(guest, room, 'requestExclusive', { kind: 'hold' });
+  clock.tick();
+  expect(g).toMatchObject({ exclusive: 'hold', seat: '' });
+  Object.assign(g, { x: 3.5, z: 2.5 });
+  clock.advance(5000);
+  await send(guest, room, 'seat', { seat: 'furn_bed:0' });
+  expect(g.seat).toBe('');
 });

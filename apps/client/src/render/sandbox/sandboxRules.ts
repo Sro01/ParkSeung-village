@@ -1,4 +1,6 @@
+import { nearestSeat, nearestSwitch } from '@psv/game-core';
 import {
+  furnitureCenter,
   PROP_FOOTPRINTS,
   STATUE_RADIUS,
   groundHeight,
@@ -9,6 +11,7 @@ import {
   type MapDef,
   type MapId,
   type MinigameId,
+  type PlacedFurniture,
   type RoomKind,
   type Vec2,
 } from '@psv/shared';
@@ -135,6 +138,14 @@ export interface SceneStatus {
   chased: boolean;
   exclusive: '' | ExclusiveInteractionId;
   mood: CatMood;
+  /** 마이룸 가구에 앉거나 누워 있다 */
+  seated: boolean;
+  /** 앉거나 누울 수 있는 가까운 자리(SeatSpot.key). 스위치가 더 가까우면 null */
+  seat: string | null;
+  seatPose: 'sit' | 'lie';
+  /** 켜고 끌 수 있는 가까운 가전(가구 id). 자리가 더 가까우면 null */
+  light: string | null;
+  lightOn: boolean;
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -146,7 +157,38 @@ export const EMPTY_STATUS: SceneStatus = {
   chased: false,
   exclusive: '',
   mood: 'normal',
+  seated: false,
+  seat: null,
+  seatPose: 'sit',
+  light: null,
+  lightOn: true,
 };
+
+/**
+ * 손이 닿는 자리와 스위치 중 가운데가 더 가까운 쪽을 out에 쓴다.
+ * taken = 다른 주민이 쓰는 자리, cat = 씅질이 위치(없으면 null), off = 꺼 둔 것
+ */
+export function furnitureNear(
+  layout: readonly PlacedFurniture[],
+  me: Vec2,
+  taken: ReadonlySet<string>,
+  cat: Vec2 | null,
+  off: ReadonlySet<string>,
+): Pick<SceneStatus, 'seat' | 'seatPose' | 'light' | 'lightOn'> {
+  const seat = nearestSeat(layout, me, taken, cat);
+  const item = nearestSwitch(layout, me);
+  const at = item && furnitureCenter(item);
+  const seatFirst =
+    seat !== null &&
+    (at === null ||
+      Math.hypot(seat.x - me.x, seat.z - me.z) <= Math.hypot(at.x - me.x, at.z - me.z));
+  return {
+    seat: seatFirst ? seat.key : null,
+    seatPose: seatFirst ? seat.pose : 'sit',
+    light: item && !seatFirst ? item.id : null,
+    lightOn: !item || seatFirst || !off.has(item.id),
+  };
+}
 
 /** 칸이 하나라도 다르면 false. 칸을 더해도 여기는 고칠 필요가 없다 */
 export function sameStatus(a: SceneStatus, b: SceneStatus): boolean {

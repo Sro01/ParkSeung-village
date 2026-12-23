@@ -17,6 +17,8 @@ export const PlayerState = schema(
     exclusive: t.string().default(''),
     emote: t.string().default(''),
     emoteAt: t.float64().default(0),
+    /** 마이룸에서 앉거나 누운 자리(game-core SeatSpot.key). x·z는 앉기 전 서 있던 자리 그대로 */
+    seat: t.string().default(''),
   },
   'PlayerState',
 );
@@ -50,6 +52,10 @@ export const RoomState = schema(
     homeOwnerName: t.string().default(''),
     /** 가구 배치 JSON(PlacedFurniture[]) */
     homeLayout: t.string().default('[]'),
+    homeWall: t.string().default(''),
+    homeFloor: t.string().default(''),
+    /** 마이룸에서 꺼 둔 불·가전 id(ROOM_LIGHT_ID 또는 가구 id) */
+    lightsOff: t.array('string'),
     /** 마이룸은 초대 전 false: 씅질이가 없다 */
     catHere: t.boolean().default(true),
   },

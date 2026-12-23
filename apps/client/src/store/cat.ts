@@ -12,7 +12,7 @@ import {
   type MenuItem,
   type SceneStatus,
 } from './catFlow';
-import { openDoor, useHomeStore } from './home';
+import { openDoor, toggleLight, useHomeStore } from './home';
 import { useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
@@ -271,6 +271,15 @@ export function pressSandboxAction(): void {
       return;
     case 'statue':
       takeStatueCoin();
+      return;
+    case 'seat':
+      handle?.send('seat', { seat: action.seat });
+      return;
+    case 'stand':
+      handle?.send('seat', { seat: null });
+      return;
+    case 'light':
+      toggleLight(action.id);
       return;
   }
 }

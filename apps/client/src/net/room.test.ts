@@ -388,6 +388,54 @@ describe('마이룸', () => {
   });
 });
 
+describe('마이룸의 자리·불·벽지', () => {
+  test('자리·벽지·꺼 둔 불을 알린다', async () => {
+    const { room, handle } = await joined();
+    const change = vi.fn();
+    const off = vi.fn();
+    const wall = vi.fn();
+    room.patch((s) => s.players.set('s-b', fakePlayer('s-b')));
+    handle.on('playerChange', change);
+    handle.on('lightsOff', off);
+    handle.on('homeWall', wall);
+    expect(off).toHaveBeenLastCalledWith([]);
+    room.patch((s) => {
+      Object.assign(s, { homeWall: 'wall_mint', lightsOff: ['room'] });
+      Object.assign(s.players.get('s-b')!, { seat: 'furn_sofa:1' });
+    });
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ seat: 'furn_sofa:1' }));
+    expect(off).toHaveBeenLastCalledWith(['room']);
+    expect(wall).toHaveBeenLastCalledWith('wall_mint');
+    room.patch();
+    expect(off).toHaveBeenCalledTimes(2);
+  });
+
+  test('씅질이를 배웅했다가 다시 부르면 옛 자리와 보간하지 않는다', async () => {
+    const { room, handle } = await joined();
+    room.patch((s) => Object.assign(s, { catHere: true }));
+    now += 50;
+    room.patch((s) => Object.assign(s, { catHere: false }));
+    now += 50;
+    room.patch((s) => {
+      Object.assign(s, { catHere: true });
+      Object.assign(s.cat, { x: 9, z: 2 });
+    });
+    expect(handle.sampleCat(now)).toMatchObject({ x: 9, z: 2 });
+  });
+
+  test('앉겠다고 한 뒤 제자리에서 돈 방향은 move로 보내지 않고, 걸으면 보낸다', async () => {
+    const { room, handle } = await joined();
+    const moves = () => room.sent.filter(([type]) => type === 'move').length;
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 }, now);
+    expect(moves()).toBe(1);
+    handle.send('seat', { seat: 'furn_chair:0' });
+    handle.setLocalPose({ x: 3, z: 3, ry: 1 }, now + 200);
+    expect(moves()).toBe(1);
+    handle.setLocalPose({ x: 3.2, z: 3, ry: 1 }, now + 300);
+    expect(moves()).toBe(2);
+  });
+});
+
 describe('이동 송신', () => {
   test('setLocalPose는 80ms마다, 바뀐 값만 move로 보낸다', async () => {
     const { room, handle } = await joined();

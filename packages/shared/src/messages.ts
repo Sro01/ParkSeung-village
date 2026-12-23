@@ -8,6 +8,7 @@ import type { BodyPart, Gender, InteractionId } from './ids';
 import { isExclusiveInteraction } from './interactions';
 import type { ExclusiveInteractionId } from './interactions';
 import { homeLayoutSchema } from './furniture';
+import { homeStyleSchema } from './homeStyle';
 import { MAPS } from './maps';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
@@ -145,8 +146,12 @@ export const clientMessageSchemas = {
   endExclusive: noBody,
   /** 요구("북어!")를 무시하기로 함 → 추격 시작 */
   ignoreDemand: noBody,
-  /** 마이룸 주인만: 가구 배치 전체. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
-  homeLayout: z.object({ layout: homeLayoutSchema }),
+  /** 마이룸 주인만: 가구 배치 전체와 벽지·바닥. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
+  homeLayout: z.object({ layout: homeLayoutSchema, style: homeStyleSchema }),
+  /** 마이룸의 누구나: 앉거나 눕는 자리(game-core SeatSpot.key). null이면 일어난다 */
+  seat: z.object({ seat: z.string().max(40).nullable() }),
+  /** 마이룸의 누구나: 불·가전 켜고 끄기. id는 switchable 가구 또는 ROOM_LIGHT_ID */
+  switchLight: z.object({ id: z.string().max(32), on: z.boolean() }),
   /** 마이룸 주인만(친밀도 마지막 단계): 씅질이를 부르거나(true) 배웅한다 */
   inviteCat: z.object({ here: z.boolean() }),
 } as const;

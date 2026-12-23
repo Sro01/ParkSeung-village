@@ -15,6 +15,7 @@ import {
   canStand,
   createCameraOccluder,
   entranceNear,
+  furnitureNear,
   portalNear,
   portalOpen,
   sameStatus,
@@ -221,5 +222,30 @@ describe('sameStatus', () => {
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, chased: true })).toBe(false);
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, exclusive: 'hold' })).toBe(false);
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, entrance: 'flee366' })).toBe(false);
+  });
+});
+
+describe('furnitureNear', () => {
+  const layout = [
+    { id: 'furn_chair', x: 2, z: 2, rot: 0 },
+    { id: 'furn_lamp', x: 4, z: 2, rot: 0 },
+  ] as const;
+  const none = new Set<string>();
+
+  it('자리와 스위치가 함께 닿으면 가까운 쪽 하나만', () => {
+    expect(furnitureNear(layout, { x: 3.2, z: 3.2 }, none, null, none)).toMatchObject({
+      seat: 'furn_chair:0',
+      light: null,
+    });
+    expect(
+      furnitureNear(layout, { x: 3.8, z: 3.2 }, none, null, new Set(['furn_lamp'])),
+    ).toMatchObject({ seat: null, light: 'furn_lamp', lightOn: false });
+  });
+
+  it('남이 앉았거나 씅질이가 올라간 자리는 빼고 스위치를 준다', () => {
+    const me = { x: 3.2, z: 3.2 };
+    const lamp = { seat: null, light: 'furn_lamp', lightOn: true };
+    expect(furnitureNear(layout, me, new Set(['furn_chair:0']), null, none)).toMatchObject(lamp);
+    expect(furnitureNear(layout, me, none, { x: 2.5, z: 2.5 }, none)).toMatchObject(lamp);
   });
 });

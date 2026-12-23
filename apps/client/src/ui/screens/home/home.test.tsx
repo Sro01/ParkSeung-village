@@ -23,6 +23,8 @@ const calls = vi.hoisted(() => ({
   selectFurniture: vi.fn(),
   takeOut: vi.fn(() => true),
   rotateSelected: vi.fn(() => true),
+  toggleRoomLight: vi.fn(),
+  applyStyle: vi.fn(() => true),
   purchase: vi.fn<typeof HomeStore.purchase>(() => null),
 }));
 vi.mock('@/store/home', async (importOriginal) => ({
@@ -32,6 +34,8 @@ vi.mock('@/store/home', async (importOriginal) => ({
 vi.mock('@/render/home/furnitureModels', () => ({
   furnitureThumbnails: () => Promise.resolve(new Map()),
 }));
+
+vi.mock('@/render/home/homeStyles', () => ({ styleSwatch: () => 'data:,' }));
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock('@/ui/components/Toast', () => ({ toast }));
@@ -115,11 +119,24 @@ describe('마이룸 버튼', () => {
     expect(calls.setCatInvited).toHaveBeenLastCalledWith(false);
   });
 
-  test('손님에게는 누구네 집인지만 보인다', () => {
+  test('손님에게는 누구네 집인지와 방 불만 보인다', () => {
     useHomeStore.setState({ room: { mine: false, ownerName: '츄르', catHere: false } });
     render(<HomeBar />);
     expect(screen.getByText('츄르네 집에 놀러 왔어요')).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button')).toEqual([button('불 끄기')]);
+  });
+
+  test('방 불은 주인도 손님도 켜고 끈다', async () => {
+    const user = userEvent.setup();
+    for (const mine of [true, false]) {
+      useHomeStore.setState({ room: { ...MY_ROOM, mine }, roomLightOn: true });
+      const { unmount } = render(<HomeBar />);
+      await user.click(button('불 끄기'));
+      act(() => useHomeStore.setState({ roomLightOn: false }));
+      await user.click(button('불 켜기'));
+      unmount();
+    }
+    expect(calls.toggleRoomLight).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -187,6 +204,29 @@ describe('가구점', () => {
     await user.click(row('나무 의자').getByRole('button', { name: '놓기' }));
     expect(calls.takeOut).toHaveBeenCalledWith('furn_chair');
     expect(calls.setShopOpen).toHaveBeenCalledWith(false);
+  });
+
+  test('벽지·바닥: 기본은 처음부터 가졌고, 산 것은 바르고, 안 산 것은 산다', async () => {
+    const user = userEvent.setup();
+    progress({
+      coin: 7,
+      ownedItems: ['wall_cream'],
+      homeStyle: { wall: 'wall_cream', floor: 'floor_wood' },
+    });
+    useHomeStore.setState({ shopOpen: true });
+    render(<FurnitureShop />);
+    await user.click(screen.getByRole('tab', { name: '벽지·바닥' }));
+    for (const name of ['크림색 벽지', '나무 바닥'])
+      expect(row(name).getByRole('button', { name: '사용 중' })).toHaveProperty('disabled', true);
+    await user.click(row('분홍 줄무늬 벽지').getByRole('button', { name: '바르기' }));
+    expect(calls.applyStyle).toHaveBeenCalledWith('wall_pink');
+    expect(row('민트 물방울 벽지').getByRole('button', { name: '8 사기' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    await user.click(row('진한 나무 바닥').getByRole('button', { name: '6 사기' }));
+    expect(calls.purchase).toHaveBeenCalledWith('floor_dark');
+    expect(toast.success).toHaveBeenCalledWith('진한 나무 바닥 구매 완료! 바로 발랐어요');
   });
 });
 

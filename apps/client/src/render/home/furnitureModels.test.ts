@@ -9,7 +9,7 @@ describe('createFurnitureModel', () => {
     '%s: 칸 안에 들어가고 윗면 높이가 맞는다',
     (id, def) => {
       const model = createFurnitureModel(id);
-      expect(model.children).toHaveLength(1);
+      expect(model.children).toHaveLength('switchable' in def ? 2 : 1);
       const box = new Box3().setFromObject(model);
       expect(box.min.y).toBeGreaterThanOrEqual(-0.001);
       const x = Math.max(-box.min.x, box.max.x);
@@ -21,6 +21,11 @@ describe('createFurnitureModel', () => {
         const ray = new Raycaster(new Vector3(0.001, 5, 0.001), new Vector3(0, -1, 0));
         const top = ray.intersectObject(model, true)[0]?.point.y ?? 0;
         expect(Math.abs(top - def.perch)).toBeLessThanOrEqual(0.06);
+        for (const seat of def.seats ?? []) {
+          const at = new Raycaster(new Vector3(seat.x, 5, seat.z), new Vector3(0, -1, 0));
+          const y = at.intersectObject(model, true)[0]?.point.y ?? 0;
+          expect(Math.abs(y - def.perch)).toBeLessThanOrEqual(0.06);
+        }
       }
       disposeObject(model);
     },

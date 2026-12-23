@@ -1,4 +1,4 @@
-import { createHomeMaps, perchHeight } from '@psv/game-core';
+import { createHomeMaps, perchHeight, seatByKey } from '@psv/game-core';
 import {
   CHASE_SPEED_FACTOR,
   EMOTES,
@@ -6,9 +6,11 @@ import {
   MAPS,
   PLAYER_WALK_SPEED,
   PRESET_PHRASES,
+  ROOM_LIGHT_ID,
   groundHeight,
   type BodyPart,
   type Gender,
+  type HomeStyle,
   type MapId,
   type Outfit,
   type PlacedFurniture,
@@ -38,12 +40,14 @@ import { createHomeEditor, type HomeEditHooks } from './homeEditor';
 import { createLabelLayer } from './labels';
 import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
 import { createPerchHop } from './perchHop';
+import { createSeatMotion, seatPlace, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   createCameraOccluder,
   entranceNear,
+  furnitureNear,
   portalNear,
   portalOpen,
   sameStatus,
@@ -110,6 +114,10 @@ export interface SandboxScene {
   skipReveal(): void;
   /** 마이룸의 가구 배치(다른 맵에서는 아무 일도 하지 않는다) */
   setHomeLayout(layout: readonly PlacedFurniture[]): void;
+  /** 마이룸 벽지·바닥 */
+  setHomeStyle(style: HomeStyle): void;
+  /** 마이룸에서 꺼 둔 불·가전 id */
+  setLightsOff(ids: readonly string[]): void;
   /** 꾸미기 모드: 내 이동·이름표를 멈추고 방 전체를 내려다보며 가구를 끌어 옮긴다 */
   setHomeEdit(editing: boolean, selectedId: string | null): void;
   /** 씬·부품을 모두 해제하고 무대에서 내린다. 방 연결은 건드리지 않는다(방은 `@/store/room`이 닫는다) */
@@ -133,6 +141,8 @@ const START_YAW: Readonly<Record<MapId, number>> = {
 const HOME_MAX_DISTANCE = 7;
 // 현관문은 포털 북쪽 화단에 등을 붙여 세운다
 const ROOM_DOOR_OFFSET_Z = -2;
+// 가까운 자리·스위치는 매 프레임 찾을 만큼 빨리 바뀌지 않는다
+const FURNITURE_CHECK_MS = 100;
 
 /** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
 export async function preloadSandbox(mapId: MapId): Promise<void> {
@@ -145,7 +155,7 @@ export async function preloadSandbox(mapId: MapId): Promise<void> {
   ]).catch(() => undefined);
 }
 
-const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p, rest: null });
+const toSnapshot = (p: PlayerView): ResidentSnapshot => ({ ...p, rest: null, place: null });
 
 /**
  * 샌드박스 씬 하나(방 하나). 무대에 뷰로 올리고, 매 프레임 내 이동·원격 주민·씅질이·이름표·소리·행동 버튼을 갱신한다.
@@ -160,9 +170,14 @@ export async function createSandbox(
   const stage = await getStage();
   const { engine, input } = stage;
   const homeLoad =
-    map.id === 'myroom' ? import('../home/homeView').then((m) => m.buildHome(engine, map)) : null;
+    map.id === 'myroom'
+      ? import('../home/homeView').then(async (m) => ({
+          view: await m.buildHome(engine, map),
+          dimLights: m.dimLights,
+        }))
+      : null;
   const loads = await Promise.allSettled([
-    homeLoad ?? buildMap(engine, map),
+    homeLoad?.then((h) => h.view) ?? buildMap(engine, map),
     createResidentView(look.gender, look.outfit),
     createCatView(),
   ] as const);
@@ -179,7 +194,7 @@ export async function createSandbox(
   const mapView = mapLoad.value;
   let me = meLoad.value;
   const cat = catLoad.value;
-  const homeView = await homeLoad;
+  const loadedHome = await homeLoad;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
@@ -211,11 +226,31 @@ export async function createSandbox(
   });
 
   let homeLayout: readonly PlacedFurniture[] = [];
-  const home = homeView && {
-    view: homeView,
+  let homeStyle: HomeStyle | null = null;
+  let lightsOff: ReadonlySet<string> = new Set();
+  // 자리 key → 그릴 곳. 배치가 바뀌면 비운다
+  const places = new Map<string, SeatPlace | null>();
+  const placeOf = (key: string | undefined): SeatPlace | null => {
+    if (!key) return null;
+    let place = places.get(key);
+    if (place === undefined) {
+      const spot = seatByKey(homeLayout, key);
+      place = spot && seatPlace(spot);
+      places.set(key, place);
+    }
+    return place;
+  };
+  const home = loadedHome && {
+    view: loadedHome.view,
     maps: createHomeMaps(),
     hop: createPerchHop(),
-    editor: createHomeEditor(engine.renderer.domElement, camera, homeView, () => homeLayout, hooks),
+    editor: createHomeEditor(
+      engine.renderer.domElement,
+      camera,
+      loadedHome.view,
+      () => homeLayout,
+      hooks,
+    ),
   };
   const walkMap = home?.maps.walk ?? map;
   const maxDistance = home ? HOME_MAX_DISTANCE : Infinity;
@@ -244,6 +279,12 @@ export async function createSandbox(
   let facingCat = false;
   let patting = false;
   let speed = 0;
+  const myMotion = createSeatMotion();
+  const stand = { x: 0, y: 0, z: 0, ry: 0 };
+  // 움직여 일어난 자리. 서버 상태에서 비워질 때까지 다시 앉은 것으로 보지 않는다
+  let leftSeat = '';
+  let furnitureClock = FURNITURE_CHECK_MS;
+  const takenSeats = new Set<string>();
   let selfId: string | null = null;
   let snapPending = true;
   let outfitKey = '';
@@ -451,7 +492,12 @@ export async function createSandbox(
     handle.on('catHere', (here) => {
       catHere = here;
       cat.root.visible = here;
-      if (here) return;
+      if (here) {
+        cat.resetPose();
+        const at = handle.state.cat;
+        if (at) Object.assign(catPos, { x: at.x, z: at.z });
+        return;
+      }
       cat.attachTo(null);
       // 다시 초대하면 떠날 때 있던 가구 높이가 아니라 새 자리의 높이에서 시작한다
       if (home) home.hop = createPerchHop();
@@ -460,6 +506,7 @@ export async function createSandbox(
       pos.x = p.x;
       pos.z = p.z;
       ry = p.ry;
+      leftSeat = '';
     }),
     handle.onEvent('phrase', (m) => {
       const phrase = PRESET_PHRASES.find((x) => x.id === m.id);
@@ -499,7 +546,8 @@ export async function createSandbox(
 
   const labelPosition = (id: string, out: Vector3): boolean => {
     if (id === selfId) {
-      out.set(pos.x, ground(pos) + RESIDENT_LABEL_HEIGHT, pos.z);
+      const { at } = myMotion;
+      out.set(at.x, at.y + myMotion.labelHeight(RESIDENT_LABEL_HEIGHT), at.z);
       return true;
     }
     return avatars.labelPosition(id, out);
@@ -532,7 +580,26 @@ export async function createSandbox(
     snap.z = p.z;
     snap.ry = p.ry;
     snap.rest = restOf(id);
+    snap.place = placeOf(handle.state.players.get(id)?.seat);
     remote.push(snap);
+  };
+
+  /** 마이룸에서 가까운 자리·스위치를 sample에 쓴다 */
+  const sampleFurniture = (dt: number, seated: boolean, busy: boolean) => {
+    sample.seated = seated;
+    furnitureClock += dt;
+    if (!home || furnitureClock < FURNITURE_CHECK_MS) return;
+    furnitureClock = 0;
+    takenSeats.clear();
+    handle.state.players.forEach((p, id) => {
+      if (id !== selfId && p.seat) takenSeats.add(p.seat);
+    });
+    Object.assign(
+      sample,
+      furnitureNear(homeLayout, pos, takenSeats, catHere ? catPos : null, lightsOff),
+    );
+    // 씅질이를 안거나 산책하는 동안에는 앉을 수 없다
+    if (busy) sample.seat = null;
   };
 
   const tick = (dt: number) => {
@@ -550,6 +617,9 @@ export async function createSandbox(
       rig.snap(focus);
     }
     const chased = self?.chased ?? false;
+    const seatKey = self?.seat ?? '';
+    if (seatKey !== leftSeat) leftSeat = '';
+    let place = seatKey === leftSeat ? null : placeOf(seatKey);
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
@@ -557,6 +627,11 @@ export async function createSandbox(
     if (hooks.isActive() && !cutscene && !home?.editor.active) {
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
+      if (place && (move.x !== 0 || move.z !== 0)) {
+        leftSeat = seatKey;
+        place = null;
+        handle.send('seat', { seat: null });
+      }
       const c = Math.cos(rig.yaw);
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
@@ -568,6 +643,7 @@ export async function createSandbox(
       const wasPatting = patting;
       patting = hooks.isPatting();
       if (patting && !wasPatting) facingCat = true;
+      if (place) facingCat = false;
       if (moved > 1e-4) {
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
@@ -580,20 +656,27 @@ export async function createSandbox(
       pos.x = next.x;
       pos.z = next.z;
     } else speed = 0;
-    const y = ground(pos);
-    me.setLocomotion(speed, restOf(selfId) ?? self?.exclusive ?? '');
-    me.root.position.set(pos.x, y, pos.z);
-    me.root.rotation.y = ry;
+    stand.x = pos.x;
+    stand.y = ground(pos);
+    stand.z = pos.z;
+    stand.ry = ry;
+    myMotion.update(place, stand, dt);
+    const { at } = myMotion;
+    if (place) me.setLocomotion(0, place.activity);
+    else me.setLocomotion(speed, restOf(selfId) ?? exclusiveOf(self?.exclusive));
+    me.root.position.set(at.x, at.y, at.z);
+    me.root.rotation.y = at.ry;
     me.update(dt);
     pose.x = pos.x;
     pose.z = pos.z;
     pose.ry = ry;
-    handle.setLocalPose(pose, now);
+    // 앉아 있는 동안 move를 보내면 서버가 일으킨다
+    if (!place) handle.setLocalPose(pose, now);
     setListener(pos);
 
-    focus.x = pos.x;
-    focus.y = y;
-    focus.z = pos.z;
+    focus.x = at.x;
+    focus.y = at.y;
+    focus.z = at.z;
     // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
     zoom.update(cutscene ? 1 : zoomFactor, dt);
     rig.height = zoom.height;
@@ -602,9 +685,9 @@ export async function createSandbox(
     back.x = Math.sin(rig.yaw) * flat;
     back.y = Math.sin(rig.pitch);
     back.z = Math.cos(rig.yaw) * flat;
-    eye.x = pos.x;
-    eye.y = y + rig.height;
-    eye.z = pos.z;
+    eye.x = at.x;
+    eye.y = at.y + rig.height;
+    eye.z = at.z;
     const clear = occluder.clearDistance(eye, back, Math.min(zoom.distance, maxDistance));
     cameraDistance =
       clear < cameraDistance
@@ -669,6 +752,7 @@ export async function createSandbox(
     sample.chased = chased;
     sample.exclusive = exclusiveOf(self?.exclusive);
     sample.mood = info?.mood ?? 'normal';
+    sampleFurniture(dt, place !== null, sample.exclusive !== '');
     reportStatus(sample);
 
     minimapClock += dt;
@@ -684,7 +768,15 @@ export async function createSandbox(
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
     ? exposeForE2e(pose, minimapFrame, handle, zoom, cat, mapView.fader, () =>
-        home ? { layout: homeLayout, catHere } : null,
+        home
+          ? {
+              layout: homeLayout,
+              catHere,
+              style: homeStyle,
+              lightsOff: [...lightsOff],
+              seat: (selfId && handle.state.players.get(selfId)?.seat) || null,
+            }
+          : null,
       )
     : null;
   offs.push(stage.onFrame(tick));
@@ -718,8 +810,19 @@ export async function createSandbox(
     setHomeLayout(layout) {
       if (!home) return;
       homeLayout = layout;
+      places.clear();
       home.maps.setLayout(layout);
       home.view.setLayout(layout);
+    },
+    setHomeStyle(style) {
+      homeStyle = style;
+      home?.view.setStyle(style);
+    },
+    setLightsOff(ids) {
+      if (!home) return;
+      lightsOff = new Set(ids);
+      home.view.setLightsOff(lightsOff);
+      loadedHome.dimLights(lights, lightsOff.has(ROOM_LIGHT_ID));
     },
     setHomeEdit(editing, selectedId) {
       home?.editor.set(editing, selectedId);
@@ -754,8 +857,15 @@ interface SandboxProbe {
   cameraDistance: number;
   /** 지금 반투명한 소품 수 */
   ghosts: number;
-  /** 마이룸에 보이는 배치와 초대한 씅질이 */
-  home: { layout: readonly PlacedFurniture[]; catHere: boolean } | null;
+  /** 마이룸에 보이는 것 */
+  home: {
+    layout: readonly PlacedFurniture[];
+    catHere: boolean;
+    style: HomeStyle | null;
+    lightsOff: readonly string[];
+    /** 서버가 아는 내 자리(SeatSpot.key) */
+    seat: string | null;
+  } | null;
 }
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다

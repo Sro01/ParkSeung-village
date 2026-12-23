@@ -4,7 +4,8 @@ import { Vector3 } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { describe, expect, it, vi } from 'vitest';
-import type { Gender } from '@psv/shared';
+import { seatByKey } from '@psv/game-core';
+import { furnitureDef, type Gender } from '@psv/shared';
 
 // 실제 glb를 파일에서 읽어 주민 뷰를 만든다(네트워크 없이)
 vi.mock('../assets', () => ({
@@ -19,6 +20,7 @@ vi.mock('../assets', () => ({
 }));
 
 const { createResidentView } = await import('./avatars');
+const { seatPlace } = await import('./seating');
 const OUTFIT = { top: 'top_long_white', bottom: 'bottom_long_navy', hat: null };
 const HELD_IN_ROOT: Record<Gender, [number, number, number]> = {
   male: [0, 1.0, 0.37],
@@ -123,6 +125,44 @@ describe.each(['male', 'female'] as const)('앉기·눕기 (%s)', (gender) => {
     const toHead = head.clone().sub(at).setY(0);
     expect(toHead.length()).toBeGreaterThan(0.4);
     expect(facing.dot(toHead.normalize())).toBeGreaterThan(0.99);
+    view.dispose();
+  });
+
+  /** 가구에 앉힌 뒤 뼈의 자리(가구를 돌리지 않았을 때 방 좌표) */
+  const seated = async (id: string) => {
+    const spot = seatByKey([{ id, x: 4, z: 4, rot: 0 }], `${id}:0`)!;
+    const place = seatPlace(spot);
+    const view = await createResidentView(gender, OUTFIT);
+    view.root.position.set(place.x, place.y, place.z);
+    view.root.rotation.y = place.ry;
+    view.setLocomotion(0, place.activity);
+    run(view, 1500);
+    return { view, top: furnitureDef(id)!.perch!, spot };
+  };
+
+  it.each(['furn_chair', 'furn_sofa'])(
+    '%s: 엉덩이가 윗면에 닿고 발은 아래로 늘어진다',
+    async (id) => {
+      const { view, top } = await seated(id);
+      // 엉덩이 뼈에서 살 아래쪽까지 약 0.1m
+      expect(worldOf(view, 'B_Hips').y - top).toBeGreaterThan(0.08);
+      expect(worldOf(view, 'B_Hips').y - top).toBeLessThan(0.13);
+      const foot = worldOf(view, 'B_FootL').y;
+      expect(foot).toBeLessThan(top);
+      expect(foot).toBeGreaterThan(0.1);
+      expect(view.resting).toBe(true);
+      view.dispose();
+    },
+  );
+
+  it('침대: 머리는 베개(가구 뒤쪽)에, 발은 앞쪽에 두고 눕는다', async () => {
+    const { view, top, spot } = await seated('furn_bed');
+    const head = worldOf(view, 'B_Head');
+    // 머리 뼈는 목 언저리라 얼굴 가운데는 0.25m쯤 더 뒤에 있다(베개 가운데 -1.0)
+    expect(head.z - spot.z).toBeLessThan(-0.65);
+    expect(worldOf(view, 'B_FootL').z - spot.z).toBeGreaterThan(0.4);
+    expect(head.y - top).toBeGreaterThan(0.05);
+    expect(head.y - top).toBeLessThan(0.3);
     view.dispose();
   });
 });

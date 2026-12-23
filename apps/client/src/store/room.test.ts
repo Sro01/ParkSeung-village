@@ -1,8 +1,9 @@
-import { createProgress, DEFAULT_OUTFIT, type JoinOptions } from '@psv/shared';
+import { createProgress, DEFAULT_HOME_STYLE, DEFAULT_OUTFIT, type JoinOptions } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
 import { takeCatToasts } from './cat';
 import {
+  applyStyle,
   enterHome,
   leaveHome,
   purchase,
@@ -10,6 +11,7 @@ import {
   rotateSelected,
   setEditing,
   takeOut,
+  toggleRoomLight,
   useHomeStore,
 } from './home';
 import { useProgressStore } from './progress';
@@ -166,7 +168,7 @@ describe('마이룸', () => {
     expect(joins()[1]).toMatchObject({ map: 'myroom', kind: 'friend', code: 'ABC234' });
     expect(joins()[1]).not.toHaveProperty('home');
     expect(useHomeStore.getState()).toMatchObject({ entering: false, room: { mine: true } });
-    expect(layouts()).toEqual([{ layout: [chair] }]);
+    expect(layouts()).toEqual([{ layout: [chair], style: DEFAULT_HOME_STYLE }]);
 
     // 다시 붙으면 한 번 더 보낸다
     for (const cb of [...statusListeners]) cb('connected');
@@ -229,10 +231,33 @@ describe('마이룸', () => {
     expect(useProgressStore.getState().progress).toMatchObject({ homeLayout: [] });
     expect(useProgressStore.getState().progress?.ownedItems).toContain('furn_sofa');
     expect(layouts()).toEqual([]);
-    await vi.waitFor(() => expect(layouts()).toEqual([{ layout: [] }]));
+    await vi.waitFor(() => expect(layouts()).toEqual([{ layout: [], style: DEFAULT_HOME_STYLE }]));
 
     setEditing(false);
     expect(useHomeStore.getState()).toMatchObject({ editing: false, selectedId: null });
+  });
+
+  test('벽지는 사자마자 바르고 배치와 함께 보낸다. 가지지 않은 것은 못 바른다', async () => {
+    useProgressStore.getState().update((p) => ({ ...p, coin: 8 }));
+    await enterRoom(friend101);
+    await enterHome();
+    net.sent = [];
+    expect(applyStyle('wall_mint')).toBe(false);
+    expect(purchase('wall_mint')).toBeNull();
+    const style = { wall: 'wall_mint', floor: 'floor_wood' };
+    expect(useProgressStore.getState().progress).toMatchObject({ coin: 0, homeStyle: style });
+    await vi.waitFor(() => expect(layouts()).toEqual([{ layout: [], style }]));
+    expect(applyStyle('wall_pink')).toBe(true);
+    expect(useProgressStore.getState().progress?.homeStyle).toEqual(DEFAULT_HOME_STYLE);
+  });
+
+  test('손님도 방 불을 켜고 끈다', async () => {
+    await enterRoom(friend101);
+    await enterHome(OTHER);
+    toggleRoomLight();
+    expect(net.sent.at(-1)).toEqual(['switchLight', { id: 'room', on: false }]);
+    changeListeners.get('lightsOff')?.(['room'] as never);
+    expect(useHomeStore.getState().roomLightOn).toBe(false);
   });
 
   test.each([

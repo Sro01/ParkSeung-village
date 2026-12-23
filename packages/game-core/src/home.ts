@@ -2,9 +2,12 @@ import {
   furnitureCenter,
   furnitureDef,
   furnitureSize,
+  DEFAULT_HOME_STYLE,
+  homeStyleDef,
   MAPS,
   MYROOM_DOORWAY,
   type FurnitureRot,
+  type HomeStyle,
   type MapDef,
   type PlacedFurniture,
   type PlayerProgress,
@@ -117,13 +120,14 @@ export function findFreeSpot(layout: Layout, id: string): PlacedFurniture | null
 
 export type BuyFurnitureError = 'UNKNOWN_ITEM' | 'ALREADY_OWNED' | 'NOT_ENOUGH_COIN';
 
+/** 가구·벽지·바닥을 산다 */
 export function buyFurniture(
   p: PlayerProgress,
   id: string,
 ): { ok: true; progress: PlayerProgress } | { ok: false; error: BuyFurnitureError } {
-  const def = furnitureDef(id);
+  const def = furnitureDef(id) ?? homeStyleDef(id);
   if (!def) return { ok: false, error: 'UNKNOWN_ITEM' };
-  if (p.ownedItems.includes(id)) return { ok: false, error: 'ALREADY_OWNED' };
+  if (def.price === 0 || p.ownedItems.includes(id)) return { ok: false, error: 'ALREADY_OWNED' };
   if (p.coin < def.price) return { ok: false, error: 'NOT_ENOUGH_COIN' };
   return {
     ok: true,
@@ -141,6 +145,94 @@ export function perchHeight(layout: Layout, at: Vec2): number {
     if (at.x >= c.x0 && at.x < c.x1 && at.z >= c.z0 && at.z < c.z1) h = Math.max(h, perch);
   }
   return h;
+}
+
+/** 모르거나 가지지 않은 벽지·바닥은 기본으로 바꾼다(owned를 안 주면 소유는 보지 않는다) */
+export function sanitizeStyle(style: HomeStyle, owned?: readonly string[]): HomeStyle {
+  const pick = (slot: 'wall' | 'floor') => {
+    const def = homeStyleDef(style[slot]);
+    const ok = def?.slot === slot && (def.price === 0 || !owned || owned.includes(def.id));
+    return ok ? def.id : DEFAULT_HOME_STYLE[slot];
+  };
+  return { wall: pick('wall'), floor: pick('floor') };
+}
+
+// 가구 가장자리에서 이 거리(m) 안이면 앉거나 스위치를 누를 수 있다
+const REACH_M = 1.2;
+
+function edgeDistance(item: PlacedFurniture, at: Vec2): number {
+  const c = cellsOf(item);
+  return Math.hypot(Math.max(c.x0 - at.x, 0, at.x - c.x1), Math.max(c.z0 - at.z, 0, at.z - c.z1));
+}
+
+export interface SeatSpot {
+  /** `${가구 id}:${자리 번호}` */
+  key: string;
+  furnitureId: string;
+  pose: 'sit' | 'lie';
+  x: number;
+  z: number;
+  /** 앉는 면의 높이(m) */
+  y: number;
+  /** 가구 앞면을 보는 방향(0 = +z) */
+  ry: number;
+}
+
+function seatsOf(item: PlacedFurniture): SeatSpot[] {
+  const def = furnitureDef(item.id);
+  const center = furnitureCenter(item);
+  const ry = (item.rot * Math.PI) / 2;
+  const cos = Math.cos(ry);
+  const sin = Math.sin(ry);
+  return (def?.seats ?? []).map((s, i) => ({
+    key: `${item.id}:${i}`,
+    furnitureId: item.id,
+    pose: s.pose,
+    x: center.x + s.x * cos + s.z * sin,
+    z: center.z - s.x * sin + s.z * cos,
+    y: def?.perch ?? 0,
+    ry,
+  }));
+}
+
+/** 지금 배치에 있는 자리. 없거나 틀린 key면 null */
+export function seatByKey(layout: Layout, key: string): SeatSpot | null {
+  for (const item of layout) for (const seat of seatsOf(item)) if (seat.key === key) return seat;
+  return null;
+}
+
+/** 손이 닿는 빈자리 중 가장 가까운 것. 씅질이(cat)가 올라가 있는 가구에는 못 앉는다 */
+export function nearestSeat(
+  layout: Layout,
+  at: Vec2,
+  taken: ReadonlySet<string>,
+  cat: Vec2 | null,
+): SeatSpot | null {
+  let best: SeatSpot | null = null;
+  let bestD = Infinity;
+  for (const item of layout) {
+    if (edgeDistance(item, at) > REACH_M || (cat && edgeDistance(item, cat) === 0)) continue;
+    for (const seat of seatsOf(item)) {
+      const d = Math.hypot(seat.x - at.x, seat.z - at.z);
+      if (taken.has(seat.key) || d >= bestD) continue;
+      best = seat;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** 손이 닿는 켜고 끄는 가구 중 가장 가까운 것 */
+export function nearestSwitch(layout: Layout, at: Vec2): PlacedFurniture | null {
+  let best: PlacedFurniture | null = null;
+  let bestD = REACH_M;
+  for (const item of layout) {
+    const d = edgeDistance(item, at);
+    if (!furnitureDef(item.id)?.switchable || d > bestD) continue;
+    best = item;
+    bestD = d;
+  }
+  return best;
 }
 
 export interface HomeMaps {

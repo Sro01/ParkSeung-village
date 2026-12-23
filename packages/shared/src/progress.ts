@@ -3,6 +3,7 @@ import { AFFINITY_SOURCES } from './affinity';
 import { BODY_PARTS, GENDERS, MINIGAME_IDS } from './ids';
 import type { Gender } from './ids';
 import { homeLayoutSchema } from './furniture';
+import { DEFAULT_HOME_STYLE, homeStyleSchema } from './homeStyle';
 import { DEFAULT_OUTFIT } from './wardrobe';
 import type { Outfit } from './wardrobe';
 
@@ -40,6 +41,8 @@ const storedProgressSchema = z.object({
   bestScores: z.partialRecord(z.enum(MINIGAME_IDS), z.number()),
   /** 마이룸 가구 배치(가진 가구는 ownedItems) */
   homeLayout: homeLayoutSchema.default([]),
+  /** 마이룸 벽지·바닥(산 것은 ownedItems) */
+  homeStyle: homeStyleSchema.default(DEFAULT_HOME_STYLE),
   updatedAt: z.number(),
 });
 
@@ -79,6 +82,7 @@ export function createProgress(
     revealSeen: [],
     bestScores: {},
     homeLayout: [],
+    homeStyle: { ...DEFAULT_HOME_STYLE },
     updatedAt: nowMs,
   };
 }

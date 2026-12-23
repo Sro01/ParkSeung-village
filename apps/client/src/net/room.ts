@@ -43,6 +43,8 @@ export interface PlayerView {
   chased: boolean;
   exclusive: '' | ExclusiveInteractionId;
   emote: string;
+  /** 마이룸에서 앉거나 누운 자리(SeatSpot.key), 서 있으면 ''. x·z는 앉기 전 자리 그대로 */
+  seat: string;
   /** 서버 시각(ms). 같은 이모티콘을 다시 써도 바뀐다 */
   emoteAt: number;
 }
@@ -69,13 +71,17 @@ export interface RoomStateView {
   decorations: Iterable<string>;
   revealed: boolean;
   channelLabel: string;
-  // 아래 넷은 마이룸이 없던 서버의 방에는 없다
+  // 아래는 마이룸이 없던 서버의 방에는 없다
   /** 주인이 방에 있으면 그 공개 id, 아니면 '' */
   homeOwner?: string;
   /** 주인 닉네임. 마이룸이 아니면 '' */
   homeOwnerName?: string;
   /** 가구 배치 JSON(PlacedFurniture[]) */
   homeLayout?: string;
+  homeWall?: string;
+  homeFloor?: string;
+  /** 꺼 둔 불·가전 id */
+  lightsOff?: Iterable<string>;
   /** 씅질이가 이 방에 있다(마이룸은 초대 전 false) */
   catHere?: boolean;
 }
@@ -95,6 +101,9 @@ export interface RoomStateEvents {
   homeOwner: string;
   homeOwnerName: string;
   homeLayout: readonly PlacedFurniture[];
+  homeWall: string;
+  homeFloor: string;
+  lightsOff: readonly string[];
   catHere: boolean;
   /** 내 공개 id. 새로 입장해 방을 갈아타면 바뀐다 */
   self: string;
@@ -165,6 +174,8 @@ const RETRY_DELAYS_MS = [500, 1000, 2000, 3000, 4000, MAX_RETRY_DELAY_MS];
 /** 프록시가 서버를 못 찾을 때의 응답. 방이 사라졌다는 답이 아니다 */
 const GATEWAY_ERRORS: readonly number[] = [502, 503, 504];
 const CONSENTED = 4000;
+/** 앉기 요청의 답(내 seat)을 기다리는 시간 */
+const SIT_ANSWER_MS = 600;
 const CAT_ID = '\u0000cat';
 
 type SdkRoom = Awaited<ReturnType<typeof rawJoin>>;
@@ -285,6 +296,7 @@ function playerView(p: PlayerView): PlayerView {
     exclusive: p.exclusive,
     emote: p.emote,
     emoteAt: p.emoteAt,
+    seat: p.seat ?? '',
   };
 }
 
@@ -300,6 +312,7 @@ const playerKey = (p: PlayerView) =>
     p.exclusive,
     p.emote,
     p.emoteAt,
+    p.seat,
   ].join('\u0000');
 
 const catView = (c: CatView): CatView => ({
@@ -321,7 +334,14 @@ function parseLayout(json: string): readonly PlacedFurniture[] {
 }
 
 /** 값이 하나인 방 상태 칸: 바뀔 때만 알리고 늦게 구독해도 지금 값을 준다 */
-type ScalarName = 'revealed' | 'channelLabel' | 'homeOwner' | 'homeOwnerName' | 'catHere';
+type ScalarName =
+  | 'revealed'
+  | 'channelLabel'
+  | 'homeOwner'
+  | 'homeOwnerName'
+  | 'homeWall'
+  | 'homeFloor'
+  | 'catHere';
 
 type Listener = (value: never) => void;
 
@@ -350,6 +370,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   const scalars = new Map<string, unknown>();
   let layoutJson = '';
   let layout: readonly PlacedFurniture[] = [];
+  let lightsOff: readonly string[] = [];
+  let sitAskedAt = -Infinity;
+  let lastPose: Pose | null = null;
 
   const stateListeners = new Map<keyof RoomStateEvents, Set<Listener>>();
   const eventListeners = new Map<string, Set<Listener>>();
@@ -406,6 +429,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     }
 
     if (s.cat) {
+      // 배웅했다가 다시 부르면 옛 자리에서 이어지지 않게 새 자리부터 센다
+      if (s.catHere && scalars.get('catHere') === false) interp.remove(CAT_ID);
       interp.push(CAT_ID, now, s.cat);
       const key = catKey(s.cat);
       if (cat?.key !== key) {
@@ -424,7 +449,14 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     syncScalar('channelLabel', s.channelLabel, firstState);
     syncScalar('homeOwner', s.homeOwner ?? '', firstState);
     syncScalar('homeOwnerName', s.homeOwnerName ?? '', firstState);
+    syncScalar('homeWall', s.homeWall ?? '', firstState);
+    syncScalar('homeFloor', s.homeFloor ?? '', firstState);
     syncScalar('catHere', s.catHere ?? true, firstState);
+    const off = Array.from(s.lightsOff ?? []);
+    if (firstState || off.join() !== lightsOff.join()) {
+      lightsOff = off;
+      emit('lightsOff', lightsOff);
+    }
     const json = s.homeLayout ?? '[]';
     if (firstState || json !== layoutJson) {
       layoutJson = json;
@@ -578,6 +610,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       return status;
     },
     send(type, payload) {
+      if (type === 'seat')
+        sitAskedAt =
+          (payload as ClientMessages['seat']).seat === null ? -Infinity : performance.now();
       room.send(type, payload);
     },
     onEvent(type, cb) {
@@ -597,6 +632,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         if (name === 'cat' && cat) replay(cat.view);
         if (name === 'decorations') replay(decorations);
         if (name === 'homeLayout') replay(layout);
+        if (name === 'lightsOff') replay(lightsOff);
         if (scalars.has(name)) replay(scalars.get(name) as RoomStateEvents[ScalarName]);
       }
       return () => set.delete(cb as Listener);
@@ -606,6 +642,10 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       return () => statusListeners.delete(cb);
     },
     setLocalPose(pose, nowMs = performance.now()) {
+      const still = lastPose?.x === pose.x && lastPose.z === pose.z;
+      lastPose = { ...pose };
+      // 앉겠다고 한 뒤에 제자리에서 돌던 방향이 move로 나가면 서버가 바로 일으킨다
+      if (still && nowMs - sitAskedAt < SIT_ANSWER_MS) return;
       if (status === 'connected') mover.update(pose, nowMs);
     },
     sample: (id, renderTimeMs) => interp.sample(id, renderTimeMs),

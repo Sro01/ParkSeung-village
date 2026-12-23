@@ -1,27 +1,38 @@
 import { levelForPoints } from '@psv/game-core';
 import { AFFINITY_LEVELS } from '@psv/shared';
-import { Cat, Lock, Paintbrush, Store } from 'lucide-react';
-import { setCatInvited, setEditing, setShopOpen, useHomeStore } from '@/store/home';
+import { Cat, Lightbulb, LightbulbOff, Lock, Paintbrush, Store } from 'lucide-react';
+import {
+  setCatInvited,
+  setEditing,
+  setShopOpen,
+  toggleRoomLight,
+  useHomeStore,
+} from '@/store/home';
 import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 import { HudChip } from '@/ui/components/HudChip';
+import { IconButton } from '@/ui/components/IconButton';
 import { toast } from '@/ui/components/Toast';
 
 const TOP_LEVEL = AFFINITY_LEVELS.length;
 const TOP_NAME = AFFINITY_LEVELS[TOP_LEVEL - 1]?.name;
 
-/** 마이룸 오른쪽 위(미니맵 자리): 주인은 꾸미기·가구점·씅질이 초대, 손님은 누구네 집인지 */
+/** 마이룸 오른쪽 위(미니맵 자리): 주인은 꾸미기·가구점·씅질이 초대, 손님은 누구네 집인지. 방 불은 모두 */
 export function HomeBar({ className }: { className?: string }) {
   const mine = useHomeStore((s) => s.room?.mine);
   const ownerName = useHomeStore((s) => s.room?.ownerName);
   if (mine === undefined) return null;
   if (!mine) {
-    if (!ownerName) return null;
     return (
-      <HudChip className={cn('max-w-[45%]', className)}>
-        <span className="truncate">{ownerName}네 집에 놀러 왔어요</span>
-      </HudChip>
+      <div className={cn('flex max-w-[45%] items-center gap-2', className)}>
+        {ownerName && (
+          <HudChip className="min-w-0">
+            <span className="truncate">{ownerName}네 집에 놀러 왔어요</span>
+          </HudChip>
+        )}
+        <LightButton />
+      </div>
     );
   }
   return (
@@ -52,7 +63,22 @@ export function HomeBar({ className }: { className?: string }) {
         가구점
       </GameButton>
       <CatButton />
+      <LightButton />
     </div>
+  );
+}
+
+function LightButton() {
+  const on = useHomeStore((s) => s.roomLightOn);
+  return (
+    <IconButton
+      data-ui
+      label={on ? '불 끄기' : '불 켜기'}
+      className="pointer-events-auto shrink-0"
+      onClick={toggleRoomLight}
+    >
+      {on ? <Lightbulb aria-hidden /> : <LightbulbOff aria-hidden />}
+    </IconButton>
   );
 }
 

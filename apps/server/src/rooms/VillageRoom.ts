@@ -12,8 +12,10 @@ import {
   CHAT_INTERVAL_MS,
   CHASE_SPEED_FACTOR,
   clientMessageSchemas,
+  DEFAULT_HOME_STYLE,
   exposedParts,
   FRIEND_CAPACITY,
+  furnitureDef,
   HOME_CAPACITY,
   isNicknameAllowed,
   isWalkable,
@@ -26,9 +28,11 @@ import {
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
+  ROOM_LIGHT_ID,
   VILLAGE_CODE_LENGTH,
   type BodyPart,
   type Gender,
+  type HomeStyle,
   type MapDef,
   type MapId,
   type Outfit,
@@ -44,7 +48,10 @@ import {
   createHomeMaps,
   createRng,
   findPath,
+  nearestSeat,
   sanitizeLayout,
+  sanitizeStyle,
+  seatByKey,
   type CatPlayerView,
   type HomeMaps,
 } from '@psv/game-core';
@@ -76,9 +83,6 @@ const PATH_SAMPLE_STEP = 0.25;
 const SPAWN_SCATTER = 2;
 const SPAWN_TRIES = 20;
 const HOME_GUEST_CAPACITY = HOME_CAPACITY - 1;
-// 주인의 이전 연결이 닫히기를 기다리는 간격·횟수. 절반이 지나도 안 닫히면 끊긴 소켓으로 보고 강제로 닫는다
-const OWNER_SEAT_WAIT_MS = 50;
-const OWNER_SEAT_TRIES = 20;
 
 type MessageType = keyof typeof clientMessageSchemas;
 type Received<K extends MessageType> = z.output<(typeof clientMessageSchemas)[K]>;
@@ -96,6 +100,8 @@ const RATES: Record<MessageType, RateRule> = {
   ignoreDemand: { burst: 2, perSec: 1 },
   homeLayout: { burst: 5, perSec: 3 },
   inviteCat: { burst: 2, perSec: 0.5 },
+  seat: { burst: 3, perSec: 2 },
+  switchLight: { burst: 5, perSec: 3 },
 };
 
 const MAP_LABELS: Record<Exclude<MapId, 'myroom'>, string> = {
@@ -172,10 +178,10 @@ function authorize(
     if (o.map !== 'parkseung' && village.revealedAt === null) throw joinError('NOT_REVEALED');
     // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
     if (o.map === 'myroom') home = findHome(db, code, o.playerId, o.home);
-    // 마이룸 한 자리는 주인 몫이라 손님 자리만 따로 센다
+    // 마이룸은 손님 자리만 센다. 주인은 언제나 들어온다
     const full = home
       ? home.ownerId !== o.playerId &&
-        (homeRooms.get(home.id)?.guestSeats ?? 0) >= HOME_GUEST_CAPACITY
+        (homeRooms.get(home.id)?.guestSeatsExcept(o.playerId) ?? 0) >= HOME_GUEST_CAPACITY
       : openVillageRoom(code, o.map)?.hasReachedMaxClients();
     if (full) throw joinError('VILLAGE_FULL');
   }
@@ -270,7 +276,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   mapId: MapId = 'parkseung';
   /** 친구 마을의 코드. 마이룸은 여러 마을 주민이 함께 쓰므로 null */
   code: string | null = null;
-  #home: { id: string; ownerId: string; maps: HomeMaps } | null = null;
+  #home: { id: string; ownerId: string; layout: PlacedFurniture[]; maps: HomeMaps } | null = null;
   #channel = 0;
   readonly #reconnections = new Map<string, Deferred<Client>>();
   #catTimer: NodeJS.Timeout | undefined;
@@ -333,7 +339,15 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       this.cat.ignoreDemand(client.sessionId, now);
     });
     this.handle('homeLayout', (_client, member, _player, msg) => {
-      if (this.isHomeOwner(member)) this.setHomeLayout(msg.layout);
+      if (this.isHomeOwner(member)) this.setHomeLayout(msg.layout, msg.style);
+    });
+    this.handle('seat', (client, _member, player, msg) => {
+      if (msg.seat === null || this.canSit(client.sessionId, player, msg.seat)) {
+        this.setSeat(player, msg.seat ?? '');
+      }
+    });
+    this.handle('switchLight', (_client, _member, _player, msg) => {
+      this.switchLight(msg.id, msg.on);
     });
     this.handle('inviteCat', (client, member, player, msg) => {
       if (!this.isHomeOwner(member)) return;
@@ -378,37 +392,28 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (id === undefined || ownerId === undefined) throw joinError('BAD_OPTIONS');
     if (homeRooms.has(id)) throw joinError('VILLAGE_FULL');
     homeRooms.set(id, this);
-    this.maxClients = HOME_CAPACITY;
+    // 정원은 guestSeatsExcept와 onJoin이 지킨다. 여기서 막으면 주인의 끊긴 자리·쓰지 않은 예약이 방을 잠가 주인이 못 들어온다
+    this.maxClients = Infinity;
     const saved = getPlayerProgress(this.db, ownerId);
     const layout = saved ? sanitizeLayout(saved.homeLayout, saved.ownedItems) : [];
-    this.#home = { id, ownerId, maps: createHomeMaps(layout) };
+    this.#home = { id, ownerId, layout, maps: createHomeMaps(layout) };
     this.state.homeLayout = JSON.stringify(layout);
+    this.setHomeStyle(sanitizeStyle(saved?.homeStyle ?? DEFAULT_HOME_STYLE, saved?.ownedItems));
     this.setHomeOwnerName(saved?.nickname ?? '이웃');
     this.state.catHere = false;
     // 반전된 마을에서만 들어오는 곳이다(클라이언트는 이 값으로 다른 맵으로 가는 문을 연다)
     this.state.revealed = true;
   }
 
-  /** 마이룸 손님이 차지한 자리(들어오는 중·재접속을 기다리는 자리 포함) */
-  get guestSeats(): number {
+  /** 마이룸 손님이 차지한 자리(들어오는 중·재접속을 기다리는 자리 포함). 들어오려는 본인의 옛 자리는 뺀다 */
+  guestSeatsExcept(playerId: string): number {
     // 예약 자리를 세는 공개 API가 없다: [입장 옵션, auth, …]
     const reserved = (this as unknown as { _reservedSeats: Record<string, [unknown, JoinAuth]> })
       ._reservedSeats;
     const seats = [...this.clients.map((c) => c.auth), ...Object.values(reserved).map((r) => r[1])];
-    return seats.filter((auth) => auth?.playerId !== this.#home?.ownerId).length;
-  }
-
-  /** 방이 찼는데 주인의 이전 연결이 주인 자리를 쥐고 있으면 비운다. 잠긴 방은 매치메이킹이 건너뛴다 */
-  async freeOwnerSeat(ownerId: string): Promise<void> {
-    if (!this.locked) return;
-    this.evict(ownerId);
-    for (let i = 0; this.locked && i < OWNER_SEAT_TRIES; i++) {
-      if (i === OWNER_SEAT_TRIES / 2) {
-        for (const c of this.clients)
-          if (c.auth?.playerId === ownerId) (c.ref as unknown as { terminate(): void }).terminate();
-      }
-      await new Promise((resolve) => setTimeout(resolve, OWNER_SEAT_WAIT_MS));
-    }
+    return seats.filter(
+      (auth) => auth?.playerId !== this.#home?.ownerId && auth?.playerId !== playerId,
+    ).length;
   }
 
   private setHomeOwnerName(nickname: string): void {
@@ -425,18 +430,81 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     return this.#home !== null && member.playerId === this.#home.ownerId;
   }
 
-  private setHomeLayout(sent: readonly PlacedFurniture[]): void {
+  private setHomeStyle({ wall, floor }: HomeStyle): void {
+    this.state.homeWall = wall;
+    this.state.homeFloor = floor;
+  }
+
+  /** 손이 닿는 빈자리이고 그 가구에 씅질이가 없는지. 안거나 산책하는 중에는 못 앉는다 */
+  private canSit(publicId: string, player: PlayerState, key: string): boolean {
+    const layout = this.#home?.layout ?? [];
+    const id = seatByKey(layout, key)?.furnitureId;
+    if (id === undefined || player.exclusive !== '') return false;
+    // 고른 자리만 비워 두고 물으면 거리·씅질이 규칙이 클라이언트의 버튼과 같아진다
+    const taken = new Set(furnitureDef(id)?.seats?.map((_, i) => `${id}:${i}`));
+    taken.delete(key);
+    for (const [other, p] of this.state.players) if (other !== publicId) taken.add(p.seat);
+    const { cat, catHere } = this.state;
+    const own = layout.filter((item) => item.id === id);
+    return nearestSeat(own, player, taken, catHere ? cat : null) !== null;
+  }
+
+  private setSeat(player: PlayerState, key: string): void {
+    if (player.seat === key) return;
+    player.seat = key;
+    this.updateHomeMaps();
+  }
+
+  /** 배치와 앉은 사람에 맞춘다. 사람이 앉은 가구는 씅질이에게 막힌 칸이고 쉴 자리도 아니다 */
+  private updateHomeMaps(): void {
+    if (!this.#home) return;
+    const { layout, maps } = this.#home;
+    maps.setLayout(layout);
+    const used = new Set<string | undefined>();
+    for (const p of this.state.players.values()) used.add(seatByKey(layout, p.seat)?.furnitureId);
+    const free = createHomeMaps(layout.filter((item) => !used.has(item.id))).cat;
+    const sat = createHomeMaps(layout.filter((item) => used.has(item.id))).walk;
+    maps.cat.catSpots = free.catSpots;
+    maps.cat.blocked = free.blocked.map((row, z) =>
+      [...row].map((cell, x) => (sat.blocked[z]?.[x] === '#' ? '#' : cell)).join(''),
+    );
+  }
+
+  private switchLight(id: string, on: boolean): void {
+    const placed = this.#home?.layout.some((item) => item.id === id);
+    if (!this.#home || (id !== ROOM_LIGHT_ID && !(placed && furnitureDef(id)?.switchable))) return;
+    const { lightsOff } = this.state;
+    const at = lightsOff.indexOf(id);
+    if (on && at >= 0) lightsOff.splice(at, 1);
+    else if (!on && at < 0) lightsOff.push(id);
+  }
+
+  private setHomeLayout(sent: readonly PlacedFurniture[], style: HomeStyle): void {
     const home = this.#home;
     if (!home) return;
+    this.setHomeStyle(sanitizeStyle(style));
     const layout = sanitizeLayout(sent);
-    home.maps.setLayout(layout);
+    const before = home.layout;
+    home.layout = layout;
     this.state.homeLayout = JSON.stringify(layout);
+    for (const player of this.state.players.values()) {
+      const was = seatByKey(before, player.seat);
+      const now = seatByKey(layout, player.seat);
+      if (was?.x !== now?.x || was?.z !== now?.z || was?.ry !== now?.ry) player.seat = '';
+    }
+    this.updateHomeMaps();
+    const { lightsOff } = this.state;
+    for (const id of [...lightsOff]) {
+      if (id !== ROOM_LIGHT_ID && !layout.some((item) => item.id === id))
+        lightsOff.splice(lightsOff.indexOf(id), 1);
+    }
     if (this.state.catHere) this.cat.layoutChanged();
     const { walk } = home.maps;
     for (const [id, player] of this.state.players) {
       if (findPath(walk, { x: player.x, z: player.z }, walk.spawn)) continue;
       player.x = walk.spawn.x;
       player.z = walk.spawn.z;
+      this.setSeat(player, '');
       this.sendPosition(id, player);
     }
   }
@@ -473,6 +541,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       });
     }
     this.cat.tick(this.now(), views);
+    for (const p of this.state.players.values()) if (p.exclusive !== '') this.setSeat(p, '');
   }
 
   /** 재접속을 기다리는 자리 수 */
@@ -574,6 +643,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     member.connected = false;
     if (this.isHomeOwner(member)) this.state.homeOwner = '';
     this.cat.playerLeft(client.sessionId, this.now());
+    const player = this.state.players.get(client.sessionId);
+    if (player) this.setSeat(player, '');
     this.updateCatTicking();
     const reconnection = this.allowReconnection(client, this.reconnectGraceSec);
     // 아직 완전히 들어오기 전이면 거절된 약속이 온다. 그 경우는 onLeave가 정리한다.
@@ -649,6 +720,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.members.delete(sessionId);
     if (this.state.homeOwner === sessionId) this.state.homeOwner = '';
     this.state.players.delete(sessionId);
+    this.updateHomeMaps();
     if (activeRooms.get(member.playerId) === this) activeRooms.delete(member.playerId);
     this.updateCatTicking();
   }
@@ -683,6 +755,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     to: Received<'move'>,
     now: number,
   ): void {
+    this.setSeat(player, '');
     const speed = PLAYER_WALK_SPEED * (player.chased ? CHASE_SPEED_FACTOR : 1) * MOVE_SPEED_SLACK;
     const elapsedSec = Math.max(0, now - member.budgetAt) / 1000;
     member.moveBudget = Math.min(speed * MOVE_BUDGET_SEC, member.moveBudget + speed * elapsedSec);
@@ -732,8 +805,6 @@ export function defineVillageRoom(
       const peer = headers.get(PEER_ADDRESS_HEADER) || undefined;
       const address = clientAddress((name) => headers.get(name), peer, guard.trustProxy);
       const auth = authorize(db, options, guard, address);
-      if (auth.home?.ownerId === auth.playerId)
-        await homeRooms.get(auth.home.id)?.freeOwnerSeat(auth.playerId);
       const raw = options as Record<string, unknown>;
       if (auth.code === null) delete raw.code;
       else raw.code = auth.code;

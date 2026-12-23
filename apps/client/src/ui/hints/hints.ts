@@ -67,4 +67,9 @@ export const HINTS: readonly Hint[] = [
     text: '오른쪽 위 ‘꾸미기’를 누르면 가구를 놓고 옮길 수 있어요. 가구는 ‘가구점’에서 사요',
     when: ({ home }) => home === true,
   },
+  {
+    id: 'homeSeat',
+    text: '의자나 침대 곁에서 큰 버튼을 누르면 앉거나 누울 수 있어요. 움직이면 일어나요',
+    when: ({ status }) => status.seat !== null,
+  },
 ];

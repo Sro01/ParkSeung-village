@@ -17,6 +17,16 @@ export interface FurnitureDef {
   solid: boolean;
   /** 씅질이가 올라앉는 윗면 높이(m). null이면 못 올라간다 */
   perch: number | null;
+  /** 주민이 앉거나 눕는 자리. 돌리지 않은 가구 가운데에서의 거리(m), 높이는 perch */
+  seats?: readonly FurnitureSeat[];
+  /** 곁에서 켜고 끌 수 있다 */
+  switchable?: true;
+}
+
+export interface FurnitureSeat {
+  x: number;
+  z: number;
+  pose: 'sit' | 'lie';
 }
 
 // id는 진행의 ownedItems에 옷과 함께 들어가므로 furn_로 시작한다
@@ -30,6 +40,7 @@ export const FURNITURE = [
     price: 3,
     solid: true,
     perch: 0.18,
+    seats: [{ x: 0, z: 0, pose: 'sit' }],
   },
   {
     id: 'furn_chair',
@@ -40,6 +51,7 @@ export const FURNITURE = [
     price: 4,
     solid: true,
     perch: 0.48,
+    seats: [{ x: 0, z: 0, pose: 'sit' }],
   },
   {
     id: 'furn_armchair',
@@ -50,6 +62,7 @@ export const FURNITURE = [
     price: 10,
     solid: true,
     perch: 0.45,
+    seats: [{ x: 0, z: 0, pose: 'sit' }],
   },
   {
     id: 'furn_sofa',
@@ -60,6 +73,11 @@ export const FURNITURE = [
     price: 16,
     solid: true,
     perch: 0.45,
+    seats: [
+      { x: -0.8, z: 0, pose: 'sit' },
+      { x: 0, z: 0, pose: 'sit' },
+      { x: 0.8, z: 0, pose: 'sit' },
+    ],
   },
   {
     id: 'furn_bed',
@@ -70,6 +88,10 @@ export const FURNITURE = [
     price: 20,
     solid: true,
     perch: 0.55,
+    seats: [
+      { x: -0.5, z: 0, pose: 'lie' },
+      { x: 0.5, z: 0, pose: 'lie' },
+    ],
   },
   {
     id: 'furn_low_table',
@@ -170,6 +192,7 @@ export const FURNITURE = [
     price: 7,
     solid: true,
     perch: null,
+    switchable: true,
   },
   {
     id: 'furn_fishbowl',
@@ -190,6 +213,7 @@ export const FURNITURE = [
     price: 18,
     solid: true,
     perch: null,
+    switchable: true,
   },
   {
     id: 'furn_scratcher',
@@ -248,6 +272,9 @@ export type FurnitureId = (typeof FURNITURE)[number]['id'];
 const BY_ID: ReadonlyMap<string, FurnitureDef & { id: FurnitureId }> = new Map(
   FURNITURE.map((f) => [f.id, f]),
 );
+
+/** 방 전체 불의 스위치 id(가구의 스위치는 가구 id) */
+export const ROOM_LIGHT_ID = 'room';
 
 export function furnitureDef(id: string): (FurnitureDef & { id: FurnitureId }) | undefined {
   return BY_ID.get(id);

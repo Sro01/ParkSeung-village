@@ -5,10 +5,19 @@ import {
   placementProblem,
   rotateFurniture,
   sanitizeLayout,
+  sanitizeStyle,
   type BuyFurnitureError,
   type PlacementProblem,
 } from '@psv/game-core';
-import type { Home, MapId, PlacedFurniture } from '@psv/shared';
+import {
+  DEFAULT_HOME_STYLE,
+  homeStyleDef,
+  ROOM_LIGHT_ID,
+  type Home,
+  type HomeStyle,
+  type MapId,
+  type PlacedFurniture,
+} from '@psv/shared';
 import { create } from 'zustand';
 import { api } from '@/net/api';
 import type { RoomHandle } from '@/net/room';
@@ -29,6 +38,8 @@ export interface HomeState {
   /** 끌고 있는 자리에 못 놓는 이유 */
   problem: PlacementProblem | null;
   shopOpen: boolean;
+  /** 방 전체 불(마이룸 밖에서는 true) */
+  roomLightOn: boolean;
 }
 
 const INITIAL: HomeState = {
@@ -40,6 +51,7 @@ const INITIAL: HomeState = {
   selectedId: null,
   problem: null,
   shopOpen: false,
+  roomLightOn: true,
 };
 
 export const useHomeStore = create<HomeState>()(() => ({ ...INITIAL }));
@@ -65,6 +77,11 @@ const isMine = () => useHomeStore.getState().room?.mine === true;
 function myLayout(): Layout {
   const p = useProgressStore.getState().progress;
   return p ? sanitizeLayout(p.homeLayout, p.ownedItems) : [];
+}
+
+function myStyle(): HomeStyle {
+  const p = useProgressStore.getState().progress;
+  return p ? sanitizeStyle(p.homeStyle, p.ownedItems) : DEFAULT_HOME_STYLE;
 }
 
 function saveLayout(homeLayout: Layout): void {
@@ -178,7 +195,31 @@ export function purchase(id: string): BuyFurnitureError | null {
   const r = buyFurniture(p, id);
   if (!r.ok) return r.error;
   useProgressStore.getState().update(() => r.progress);
+  applyStyle(id);
   return null;
+}
+
+/** 가진(또는 기본) 벽지·바닥을 바른다. 벽지·바닥이 아니거나 가지지 않았으면 false */
+export function applyStyle(id: string): boolean {
+  const p = useProgressStore.getState().progress;
+  const def = homeStyleDef(id);
+  if (!p || !def || !isMine()) return false;
+  const next = { ...myStyle(), [def.slot]: def.id };
+  if (sanitizeStyle(next, p.ownedItems)[def.slot] !== def.id) return false;
+  useProgressStore.getState().update((q) => ({ ...q, homeStyle: next }));
+  return true;
+}
+
+// ---- 불(주인·손님 누구나) ----
+
+/** 불·가전 하나를 켜고 끈다. 결과는 서버 상태(lightsOff)로 돌아온다 */
+export function toggleLight(id: string): void {
+  if (handle?.map !== 'myroom') return;
+  handle.send('switchLight', { id, on: [...(handle.state.lightsOff ?? [])].includes(id) });
+}
+
+export function toggleRoomLight(): void {
+  toggleLight(ROOM_LIGHT_ID);
 }
 
 /** 씅질이를 부르거나 배웅한다. 친밀도 단계는 서버가 본다 */
@@ -223,7 +264,8 @@ function bindRoom(h: RoomHandle): (() => void)[] {
     clearTimeout(sendTimer);
     sendTimer = undefined;
     // 끊긴 동안은 보내지 않는다: 다시 붙으면 아래 onStatus가 보낸다
-    if (isMine() && h.status === 'connected') h.send('homeLayout', { layout: [...myLayout()] });
+    if (isMine() && h.status === 'connected')
+      h.send('homeLayout', { layout: [...myLayout()], style: myStyle() });
   };
   const refresh = () => {
     const prev = useHomeStore.getState().room;
@@ -252,11 +294,14 @@ function bindRoom(h: RoomHandle): (() => void)[] {
       catHere = v;
       refresh();
     }),
+    h.on('lightsOff', (off) => {
+      useHomeStore.setState({ roomLightOn: !off.includes(ROOM_LIGHT_ID) });
+    }),
     // 새 자리로 다시 붙으면 서버가 들고 있던 배치가 옛것일 수 있다
     h.onStatus((status) => {
       if (status === 'connected') sendLayout();
     }),
-    onMyLayoutChange(() => {
+    onMyHomeChange(() => {
       sendTimer ??= setTimeout(sendLayout, SEND_INTERVAL_MS);
     }),
     () => {
@@ -266,19 +311,26 @@ function bindRoom(h: RoomHandle): (() => void)[] {
   ];
 }
 
-function onMyLayoutChange(cb: () => void): () => void {
+/** 내 가구 배치나 벽지·바닥이 바뀔 때 */
+function onMyHomeChange(cb: () => void): () => void {
   return useProgressStore.subscribe((now, prev) => {
-    if (now.progress?.homeLayout !== prev.progress?.homeLayout) cb();
+    const a = now.progress;
+    const b = prev.progress;
+    if (a?.homeLayout !== b?.homeLayout || a?.homeStyle !== b?.homeStyle) cb();
   });
 }
 
 /**
- * 마이룸 씬에 배치·꾸미기 상태를 넘긴다. 내 집은 서버 왕복을 기다리지 않게 내 진행의 배치를,
- * 남의 집은 서버가 알려 준 배치를 보인다. 반환값은 해제
+ * 마이룸 씬에 배치·벽지·불·꾸미기 상태를 넘긴다. 내 집은 서버 왕복을 기다리지 않게 내 진행의 것을,
+ * 남의 집은 서버가 알려 준 것을 보인다. 반환값은 해제
  */
 export function driveHomeScene(h: RoomHandle, scene: SandboxScene): () => void {
   let remote: Layout = [];
-  const showLayout = () => scene.setHomeLayout(isMine() ? myLayout() : remote);
+  const style = { wall: '', floor: '' };
+  const show = () => {
+    scene.setHomeLayout(isMine() ? myLayout() : remote);
+    scene.setHomeStyle(isMine() ? myStyle() : sanitizeStyle(style));
+  };
   const showEdit = () => {
     const { editing, selectedId } = useHomeStore.getState();
     scene.setHomeEdit(editing, selectedId);
@@ -286,17 +338,26 @@ export function driveHomeScene(h: RoomHandle, scene: SandboxScene): () => void {
   const offs = [
     h.on('homeLayout', (layout) => {
       remote = layout;
-      if (!isMine()) showLayout();
+      if (!isMine()) show();
     }),
-    onMyLayoutChange(() => {
-      if (isMine()) showLayout();
+    h.on('homeWall', (wall) => {
+      style.wall = wall;
+      if (!isMine()) show();
+    }),
+    h.on('homeFloor', (floor) => {
+      style.floor = floor;
+      if (!isMine()) show();
+    }),
+    h.on('lightsOff', (off) => scene.setLightsOff(off)),
+    onMyHomeChange(() => {
+      if (isMine()) show();
     }),
     useHomeStore.subscribe((now, prev) => {
-      if (now.room?.mine !== prev.room?.mine) showLayout();
+      if (now.room?.mine !== prev.room?.mine) show();
       if (now.editing !== prev.editing || now.selectedId !== prev.selectedId) showEdit();
     }),
   ];
-  showLayout();
+  show();
   showEdit();
   return () => {
     for (const off of offs) off();

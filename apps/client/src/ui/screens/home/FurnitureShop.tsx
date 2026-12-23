@@ -1,4 +1,3 @@
-import type { BuyFurnitureError } from '@psv/game-core';
 import {
   FURNITURE,
   FURNITURE_CATEGORIES,
@@ -14,7 +13,9 @@ import { Sheet, SheetContent } from '@/ui/components/Sheet';
 import { toast } from '@/ui/components/Toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 import { FurnitureThumb } from './FurnitureThumb';
-import { NO_SPACE_TEXT } from './homeText';
+import { BUY_ERROR_TEXT, NO_SPACE_TEXT, SHOP_ACTION } from './homeText';
+import { BuyButton, ShopRow } from './ShopRow';
+import { StyleShelf } from './StyleShelf';
 import { useMyFurniture } from './useMyFurniture';
 
 const CATEGORY_LABEL: Record<FurnitureCategory, string> = {
@@ -23,12 +24,6 @@ const CATEGORY_LABEL: Record<FurnitureCategory, string> = {
   storage: '수납',
   deco: '꾸밈',
   cat: '씅질이',
-};
-
-const ERROR_TEXT: Record<BuyFurnitureError, string> = {
-  UNKNOWN_ITEM: '없는 가구예요',
-  ALREADY_OWNED: '이미 가지고 있어요',
-  NOT_ENOUGH_COIN: '씅코인이 모자라요',
 };
 
 /** 가구점. 꾸미기 중에 열면 가진 가구를 바로 꺼내 놓을 수도 있다 */
@@ -61,56 +56,60 @@ function Shelves() {
         씅코인 <b className="font-extrabold">{coin}</b>
       </HudChip>
       <Tabs defaultValue={FURNITURE_CATEGORIES[0]} className="min-h-0 flex-1 gap-2 px-1 pt-3">
-        <TabsList aria-label="가구 종류" className="w-full">
+        <TabsList aria-label="가구 종류" className="w-full gap-0.5">
           {FURNITURE_CATEGORIES.map((c) => (
-            <TabsTrigger key={c} value={c} className="flex-1 px-1 whitespace-nowrap">
+            <TabsTrigger key={c} value={c} className={TAB}>
               {CATEGORY_LABEL[c]}
             </TabsTrigger>
           ))}
+          <TabsTrigger value="style" className={TAB}>
+            벽지·바닥
+          </TabsTrigger>
         </TabsList>
         {FURNITURE_CATEGORIES.map((c) => (
-          <TabsContent
-            key={c}
-            value={c}
-            className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
-          >
+          <TabsContent key={c} value={c} className={LIST}>
             <ul className="flex flex-col gap-1">
               {FURNITURE.filter((f) => f.category === c).map((def) => {
                 const has = owned.some((f) => f.id === def.id);
                 return (
-                  <ShopRow
+                  <FurnitureRow
                     key={def.id}
                     def={def}
                     owned={has}
                     canPlace={editing && has && !placed.has(def.id)}
-                    affordable={coin >= def.price}
+                    coin={coin}
                   />
                 );
               })}
             </ul>
           </TabsContent>
         ))}
+        <TabsContent value="style" className={LIST}>
+          <StyleShelf coin={coin} />
+        </TabsContent>
       </Tabs>
     </>
   );
 }
 
-const ACTION = 'min-w-[5.5rem] shrink-0 px-2';
+// 여섯 탭의 글자 수가 달라 글자 폭에 맞춰 나눈다(똑같이 나누면 좁은 폰에서 '벽지·바닥'이 넘친다)
+const TAB = 'flex-auto px-1 whitespace-nowrap';
+const LIST = 'min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain';
 
-function ShopRow({
+function FurnitureRow({
   def,
   owned,
   canPlace,
-  affordable,
+  coin,
 }: {
   def: FurnitureDef;
   owned: boolean;
   canPlace: boolean;
-  affordable: boolean;
+  coin: number;
 }) {
   const buy = () => {
     const error = purchase(def.id);
-    if (error) toast.error(ERROR_TEXT[error]);
+    if (error) toast.error(BUY_ERROR_TEXT[error]);
     else toast.success(`${def.name} 구매 완료! 꾸미기에서 놓아 보세요`);
   };
   const place = () => {
@@ -118,37 +117,22 @@ function ShopRow({
     else toast(NO_SPACE_TEXT);
   };
   return (
-    <li
-      aria-label={def.name}
-      className="flex items-center gap-2.5 rounded-ui bg-panel-item py-1 pr-1 pl-2"
+    <ShopRow
+      name={def.name}
+      detail={`${def.w}×${def.d}칸`}
+      thumb={<FurnitureThumb def={def} className="size-11" />}
     >
-      <FurnitureThumb def={def} className="size-11" />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-body font-semibold">{def.name}</span>
-        <span className="text-caption text-fg-dim">
-          {def.w}×{def.d}칸
-        </span>
-      </span>
       {canPlace ? (
-        <GameButton variant="secondary" size="sm" onClick={place} className={ACTION}>
+        <GameButton variant="secondary" size="sm" onClick={place} className={SHOP_ACTION}>
           놓기
         </GameButton>
       ) : owned ? (
-        <GameButton variant="ghost" size="sm" disabled className={ACTION}>
+        <GameButton variant="ghost" size="sm" disabled className={SHOP_ACTION}>
           보유
         </GameButton>
       ) : (
-        <GameButton
-          variant="secondary"
-          size="sm"
-          disabled={!affordable}
-          onClick={buy}
-          className={ACTION}
-        >
-          <Coins aria-hidden />
-          {def.price} 사기
-        </GameButton>
+        <BuyButton price={def.price} coin={coin} onClick={buy} />
       )}
-    </li>
+    </ShopRow>
   );
 }

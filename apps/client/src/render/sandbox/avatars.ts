@@ -35,6 +35,7 @@ import {
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
 import { createBlobShadow } from '../engine';
+import { createSeatMotion, type SeatActivity, type SeatMotion, type SeatPlace } from './seating';
 import {
   buildResidentGeometry,
   cloneRig,
@@ -51,6 +52,7 @@ export type ResidentClip =
   | 'hold'
   | 'holdWalk'
   | 'sit'
+  | 'chair'
   | 'lie'
   | 'cheer'
   | 'give'
@@ -61,7 +63,7 @@ export type ResidentClip =
 export type ExclusiveKind = '' | ExclusiveInteractionId;
 /** 씅질이를 올리고 쉬는 자세. 이름은 그때의 씅질이 상태와 같다 */
 export type RestKind = 'lapSit' | 'bellyNap';
-export type ResidentActivity = ExclusiveKind | RestKind;
+export type ResidentActivity = ExclusiveKind | RestKind | SeatActivity;
 
 export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
 
@@ -77,8 +79,17 @@ const MAX_TIME_SCALE = 1.8;
 const ONCE_CLIPS: ReadonlySet<ResidentClip> = new Set(['give', 'pat', 'pet', 'wave', 'bitten']);
 // 반복 클립을 이모트로 쓸 때 유지 시간
 const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 };
-const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'pat', 'pet']);
+const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'chair', 'pat', 'pet']);
 const REST_CLIPS: Readonly<Record<RestKind, ResidentClip>> = { lapSit: 'sit', bellyNap: 'lie' };
+/** 움직이기 전까지 이어지는 자세 */
+const STILL_CLIPS: Readonly<Record<RestKind | SeatActivity, ResidentClip>> = {
+  ...REST_CLIPS,
+  floorSeat: 'sit',
+  chairSeat: 'chair',
+  bedSeat: 'lie',
+};
+// 바닥에 뻗은 다리를 의자에서 늘어뜨리는 무릎 각도
+const CHAIR_KNEE = 1.4;
 // 누운 자세: 등이 땅에 닿는 높이, 몸 가운데가 서 있던 자리에 오는 거리, 배 위 씅질이를 보게 고개를 드는 각도
 const LIE = { height: 0.17, shift: 0.9, headTilt: 0.45 } as const;
 // 배 위 자리. 누우면 머리가 -Z 쪽이라 씅질이를 반대로 돌려 얼굴을 마주 보게 한다
@@ -107,6 +118,7 @@ const HOLD_WALK_LOWER_BONE = /^B_(Root|Hips|Leg|Shin|Foot)/;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 const isRest = (a: string): a is RestKind => a in REST_CLIPS;
+const isStill = (a: ResidentActivity): a is RestKind | SeatActivity => a in STILL_CLIPS;
 
 /** 씅질이가 주민 위에서 쉬는 상태면 그 주민의 자세 */
 export const restKindOf = (catState: string): RestKind | null =>
@@ -123,7 +135,7 @@ export function residentClipFor(s: { speed: number; activity: ResidentActivity }
       ? { clip: 'hold', timeScale: 1 }
       : { clip: 'holdWalk', timeScale: scale(NATURAL_SPEED.walk) };
   if (s.speed < MOVE_MIN_SPEED)
-    return { clip: isRest(s.activity) ? REST_CLIPS[s.activity] : 'idle', timeScale: 1 };
+    return { clip: isStill(s.activity) ? STILL_CLIPS[s.activity] : 'idle', timeScale: 1 };
   if (s.activity === 'walk' && s.speed <= WALK_WITH_CAT_MAX_SPEED)
     return { clip: 'walkWithCat', timeScale: scale(NATURAL_SPEED.walkWithCat) };
   if (s.speed >= RUN_MIN_SPEED) return { clip: 'run', timeScale: scale(NATURAL_SPEED.run) };
@@ -172,9 +184,21 @@ export function composeLie(idle: AnimationClip): AnimationClip {
   return new AnimationClip('lie', idle.duration, tracks);
 }
 
+/** 의자에 앉은 클립: 바닥에 앉은 sit에서 무릎만 굽힌다 */
+export function composeChair(sit: AnimationClip): AnimationClip {
+  const knee = [Math.sin(CHAIR_KNEE / 2), 0, 0, Math.cos(CHAIR_KNEE / 2)];
+  const tracks = sit.tracks
+    .filter((t) => !/^B_Shin[LR]\.quaternion$/.test(t.name))
+    .map((t) => t.clone());
+  for (const side of ['L', 'R'])
+    tracks.push(new QuaternionKeyframeTrack(`B_Shin${side}.quaternion`, [0], knee));
+  return new AnimationClip('chair', sit.duration, tracks);
+}
+
 // 합성 클립은 glb(걷기 클립 객체)마다 한 번만 만들어 모든 주민이 나눠 쓴다
 const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
 const lieCache = new WeakMap<AnimationClip, AnimationClip>();
+const chairCache = new WeakMap<AnimationClip, AnimationClip>();
 
 function holdWalkClip(walk: AnimationClip, hold: AnimationClip): AnimationClip {
   let clip = holdWalkCache.get(walk);
@@ -190,6 +214,15 @@ function lieClip(idle: AnimationClip): AnimationClip {
   if (!clip) {
     clip = composeLie(idle);
     lieCache.set(idle, clip);
+  }
+  return clip;
+}
+
+function chairClip(sit: AnimationClip): AnimationClip {
+  let clip = chairCache.get(sit);
+  if (!clip) {
+    clip = composeChair(sit);
+    chairCache.set(sit, clip);
   }
   return clip;
 }
@@ -224,7 +257,7 @@ export interface ResidentView {
   readonly root: Group;
   readonly gender: Gender;
   setOutfit(outfit: Outfit): void;
-  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 활동 → idle/walk/run/walkWithCat/hold(안고 걸으면 holdWalk)/sit/lie */
+  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 활동 → idle/walk/run/walkWithCat/hold(안고 걸으면 holdWalk)/sit/chair/lie */
   setLocomotion(speed: number, activity?: ResidentActivity): void;
   /** 앉거나 누워 쉬는 중인지(움직이면 바로 false). 이때만 씅질이를 무릎·배에 붙인다 */
   readonly resting: boolean;
@@ -251,6 +284,8 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   if (walkClip && holdClip) clips.set('holdWalk', holdWalkClip(walkClip, holdClip));
   const idleClip = clips.get('idle');
   if (idleClip) clips.set('lie', lieClip(idleClip));
+  const sitClip = clips.get('sit');
+  if (sitClip) clips.set('chair', chairClip(sitClip));
 
   const root = new Group();
   root.name = `Resident_${gender}`;
@@ -351,7 +386,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     setLocomotion(speed, activity = '') {
       const moving = speed >= MOVE_MIN_SPEED;
       base = residentClipFor({ speed, activity });
-      resting = !moving && isRest(activity);
+      resting = !moving && isStill(activity);
       if (resting || (moving && activity !== 'hold')) overlay = false;
       if (!overlay) switchTo(base.clip, base.timeScale, false);
     },
@@ -405,6 +440,8 @@ export interface ResidentSnapshot {
   exclusive: string;
   /** 씅질이를 무릎·배에 올리고 쉬는 중이면 그 자세 */
   rest: RestKind | null;
+  /** 가구에 앉거나 누웠으면 그 자리 */
+  place: SeatPlace | null;
   emote: string;
   emoteAt: number;
 }
@@ -430,6 +467,7 @@ interface Entry {
   prev: { x: number; z: number } | null;
   speed: number;
   pendingMs: number;
+  motion: SeatMotion;
 }
 
 const REDUCED_STEP_MS = 120;
@@ -477,6 +515,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   const q = new Quaternion();
   const blobScale = new Vector3(BLOB_RADIUS * 2, 1, BLOB_RADIUS * 2);
   const p = new Vector3();
+  const stand = { x: 0, y: 0, z: 0, ry: 0 };
 
   const spawn = (id: string, e: Entry) => {
     const { gender } = e.snap;
@@ -525,6 +564,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
             prev: null,
             speed: 0,
             pendingMs: 0,
+            motion: createSeatMotion(),
           };
           entries.set(s.id, e);
           spawn(s.id, e);
@@ -550,7 +590,8 @@ export function createAvatarManager(map: MapDef): AvatarManager {
     labelPosition(id, out) {
       const e = entries.get(id);
       if (!e?.view || blocked.has(id)) return false;
-      out.set(e.snap.x, groundHeight(map, e.snap) + RESIDENT_LABEL_HEIGHT, e.snap.z);
+      const { at } = e.motion;
+      out.set(at.x, at.y + e.motion.labelHeight(RESIDENT_LABEL_HEIGHT), at.z);
       return true;
     },
     update(dtMs, camera) {
@@ -575,9 +616,14 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         view.root.visible = !hidden;
         if (hidden) continue;
         const s = e.snap;
-        const y = groundHeight(map, s);
-        view.root.position.set(s.x, y, s.z);
-        view.root.rotation.y = s.ry;
+        stand.x = s.x;
+        stand.y = groundHeight(map, s);
+        stand.z = s.z;
+        stand.ry = s.ry;
+        e.motion.update(s.place, stand, dtMs);
+        const { at } = e.motion;
+        view.root.position.set(at.x, at.y, at.z);
+        view.root.rotation.y = at.ry;
 
         // 보간된 위치 변화로 속도를 추정한다(서버 값에 속도가 없다)
         if (e.prev && dtMs > 0) {
@@ -585,9 +631,10 @@ export function createAvatarManager(map: MapDef): AvatarManager {
           e.speed += (inst - e.speed) * (1 - Math.exp(-dtMs / SPEED_TAU_MS));
         }
         e.prev = { x: s.x, z: s.z };
-        view.setLocomotion(e.speed, s.rest ?? exclusiveOf(s.exclusive));
+        if (s.place) view.setLocomotion(0, s.place.activity);
+        else view.setLocomotion(e.speed, s.rest ?? exclusiveOf(s.exclusive));
 
-        sphere.center.set(s.x, y + 1, s.z);
+        sphere.center.set(at.x, at.y + 1, at.z);
         const tier = animationTier(
           camPos.distanceTo(sphere.center),
           frustum.intersectsSphere(sphere),
@@ -598,7 +645,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
           e.pendingMs = 0;
         } else if (tier === 'none') e.pendingMs = Math.min(e.pendingMs, 1000);
 
-        p.set(s.x, y + 0.01, s.z);
+        p.set(at.x, at.y + 0.01, at.z);
         blobs.setMatrixAt(n++, m.compose(p, q, blobScale));
       }
       blobs.count = n;

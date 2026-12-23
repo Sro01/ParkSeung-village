@@ -1,5 +1,6 @@
 import {
   createProgress,
+  DEFAULT_HOME_STYLE,
   furnitureCenter,
   isWalkable,
   MAPS,
@@ -12,11 +13,15 @@ import {
   createHomeMaps,
   findFreeSpot,
   moveFurniture,
+  nearestSeat,
+  nearestSwitch,
   perchHeight,
   placeFurniture,
   placementProblem,
   rotateFurniture,
   sanitizeLayout,
+  sanitizeStyle,
+  seatByKey,
 } from './home';
 
 const at = (id: string, x: number, z: number, rot: PlacedFurniture['rot'] = 0) => ({
@@ -128,5 +133,44 @@ describe('createHomeMaps', () => {
   test('시작 자리는 가구를 놓을 수 없는 문 앞 칸이라 언제나 비어 있다', () => {
     const { x, z } = MAPS.myroom.spawn;
     expect(MYROOM_DOORWAY).toContainEqual({ cx: Math.floor(x), cz: Math.floor(z) });
+  });
+});
+
+describe('앉는 자리·스위치·벽지', () => {
+  const sofa: PlacedFurniture = { id: 'furn_sofa', x: 4, z: 4, rot: 1 };
+  const lamp: PlacedFurniture = { id: 'furn_lamp', x: 8, z: 1, rot: 0 };
+
+  test('돌린 가구의 자리는 차지한 칸 안에 있고 앞면(+x)을 본다', () => {
+    for (const i of [0, 1, 2]) {
+      const s = seatByKey([sofa], `furn_sofa:${i}`);
+      expect(s?.x).toBeCloseTo(4.5);
+      expect(s?.z).toBeGreaterThan(4);
+      expect(s?.z).toBeLessThan(7);
+      expect(s?.ry).toBeCloseTo(Math.PI / 2);
+    }
+    expect(seatByKey([sofa], 'furn_sofa:3')).toBeNull();
+    expect(seatByKey([], 'furn_sofa:0')).toBeNull();
+  });
+
+  test('가까운 빈자리를 고르고, 먼 곳·찬 자리·씅질이가 있는 가구는 뺀다', () => {
+    const at = { x: 5.5, z: 6.5 };
+    const first = nearestSeat([sofa], at, new Set(), null);
+    expect(first).not.toBeNull();
+    const next = nearestSeat([sofa], at, new Set([first?.key ?? '']), null);
+    expect(next?.key).not.toBe(first?.key);
+    expect(nearestSeat([sofa], { x: 9, z: 6 }, new Set(), null)).toBeNull();
+    expect(nearestSeat([sofa], at, new Set(), { x: 4.5, z: 5 })).toBeNull();
+  });
+
+  test('곁의 켜고 끄는 가구만 고른다', () => {
+    expect(nearestSwitch([sofa, lamp], { x: 8.5, z: 2.5 })?.id).toBe('furn_lamp');
+    expect(nearestSwitch([sofa, lamp], { x: 5.5, z: 5 })).toBeNull();
+  });
+
+  test('모르거나 가지지 않은 벽지·바닥은 기본으로 바꾼다', () => {
+    const style = { wall: 'wall_paw', floor: 'floor_check' };
+    expect(sanitizeStyle(style)).toEqual(style);
+    expect(sanitizeStyle(style, ['wall_paw'])).toEqual({ wall: 'wall_paw', floor: 'floor_wood' });
+    expect(sanitizeStyle({ wall: 'floor_check', floor: 'x' })).toEqual(DEFAULT_HOME_STYLE);
   });
 });

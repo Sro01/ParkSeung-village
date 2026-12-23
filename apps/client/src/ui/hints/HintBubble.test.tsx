@@ -202,6 +202,9 @@ describe('처음 안내 말풍선', () => {
     expect(shown()).toBeNull();
     act(() => useHomeStore.setState({ room: { mine: true, ownerName: '나', catHere: false } }));
     expect(shown()).toBe(textOf('homeEdit'));
+    tap();
+    status({ seat: 'furn_chair:0' });
+    expect(shown()).toBe(textOf('homeSeat'));
   });
 
   test('설정의 도움말 탭에 안내가 모두 보인다', () => {

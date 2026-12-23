@@ -82,7 +82,14 @@ const fromOldClient = (
   sent: PlayerProgress,
   stored: PlayerProgress,
 ): PlayerProgress =>
-  'coin' in rawSent ? sent : { ...sent, bugeo: stored.bugeo, homeLayout: stored.homeLayout };
+  'coin' in rawSent
+    ? sent
+    : {
+        ...sent,
+        bugeo: stored.bugeo,
+        homeLayout: stored.homeLayout,
+        homeStyle: stored.homeStyle,
+      };
 
 const publicEntry = (e: RankingEntry) => ({
   nickname: e.nickname,
@@ -179,7 +186,10 @@ export function createApp({
     if (!local) return res.json({ progress: remote });
 
     // 덮어쓰지 않고 합친다. 이후 이 기기는 서버의 playerId로 통일되고 옛 ID의 기록도 따라온다.
-    const merged = mergeProgress(fromOldClient(req.body.localProgress, local, remote), remote);
+    // 같은 플레이어면 백업과 같다: 큰 값을 고르면 방금 쓴 돈이 돌아온다
+    const mine = fromOldClient(req.body.localProgress, local, remote);
+    const merged =
+      local.playerId === remote.playerId ? mergeBackup(remote, mine) : mergeProgress(mine, remote);
     db.transaction(() => {
       putPlayerProgress(db, merged);
       if (local.playerId !== merged.playerId) {
