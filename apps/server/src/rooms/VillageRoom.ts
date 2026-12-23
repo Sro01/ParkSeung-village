@@ -99,8 +99,8 @@ const RATES: Record<MessageType, RateRule> = {
   endExclusive: { burst: 2, perSec: 1 },
   ignoreDemand: { burst: 2, perSec: 1 },
   homeLayout: { burst: 5, perSec: 3 },
-  inviteCat: { burst: 2, perSec: 0.5 },
-  seat: { burst: 3, perSec: 2 },
+  inviteCat: { burst: 5, perSec: 3 },
+  seat: { burst: 5, perSec: 3 },
   switchLight: { burst: 5, perSec: 3 },
 };
 

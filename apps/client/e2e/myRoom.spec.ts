@@ -314,12 +314,12 @@ test('마이룸: 집주인이 사고 꾸미고 씅질이를 부르면 이웃도 
   await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
   await b.page.getByLabel('마을 코드').fill(shown);
   await b.page.getByRole('button', { name: '코드로 입장' }).tap();
-  // 두 화면의 연출이 동시에 나와 차례로 기다리면 뒤 사람의 연출을 놓친다
+  // 두 화면의 연출이 동시에 나와 차례로 기다리면 뒤 사람의 연출을 놓친다. 연출 동안 HUD는 숨는다
   await Promise.all(
     [a, b].map(async (r) => {
-      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
       await expect(r.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
       await expect(r.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
+      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
     }),
   );
   const dong = new RegExp(`^101동 · ${code}$`);
@@ -477,8 +477,7 @@ const walkHome = (page: Page, target: Vec2) => walkTo(page, target, { map: 'myro
 test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다시 부르기를 이웃도 같이 본다', async ({
   browser,
   request,
-}, info) => {
-  test.skip(info.project.name !== 'chromium-phone', '3D 여러 화면 시험은 크로미움에서만');
+}) => {
   test.setTimeout(420_000);
   const a = await resident(browser, '꾸민이', {
     affinityPoints: 1000,
@@ -502,9 +501,9 @@ test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다�
   await b.page.getByRole('button', { name: '코드로 입장' }).tap();
   await Promise.all(
     [a, b].map(async (r) => {
-      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
       await expect(r.page.getByText('사실 마을도 아님.')).toBeVisible({ timeout: 40_000 });
       await expect(r.page.getByTestId('reveal-overlay')).toHaveCount(0, { timeout: 20_000 });
+      await expect(label(r.page)).toHaveText(`박승마을 · ${code}`);
     }),
   );
   const dong = new RegExp(`^101동 · ${code}$`);

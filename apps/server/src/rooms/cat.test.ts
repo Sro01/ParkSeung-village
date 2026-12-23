@@ -768,6 +768,14 @@ describe('마이룸 초대', () => {
     expect(room.state.cat.targetId).toBe(owner.id);
   });
 
+  test('초대와 배웅을 연달아 눌러도 버려지지 않는다', async () => {
+    const { owner, room } = await homeWith(7);
+    for (const here of [true, false, true, false, true]) {
+      await send(owner, room, 'inviteCat', { here });
+      expect(room.state.catHere).toBe(here);
+    }
+  });
+
   test('집에서는 친밀도를 주지 않고, 배웅하면 안고 있던 주민을 놓아 준다', async () => {
     const { owner, guest, room, clock } = await homeWith(7);
     await send(owner, room, 'inviteCat', { here: true });
