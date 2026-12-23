@@ -3,6 +3,8 @@ import {
   furnitureSize,
   DEFAULT_HOME_STYLE,
   homeStyleDef,
+  HOUSE_ITEM_ID,
+  HOUSE_PRICE,
   MAPS,
   MYROOM_DOORWAY,
   type FurnitureRot,
@@ -103,21 +105,29 @@ export function findFreeSpot(layout: Layout, id: string): PlacedFurniture | null
   return null;
 }
 
-export type BuyFurnitureError = 'UNKNOWN_ITEM' | 'ALREADY_OWNED' | 'NOT_ENOUGH_COIN';
+export type BuyHouseError = 'ALREADY_OWNED' | 'NOT_ENOUGH_COIN';
+export type BuyFurnitureError = 'UNKNOWN_ITEM' | BuyHouseError;
 
-/** 가구·벽지·바닥을 산다 */
-export function buyFurniture(
-  p: PlayerProgress,
-  id: string,
-): { ok: true; progress: PlayerProgress } | { ok: false; error: BuyFurnitureError } {
-  const def = furnitureDef(id) ?? homeStyleDef(id);
-  if (!def) return { ok: false, error: 'UNKNOWN_ITEM' };
-  if (def.price === 0 || p.ownedItems.includes(id)) return { ok: false, error: 'ALREADY_OWNED' };
-  if (p.coin < def.price) return { ok: false, error: 'NOT_ENOUGH_COIN' };
+type Bought<E> = { ok: true; progress: PlayerProgress } | { ok: false; error: E };
+
+function buyOnce(p: PlayerProgress, id: string, price: number): Bought<BuyHouseError> {
+  if (price === 0 || p.ownedItems.includes(id)) return { ok: false, error: 'ALREADY_OWNED' };
+  if (p.coin < price) return { ok: false, error: 'NOT_ENOUGH_COIN' };
   return {
     ok: true,
-    progress: { ...p, coin: p.coin - def.price, ownedItems: [...p.ownedItems, id] },
+    progress: { ...p, coin: p.coin - price, ownedItems: [...p.ownedItems, id] },
   };
+}
+
+/** 가구·벽지·바닥을 산다 */
+export function buyFurniture(p: PlayerProgress, id: string): Bought<BuyFurnitureError> {
+  const def = furnitureDef(id) ?? homeStyleDef(id);
+  return def ? buyOnce(p, id, def.price) : { ok: false, error: 'UNKNOWN_ITEM' };
+}
+
+/** 집을 산다. 서버가 자리를 내준 뒤(`claimResult` ok) 부른다 */
+export function buyHouse(p: PlayerProgress): Bought<BuyHouseError> {
+  return buyOnce(p, HOUSE_ITEM_ID, HOUSE_PRICE);
 }
 
 /** 그 자리에서 씅질이가 딛는 높이(m): 올라앉을 수 있는 가구 위면 그 윗면, 아니면 바닥 */

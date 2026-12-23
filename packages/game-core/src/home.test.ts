@@ -2,6 +2,7 @@ import {
   createProgress,
   DEFAULT_HOME_STYLE,
   furnitureCenter,
+  HOUSE_ITEM_ID,
   isWalkable,
   MAPS,
   MYROOM_DOORWAY,
@@ -10,6 +11,7 @@ import {
 import { describe, expect, test } from 'vitest';
 import {
   buyFurniture,
+  buyHouse,
   createHomeMaps,
   findFreeSpot,
   moveFurniture,
@@ -103,6 +105,21 @@ test('buyFurniture: 씅코인을 내고 한 번만 산다', () => {
   expect(buyFurniture(bought.progress, 'furn_bed')).toEqual({ ok: false, error: 'ALREADY_OWNED' });
   expect(buyFurniture(bought.progress, 'furn_tv')).toEqual({ ok: false, error: 'NOT_ENOUGH_COIN' });
   expect(buyFurniture(p, 'top_basic')).toEqual({ ok: false, error: 'UNKNOWN_ITEM' });
+});
+
+test('buyHouse: 100코인을 한 번만 낸다', () => {
+  const p = { ...createProgress('p', '집사', 'female', 0), coin: 230 };
+  expect(buyHouse({ ...p, coin: 99 })).toEqual({ ok: false, error: 'NOT_ENOUGH_COIN' });
+  const bought = buyHouse(p);
+  if (!bought.ok) throw new Error(bought.error);
+  expect(bought.progress).toEqual({
+    ...p,
+    coin: 130,
+    ownedItems: [...p.ownedItems, HOUSE_ITEM_ID],
+  });
+  expect(buyHouse(bought.progress)).toEqual({ ok: false, error: 'ALREADY_OWNED' });
+  // 가구점에서는 살 수 없다
+  expect(buyFurniture(p, HOUSE_ITEM_ID)).toEqual({ ok: false, error: 'UNKNOWN_ITEM' });
 });
 
 describe('createHomeMaps', () => {

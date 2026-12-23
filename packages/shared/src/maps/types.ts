@@ -245,6 +245,16 @@ export interface Stairs {
   topY: number;
 }
 
+/** 분양하는 집 한 채 */
+export interface HouseDef {
+  /** 문 앞에 서는 자리(통행 칸). 집 버튼 거리를 재는 곳이고, 집에서 나오면 여기 선다 */
+  door: Vec2;
+  /** 문패 가운데(문 차양 위, 처마 끝 바로 앞) */
+  sign: Vec2 & { y: number };
+  /** 집 앞면이 보는 방향(라디안). 문을 등지고 선 주민의 ry와 문패 앞면이 모두 이 값이다 */
+  rotY: number;
+}
+
 export interface MapDef {
   id: MapId;
   widthCells: number;
@@ -269,5 +279,7 @@ export interface MapDef {
     at: Vec2;
     /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
   }[];
+  /** 분양하는 집. 인덱스 = 집 번호. 없는 맵은 [] */
+  houses: readonly HouseDef[];
   surfaces: readonly Surface[];
 }

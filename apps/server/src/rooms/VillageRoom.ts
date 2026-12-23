@@ -111,6 +111,7 @@ const RATES: Record<MessageType, RateRule> = {
   inviteCat: { burst: 5, perSec: 3 },
   seat: { burst: 5, perSec: 3 },
   switchLight: { burst: 5, perSec: 3 },
+  claimHouse: { burst: 3, perSec: 1 },
 };
 
 const MAP_LABELS: Record<Exclude<MapId, 'myroom'>, string> = {

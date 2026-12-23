@@ -1,4 +1,5 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
+import type { HouseResident } from '@psv/shared';
 
 // 원본 playerId는 비밀(이전 코드 발급 권한)이라 상태에 넣지 않는다. id는 방 안 공개 id(세션 id)다.
 export const PlayerState = schema(
@@ -19,6 +20,8 @@ export const PlayerState = schema(
     emoteAt: t.float64().default(0),
     /** 앉거나 누운 자리(game-core SeatSpot.key). x·z는 앉기 전 서 있던 자리 그대로 */
     seat: t.string().default(''),
+    /** 친구 마을에서만 채우는 내 homeId(공개 채널은 ''). 클라이언트는 이것으로 내 집을 안다 */
+    homeId: t.string().default(''),
   },
   'PlayerState',
 );
@@ -39,6 +42,18 @@ export const CatState = schema(
 );
 export type CatState = SchemaType<typeof CatState>;
 
+/** 집에 자리를 잡은 주민. 클라이언트는 `HouseResident`로 읽는다 */
+export const HouseResidentState = schema(
+  {
+    homeId: t.string().default(''),
+    house: t.uint8().default(0),
+    nickname: t.string().default(''),
+    visitors: t.uint8().default(0),
+  } satisfies Record<keyof HouseResident, unknown>,
+  'HouseResidentState',
+);
+export type HouseResidentState = SchemaType<typeof HouseResidentState>;
+
 export const RoomState = schema(
   {
     players: t.map(PlayerState),
@@ -48,6 +63,10 @@ export const RoomState = schema(
     channelLabel: t.string().default(''),
     /** 친구 마을의 정규화된 코드(공개 채널은 ''). 반전 연출·revealSeen 진행 기록에 쓴다 */
     code: t.string().default(''),
+    /** 친구 마을의 박승마을에서만: 집에 자리를 잡은 주민. 키는 homeId */
+    residents: t.map(HouseResidentState),
+    /** 마이룸이면 그 집의 homeId(아니면 ''). 새로고침한 뒤에도 나온 집을 안다 */
+    homeId: t.string().default(''),
     /** 마이룸 주인이 지금 방에 있으면 그 공개 id */
     homeOwner: t.string().default(''),
     /** 마이룸 주인 닉네임(마이룸이 아니면 '') */

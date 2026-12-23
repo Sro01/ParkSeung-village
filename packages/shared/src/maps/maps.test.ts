@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
   DONG101_PROP_KINDS,
+  ENTRANCE_RADIUS,
+  HOUSE_RADIUS,
   MAPS,
   MINIGAME_IDS,
   PARKSEUNG_PROP_KINDS,
   PLAYER_WALK_SPEED,
+  PORTAL_RADIUS,
   PROP_FOOTPRINTS,
   STATUE_RADIUS,
   VILLAGE_DECORATIONS,
@@ -13,7 +16,7 @@ import {
   isWalkable,
 } from '../index';
 import type { MapDef, MapId, PropKind, Vec2 } from '../index';
-import { propCells } from './grid';
+import { propCells, propRect } from './grid';
 
 const PROP_KINDS_BY_MAP: Record<MapId, readonly PropKind[]> = {
   parkseung: PARKSEUNG_PROP_KINDS,
@@ -115,6 +118,7 @@ for (const map of Object.values(MAPS)) {
         map.spawn,
         ...map.minigameEntrances.map((e) => e.at),
         ...map.portals.map((p) => p.at),
+        ...map.houses.map((h) => h.door),
         ...Object.values(map.catSpots),
         ...map.hideSpots,
       ];
@@ -235,6 +239,50 @@ describe('박승마을', () => {
     for (const o of [...map.minigameEntrances, ...map.portals]) {
       expect(distance(o.at, statue)).toBeGreaterThan(STATUE_RADIUS * 2);
     }
+  });
+
+  // 집 번호는 DB에 저장된다. 이 목록이 바뀌면 이미 분양한 집의 주인이 뒤바뀐다
+  test('집 번호 순서 고정: 북쪽 줄 서→동 0~5, 남쪽 줄 서→동 6~11', () => {
+    const xs = [14.5, 25.5, 36.5, 47.5, 58.5, 69.5];
+    expect(map.houses.map((h) => h.door)).toEqual([
+      ...xs.map((x) => ({ x, z: 12 })),
+      ...xs.map((x) => ({ x, z: 28 })),
+    ]);
+  });
+
+  test('집 소품마다 하나씩이고 문패는 앞면 바로 앞, 방향은 집과 같다', () => {
+    const props = map.props.filter((p) => p.kind.startsWith('house_'));
+    expect(map.houses).toHaveLength(props.length);
+    map.houses.forEach(({ sign, rotY }, i) => {
+      const prop = props[i];
+      if (!prop) throw new Error('집 소품이 없다');
+      expect(rotY).toBe(prop.rotY);
+      expect(sign.x).toBeCloseTo(prop.at.x);
+      const { min, max } = propRect(prop);
+      expect(rotY === 0 ? sign.z - max.z : min.z - sign.z).toBeCloseTo(0.05);
+    });
+  });
+
+  test('모든 집의 문 앞은 스폰에서 걸어갈 수 있다', () => {
+    const reachable = reachableFrom(map, map.blocked, map.spawn);
+    for (const { door } of map.houses) {
+      const { cx, cz } = cellOf(map, door);
+      expect(reachable.has(`${cx},${cz}`), JSON.stringify(door)).toBe(true);
+    }
+  });
+
+  test('집 버튼 범위는 입구·포털·석상 범위와도, 집끼리도 겹치지 않는다', () => {
+    const others = [
+      ...map.minigameEntrances.map((e) => ({ at: e.at, r: ENTRANCE_RADIUS })),
+      ...map.portals.map((p) => ({ at: p.at, r: p.radius ?? PORTAL_RADIUS })),
+      ...(map.statue ? [{ at: map.statue, r: STATUE_RADIUS }] : []),
+    ];
+    map.houses.forEach(({ door }, i) => {
+      for (const { at, r } of others) expect(distance(door, at)).toBeGreaterThan(HOUSE_RADIUS + r);
+      for (const other of map.houses.slice(i + 1)) {
+        expect(distance(door, other.door)).toBeGreaterThan(HOUSE_RADIUS * 2);
+      }
+    });
   });
 
   test('끝에서 끝까지 걷기 속도로 60초 이내', () => {

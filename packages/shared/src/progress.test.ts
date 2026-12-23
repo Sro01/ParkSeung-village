@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { AFFINITY_SOURCES } from './affinity';
+import { HOUSE_ITEM_ID } from './houses';
 import { INTERACTION_IDS } from './ids';
 import { createProgress, playerProgressSchema } from './progress';
 
@@ -70,4 +71,10 @@ describe('씅코인 이전', () => {
     const p = { ...fresh, coin: 0, bugeo: 17 };
     expect(playerProgressSchema.parse(p)).toMatchObject({ coin: 0, bugeo: 17 });
   });
+});
+
+test('산 집이 든 저장을 그대로 읽는다', () => {
+  const p = createProgress('p', '주민', 'male', 0);
+  const owner = { ...p, ownedItems: [...p.ownedItems, HOUSE_ITEM_ID] };
+  expect(playerProgressSchema.parse(owner)).toEqual(owner);
 });

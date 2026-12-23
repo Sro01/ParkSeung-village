@@ -20,6 +20,7 @@ function gridMap(rows: readonly string[]): MapDef {
     statue: null,
     props: [],
     portals: [],
+    houses: [],
     surfaces: [],
   };
 }

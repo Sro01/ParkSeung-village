@@ -2,6 +2,7 @@ import { createHomeMaps, guestSpots, homeSeats, mapSeats, seatsBlockedByCat } fr
 import { describe, expect, it } from 'vitest';
 import {
   CHASE_SPEED_FACTOR,
+  ENTRANCE_RADIUS,
   INTERACTION_IDS,
   MAPS,
   PLAYER_WALK_SPEED,
@@ -11,7 +12,6 @@ import {
 } from '@psv/shared';
 import {
   EMPTY_STATUS,
-  ENTRANCE_RADIUS,
   INTERACTION_CLIPS,
   canStand,
   entranceNear,

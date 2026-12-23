@@ -7,7 +7,9 @@ import {
   type SeatSpot,
 } from '@psv/game-core';
 import {
+  ENTRANCE_RADIUS,
   furnitureCenter,
+  PORTAL_RADIUS,
   STATUE_RADIUS,
   isWalkable,
   type CatMood,
@@ -92,9 +94,6 @@ export function yawToCat(me: Vec2, cat: Vec2): number | null {
   return Math.hypot(dx, dz) < FACE_MIN_DIST ? null : Math.atan2(dx, dz);
 }
 
-/** 미니게임 입구 아치 가운데에서 이 거리 안이면 행동 버튼이 "○○ 시작"이 된다 */
-export const ENTRANCE_RADIUS = 2.5;
-
 /** 반경 안에서 가장 가까운 미니게임 입구 */
 export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   let best: { id: MinigameId; d: number } | null = null;
@@ -104,9 +103,6 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   }
   return best?.id ?? null;
 }
-
-/** 포털 바닥 표시 가운데에서 이 거리 안이면 행동 버튼이 "○○로"가 된다 */
-export const PORTAL_RADIUS = 2.5;
 
 /** 포털이 열려 있는지: 101동·마이룸에서는 늘(돌아가는 길), 박승마을은 공개 채널(다 열린 마을)과 반전된 친구 마을 */
 export function portalOpen(kind: RoomKind, map: MapId, revealed: boolean): boolean {

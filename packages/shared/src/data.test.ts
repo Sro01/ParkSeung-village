@@ -9,6 +9,8 @@ import {
   EMOTES,
   EXCLUSIVE_MAX_MS,
   FURNITURE,
+  HOME_STYLES,
+  HOUSE_ITEM_ID,
   INTERACTIONS,
   INTERACTION_IDS,
   MINIGAMES,
@@ -258,6 +260,11 @@ describe('진행', () => {
     expect(b.ownedItems).not.toContain('x');
     expect(DEFAULT_OUTFIT.top).not.toBe('x');
   });
+});
+
+test('집 id는 ownedItems에 함께 들어가는 옷·가구·벽지와 겹치지 않는다', () => {
+  const ids: string[] = [...OUTFIT_ITEMS, ...FURNITURE, ...HOME_STYLES].map((i) => i.id);
+  expect(ids).not.toContain(HOUSE_ITEM_ID);
 });
 
 describe('코드', () => {

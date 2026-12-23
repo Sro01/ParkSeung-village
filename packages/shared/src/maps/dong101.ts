@@ -158,6 +158,7 @@ export const DONG101_MAP: MapDef = {
     { to: 'parkseung', at: { x: 3.5, z: 60.5 } },
     { to: 'myroom', at: MYROOM_DOOR },
   ],
+  houses: [],
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 48, z: 64 } },
     { kind: 'dirt', min: { x: 0, z: 0 }, max: { x: 48, z: SLOPE_TOP_Z } },

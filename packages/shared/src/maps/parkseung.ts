@@ -1,5 +1,6 @@
 import { borderFences, buildBlocked } from './grid';
-import type { MapDef, MapProp, ParkseungPropKind } from './types';
+import { PROP_FOOTPRINTS } from './types';
+import type { HouseDef, MapDef, MapProp, ParkseungPropKind } from './types';
 
 // 서쪽 입구 아치 → 동서로 곧은 메인 도로(가운데 z=20 노란 중앙선) → 동쪽 광장(전광판)
 const SIZE = { widthCells: 100, depthCells: 40, cellSize: 1 };
@@ -37,13 +38,31 @@ const SOUTH_HOUSES: ParkseungPropKind[] = [
   'house_a',
 ];
 
+// 순서가 곧 DB에 저장되는 집 번호라, 순서를 바꾸면 이미 분양한 집의 주인이 뒤바뀐다
+const HOUSE_PROPS: readonly MapProp[] = [
+  // 북쪽 줄은 남쪽(도로)을, 남쪽 줄은 북쪽(도로)을 본다
+  ...HOUSE_XS.map((x, i) => prop(NORTH_HOUSES[i] ?? 'house_a', x, NORTH_HOUSE_Z, SOUTH)),
+  ...HOUSE_XS.map((x, i) => prop(SOUTH_HOUSES[i] ?? 'house_a', x, SOUTH_HOUSE_Z, NORTH)),
+];
+
+// 문 앞은 집과 화단 사이 두 칸의 가운데, 문패는 문 위 차양과 처마 사이 높이다
+const DOOR_GAP = 1;
+const SIGN_GAP = 0.05;
+const SIGN_Y = 3.05;
+
+function houseOf({ kind, at, rotY }: MapProp): HouseDef {
+  const front = (gap: number) => {
+    const d = PROP_FOOTPRINTS[kind].d / 2 + gap;
+    return { x: at.x + Math.sin(rotY) * d, z: at.z + Math.cos(rotY) * d };
+  };
+  return { door: front(DOOR_GAP), sign: { ...front(SIGN_GAP), y: SIGN_Y }, rotY };
+}
+
 const props: MapProp[] = [
   // 도로 입구(서쪽 z 16~24)는 울타리 없이 열어 두되 격자 가장자리라 막혀 있다
   ...borderFences(SIZE, (at) => at.x < 1 && at.z > 16 && at.z < 24),
   prop('gate_arch', 5.5, 20, WEST),
-  // 집: 북쪽 줄은 남쪽(도로)을, 남쪽 줄은 북쪽(도로)을 본다
-  ...HOUSE_XS.map((x, i) => prop(NORTH_HOUSES[i] ?? 'house_a', x, NORTH_HOUSE_Z, SOUTH)),
-  ...HOUSE_XS.map((x, i) => prop(SOUTH_HOUSES[i] ?? 'house_a', x, SOUTH_HOUSE_Z, NORTH)),
+  ...HOUSE_PROPS,
   // 집 앞 나무 두 그루씩
   ...HOUSE_XS.flatMap((x) => [
     prop('tree', x - 2, 13.5),
@@ -154,6 +173,7 @@ export const PARKSEUNG_MAP: MapDef = {
   statue: STATUE,
   props,
   portals: [{ to: 'dong101', at: { x: 1.5, z: 20 } }],
+  houses: HOUSE_PROPS.map(houseOf),
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 100, z: 40 } },
     { kind: 'sidewalk', min: { x: 0, z: 15 }, max: { x: ROAD_END_X, z: 25 } },

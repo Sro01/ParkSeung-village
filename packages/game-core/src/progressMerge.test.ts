@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createProgress } from '@psv/shared';
+import { createProgress, HOUSE_ITEM_ID } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
 import { absorbServerProgress, mergeBackup, mergeProgress } from './progressMerge';
 
@@ -359,4 +359,15 @@ describe('씅코인·가구 배치 병합', () => {
     expect(absorbServerProgress(older, newer)).toMatchObject({ coin: 4, homeLayout: layout(2) });
     expect(absorbServerProgress(newer, older)).toBe(newer);
   });
+});
+
+test('산 집은 병합·백업·흡수에서 남고 겹쳐 쌓이지 않는다', () => {
+  const house = (p: PlayerProgress) => p.ownedItems.filter((id) => id === HOUSE_ITEM_ID).length;
+  const owner = base({ ownedItems: ['top_basic', 'bottom_basic', HOUSE_ITEM_ID], updatedAt: 1 });
+  const other = base({ updatedAt: 2 });
+  for (const merge of [mergeProgress, mergeBackup, absorbServerProgress]) {
+    expect(house(merge(owner, other))).toBe(1);
+    expect(house(merge(other, owner))).toBe(1);
+    expect(house(merge(owner, owner))).toBe(1);
+  }
 });

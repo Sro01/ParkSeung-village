@@ -10,6 +10,7 @@ export * from './scores';
 export * from './statue';
 export * from './progressMerge';
 export * from './home';
+export * from './houses';
 export * from './seats';
 export { guestSpotByKey, guestSpots, type GuestSpot } from './guestSpots';
 export * from './snacks';

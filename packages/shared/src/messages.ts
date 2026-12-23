@@ -77,6 +77,8 @@ export const joinOptionsSchema = z.object({
   code: codeInputSchema.optional(),
   /** map이 myroom일 때 들어갈 집(homesSchema의 homeId). 없으면 내 집 */
   home: homeIdSchema.optional(),
+  /** map이 parkseung일 때 방금 나온 집(homeId). 그 집 문 앞에서 시작한다 */
+  fromHome: homeIdSchema.optional(),
   playerId: playerIdSchema,
   nickname: z.string().max(64),
   gender: z.enum(GENDERS),
@@ -154,6 +156,14 @@ export const clientMessageSchemas = {
   switchLight: z.object({ id: z.string().max(32), on: z.boolean() }),
   /** 마이룸 주인만(친밀도 마지막 단계): 씅질이를 부르거나(true) 배웅한다 */
   inviteCat: z.object({ here: z.boolean() }),
+  /** 친구 마을의 박승마을에서만: 이 집에 문패를 건다(이미 자리가 있으면 이사). 답은 `claimResult` */
+  claimHouse: z.object({
+    house: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAPS.parkseung.houses.length - 1),
+  }),
 } as const;
 /** 클라이언트가 보내는 모양. */
 export type ClientMessages = {
@@ -183,6 +193,9 @@ export type ToastMessage =
   | { kind: 'chaseReleased'; params: Record<string, never> }
   | { kind: 'catGaveUp'; params: Record<string, never> };
 
+/** 자리를 못 잡은 까닭. TAKEN: 다른 사람이 살아 자리 규칙(canClaimHouse)에 걸렸다, REJECTED: 그 밖(거리, 공개 채널 등) */
+export type ClaimRejectReason = 'TAKEN' | 'REJECTED';
+
 /** 서버→클라 메시지. `from`은 보낸 주민의 공개 id(`PlayerState.id`)다. */
 export interface ServerMessages {
   phrase: { from: string; id: string };
@@ -196,6 +209,9 @@ export interface ServerMessages {
    * 독점(walk·hold)은 추첨이 끝난 틱에 한 번만 온다: 당첨자만 ok, 진 사람은 ok:false·busy.
    */
   interactResult: { interaction: InteractionId; ok: boolean; reason?: InteractRejectReason };
+  /** 보낸 주민에게만: claimHouse 처리 결과. 이미 내 자리인 집이면 ok다. 거절돼도 원래 자리는 그대로 */
+  claimResult:
+    { house: number; ok: true } | { house: number; ok: false; reason: ClaimRejectReason };
   /** 이동이 거부됐을 때 그 주민에게만: 서버가 아는 위치로 되돌린다. */
   position: { x: number; z: number; ry: number };
   /** 그 마을 10판째: 지금 접속 중인 모두가 동시에 반전 연출을 시작한다(마을마다 한 번) */

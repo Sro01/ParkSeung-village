@@ -57,6 +57,35 @@ describe('joinOptionsSchema', () => {
   });
 });
 
+test('fromHome은 homeId 모양만, 없어도 된다', () => {
+  const join = (extra: object) =>
+    joinOptionsSchema.safeParse({
+      kind: 'friend',
+      map: 'parkseung',
+      code: 'ABC234',
+      playerId: 'p1',
+      nickname: '주민',
+      gender: 'male',
+      outfit: DEFAULT_OUTFIT,
+      level: 1,
+      ...extra,
+    });
+  expect(join({}).success).toBe(true);
+  expect(join({ fromHome: '0123456789abcdef' }).data?.fromHome).toBe('0123456789abcdef');
+  for (const fromHome of ['', 'p1', '0123456789ABCDEF', 3, null]) {
+    expect(join({ fromHome }).success).toBe(false);
+  }
+});
+
+test('claimHouse는 있는 집 번호(0~11)만', () => {
+  const claim = (house: unknown) => clientMessageSchemas.claimHouse.safeParse({ house }).success;
+  expect(claim(0)).toBe(true);
+  expect(claim(11)).toBe(true);
+  for (const house of [-1, 12, 1.5, Number.NaN, '3', null, undefined]) {
+    expect(claim(house)).toBe(false);
+  }
+});
+
 describe('클라 메시지', () => {
   test('이동은 유한한 숫자만', () => {
     expect(clientMessageSchemas.move.safeParse({ x: 1, z: 2, ry: 0 }).success).toBe(true);

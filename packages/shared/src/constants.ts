@@ -26,6 +26,10 @@ export const FLEE_DAYS_PER_SEC = 6;
 export const STATUE_DAILY_COIN = 5;
 /** 석상 가운데에서 이 거리 안이면 씅코인을 받을 수 있다 */
 export const STATUE_RADIUS = 2.5;
+/** 미니게임 입구 아치 가운데에서 이 거리 안이면 행동 버튼이 "○○ 시작"이 된다 */
+export const ENTRANCE_RADIUS = 2.5;
+/** 포털 바닥 표시 가운데에서 이 거리 안이면 행동 버튼이 "○○로"가 된다 */
+export const PORTAL_RADIUS = 2.5;
 /** 씅질이와 상호작용할 수 있는 거리(m). 서버는 위치 동기화 지연만큼 INTERACT_RANGE_SLACK을 더해 본다 */
 export const INTERACT_RANGE = 3;
 export const INTERACT_RANGE_SLACK = 0.5;
