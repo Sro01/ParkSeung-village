@@ -875,6 +875,9 @@ def tail_along(p, directions):
 # 엎드린 자세의 꼬리: 엉덩이에서 바닥으로 내려와 왼쪽 옆구리를 따라 앞으로 감긴다
 TAIL_WRAP = [(0.20, 0.50, -0.84), (0.75, 0.30, -0.60), (0.95, -0.10, -0.30), (0.50, -0.86, -0.05),
              (0.0, -1.0, 0.0)]
+# 침대에 엎드린 자세의 꼬리: 옆 사람에게 닿지 않게 몸에 바짝 붙는다
+TAIL_PRONE = [(0.10, 0.55, -0.85), (0.45, 0.45, -0.75), (0.85, -0.45, -0.25), (0.15, -1.0, 0.0),
+              (-0.15, -1.0, 0.0)]
 # 앉은 자세의 꼬리: 바닥에 붙어 오른쪽 엉덩이를 돌아 앞으로 감긴다
 TAIL_SIT = [(-0.30, 0.85, -0.45), (-0.80, 0.55, -0.22), (-0.98, 0.05, -0.08), (-0.85, -0.52, 0.0),
             (-0.50, -0.87, 0.0)]
@@ -995,6 +998,50 @@ def pose_nap():
     p["earL"] = V((0, 12, 0))
     p["earR"] = V((0, 12, 0))
     tail_along(p, TAIL_WRAP)
+    return p
+
+
+def pose_prone():
+    """엎드려 쉬기: 배와 가슴을 바닥에 붙이고 앞다리를 앞으로 뻗는다."""
+    p = pose_loaf()
+    p["hips_pos"] = V((0, -0.02, -0.092))
+    p["hips"] = V((7, 0, 0))
+    p["spine"] = V((2, 0, 0))
+    p["chest"] = V((1, 0, 0))
+    p["neck"] = V((-20, 0, 0))
+    p["head"] = V((8, 0, 0))
+    for side, s in (("L", 1), ("R", -1)):
+        p["F" + side] = V((s * 0.070, -0.345, 0.004))
+        p["F" + side + "_pole"] = V((s * 0.15, 1, 0.1))
+        p["F" + side + "_shift"] = V((0, 0, -0.01))
+    tail_along(p, TAIL_PRONE)
+    p["lidL"] = p["lidR"] = 0.1
+    return p
+
+
+def pose_curl():
+    """웅크려 자기: 몸을 왼쪽으로 둥글게 말아 턱을 발에 얹고 꼬리로 감싼다. 잠든 얼굴은 앞쪽을 향한다."""
+    p = pose_loaf()
+    p["hips_pos"] = V((0.16, -0.18, -0.092))
+    p["hips"] = V((4, 0, -110))
+    p["spine"] = V((2, 0, 40))
+    p["chest"] = V((2, 0, 42))
+    p["neck"] = V((38, 0, 34))
+    p["head"] = V((-12, 0, 24))
+    p["lidL"] = p["lidR"] = 1.0
+    turn = Matrix.Rotation(math.radians(-55), 3, "Z")
+    for leg, at, foot, pole, drop in (
+        ("FL", (0.05, -0.13, 0.03), 20, (-0.5, 0.3, 0.2), 0.0),
+        ("FR", (-0.03, -0.17, 0.03), 20, (-0.5, 0.3, 0.2), 0.0),
+        ("HL", (0.05, 0.05, 0.004), -80, (0.2, -1, 0.1), -0.03),
+        ("HR", (-0.10, 0.12, 0.03), -80, (0.2, -1, 0.1), -0.03),
+    ):
+        p[leg] = turn @ V(at)
+        p[leg + "_foot"] = V((0, 0, foot))
+        p[leg + "_pole"] = turn @ V(pole)
+        p[leg + "_shift"] = V((0, 0, drop))
+    tail_along(p, [turn @ V(d) for d in ((0.6, 0.5, -0.7), (0.95, -0.1, -0.35), (0.6, -0.8, -0.05),
+                                         (-0.1, -1, 0), (-0.5, -0.8, 0))])
     return p
 
 
@@ -1370,6 +1417,82 @@ def clip_groom(t):
     return p
 
 
+def clip_scratch(t):
+    """뒷발로 서서 앞의 기둥을 두 앞발로 번갈아 긁어내린다. 기둥 앞면은 원점에서 0.27 앞에 있다."""
+    p = rest_pose()
+    p["hips_pos"] = V((0, -0.010, -0.060))
+    p["hips"] = V((-50, 0, 0))
+    p["spine"] = V((-6, 0, 0))
+    p["chest"] = V((4, 0, 0))
+    p["neck"] = V((6, 0, 0))
+    p["head"] = V((26, 0, 0))
+    for leg, x in (("HL", 0.125), ("HR", -0.125)):
+        p[leg] = V((x, 0.085, 0.0))
+        p[leg + "_foot"] = V((0, 0, 12 if x > 0 else -12))
+        p[leg + "_pole"] = V((0.3 if x > 0 else -0.3, -1, 0.3))
+    pull = {}
+    for leg, x, phase in (("FL", 0.050, 0.0), ("FR", -0.050, 0.5)):
+        u = (t + phase) % 1.0
+        # 앞 6할은 발톱을 박고 끌어내리고, 나머지는 기둥에서 떼어 다시 위로 뻗는다
+        down = ease(u / 0.6) if u < 0.6 else 1.0 - ease((u - 0.6) / 0.4)
+        off = pulse(u, 0.6, 0.8, 1.0)
+        pull[leg] = down
+        p[leg] = V((x * (1 + 0.5 * off), -0.268 + 0.055 * off, 0.735 - 0.290 * down))
+        p[leg + "_foot"] = V((-82 + 34 * off - 14 * down, 0, 0))
+        p[leg + "_pole"] = V((0.7 if x > 0 else -0.7, 0.8, -0.5))
+    lean = pull["FL"] - pull["FR"]
+    p["chest"].y += 7 * lean
+    p["chest"].z += 5 * lean
+    p["hips"].z -= 4 * lean
+    p["hips_pos"].z += 0.010 * wave(t, 2.0, 0.1)
+    p["head"].y -= 5 * lean
+    p["head"].x += 3 * wave(t, 2.0)
+    p["lidL"] = p["lidR"] = 0.35
+    p["earL"] = V((-8, 8, 0))
+    p["earR"] = V((-8, 8, 0))
+    tail_along(p, [(0, 0.95, 0.10), (0.05, 0.95, 0.20), (0.05, 0.85, 0.45), (0.0, 0.60, 0.80), (0.0, 0.30, 0.95)])
+    sway_tail(p, t, 1.0, 7.0)
+    return p
+
+
+def clip_peek(t):
+    """숨숨집 입구: 앞발을 내밀고 엎드려 눈을 뜬 얼굴을 들고 두리번거린다."""
+    p = pose_lap()
+    look = wave(t)
+    p["neck"] = V((-24, 0, 7 * look))
+    p["head"] = V((6, 5 * look, 9 * look))
+    p["lidL"] = p["lidR"] = 0.0
+    breathe(p, t, 2.0)
+    blink(p, t, 0.50, 0.03)
+    twitch_ear(p, t, 0.30, "earL", 0.03)
+    twitch_ear(p, t, 0.78, "earR", 0.03)
+    return p
+
+
+def clip_lie(t):
+    """침대: 배를 붙이고 엎드려 앞발을 내밀고 고개를 든다."""
+    p = pose_prone()
+    look = pulse(t, 0.35, 0.48, 0.66)
+    p["neck"].z += 8 * look
+    p["head"].z += 10 * look
+    p["head"].y += 4 * look
+    breathe(p, t, 2.0)
+    tail_flick(p, TAIL_PRONE, 0.22 * pulse(t, 0.70, 0.78, 0.90))
+    blink(p, t, 0.22, 0.03)
+    blink(p, t, 0.78, 0.03)
+    twitch_ear(p, t, 0.14, "earL", 0.03)
+    twitch_ear(p, t, 0.60, "earR", 0.03)
+    return p
+
+
+def clip_curl(t):
+    """침대: 몸을 둥글게 말고 잔다."""
+    p = pose_curl()
+    breathe(p, t, 2.0, 1.8)
+    twitch_ear(p, t, 0.62, "earR", 0.025)
+    return p
+
+
 def clip_eat(t):
     p = pose_eat()
     chew = 0.5 - 0.5 * math.cos(6 * math.pi * t)
@@ -1586,6 +1709,10 @@ CLIPS = {
     "hide": (clip_hide, 3.0, None),
     "lickNose": (clip_lick_nose, 2.0, "sit"),
     "bellyUp": (clip_belly_up, 4.0, None),
+    "scratch": (clip_scratch, 1.0667, None),
+    "peek": (clip_peek, 5.0667, None),
+    "lie": (clip_lie, 6.0, None),
+    "curl": (clip_curl, 6.0, None),
 }
 CLIP_STEP = 2  # 2프레임(1/15초)마다 키를 찍는다
 
@@ -1889,6 +2016,10 @@ POSE_SHOTS = {
     "hide": (0.0, (0, -0.03, 0.20), 0.90, 30, 12),
     "lickNose": (0.26, (0, -0.02, 0.34), 1.00, 20, 8),
     "bellyUp": (0.25, (0, 0.0, 0.22), 1.10, 35, 40),
+    "scratch": (0.30, (0, -0.02, 0.45), 1.25, 60, 8),
+    "peek": (0.10, (0, -0.05, 0.24), 0.95, 20, 25),
+    "lie": (0.0, (0, -0.03, 0.20), 1.05, 20, 25),
+    "curl": (0.5, (0, -0.03, 0.18), 1.05, 20, 25),
 }
 
 

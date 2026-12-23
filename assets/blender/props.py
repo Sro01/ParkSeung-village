@@ -804,6 +804,10 @@ def build_bench_wood(k):
         p.box((2.0, 0.05, 0.12), (0, 0.26, z), "wood_light")
 
 
+SWING_PIVOT_Z = 2.38  # packages/shared의 SWING_PIVOT_Y
+SWING_ROPE_X = 0.40   # 앉은 주민의 몸통(반폭 0.31)이 줄에 닿지 않는 폭
+
+
 def build_swing(k):
     p = k.body
     leg, bar = "#3f5fae", "#2b3e7a"
@@ -812,10 +816,14 @@ def build_swing(k):
             p.beam((x, y, 0.0), (x, 0, 2.4), 0.12, leg)
         p.box((0.2, 1.4, 0.1), (x, 0, 0.9), leg)
     p.box((4.0, 0.14, 0.14), (0, 0, 2.43), bar)
-    for x, seat in ((-0.9, "#d32f2f"), (0.9, "#fbc02d")):
-        for dx in (-0.24, 0.24):
-            p.beam((x + dx, 0, 2.38), (x + dx, 0, 0.5), 0.025, "gray")
-        p.box((0.54, 0.24, 0.05), (x, 0, 0.48), seat)
+    # 앉는 판과 줄은 화면에서 따로 흔들리므로 매달린 축을 원점으로 한 메시로 나눈다(자리 순서 = PROP_SEATS)
+    for i, (x, seat) in enumerate(((-0.9, "#d32f2f"), (0.9, "#fbc02d"))):
+        s = Part()
+        for dx in (-SWING_ROPE_X, SWING_ROPE_X):
+            s.beam((dx, 0, 0), (dx, 0, 0.5 - SWING_PIVOT_Z), 0.025, "gray")
+        s.box((SWING_ROPE_X * 2 + 0.06, 0.30, 0.05), (0, 0, 0.48 - SWING_PIVOT_Z), seat)
+        obj = s.to_object(f"swing_seat{i}", k.mats["body"], k.node)
+        obj.location = (x, 0, SWING_PIVOT_Z)
 
 
 def build_seesaw(k):
