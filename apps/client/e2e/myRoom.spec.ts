@@ -446,6 +446,8 @@ test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같
   await expect(houseButton(b.page, buy)).toBeDisabled();
   await expect(b.page.getByText('씅코인 97개가 더 필요해요')).toBeVisible();
   await shot(b.page, 'not-enough-coin');
+  // 이웃을 따라온 씅질이가 문 앞에 머물면 집주인의 집 버튼을 가로챈다
+  await walkFar(b.page, 'parkseung', { x: 40, z: 20 });
 
   expect(await platesOf(b.page)).toBe(0);
 
