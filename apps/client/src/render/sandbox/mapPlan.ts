@@ -8,7 +8,7 @@ import {
   type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
-import { PROP_CAMERA_BLOCK } from './cameraBlock';
+import { PROP_FADES } from './propFades';
 
 /** 같은 kind가 이만큼 이상이면 InstancedMesh 한 개로, 아니면 정적 병합 메시에 넣는다 */
 export const INSTANCE_MIN_COUNT = 8;
@@ -213,8 +213,7 @@ export function planPropBatches(
   const instanced: PropBatches['instanced'] = [];
   const merged: MapProp[] = [];
   for (const [kind, list] of byKind) {
-    if (list.length >= minInstances || PROP_CAMERA_BLOCK[kind] === 'fade')
-      instanced.push({ kind, props: list });
+    if (list.length >= minInstances || PROP_FADES[kind]) instanced.push({ kind, props: list });
     else merged.push(...list);
   }
   return { instanced, merged, portal };

@@ -61,7 +61,6 @@ import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './r
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
-  createCameraOccluder,
   entranceNear,
   floatsNear,
   portalNear,
@@ -151,7 +150,6 @@ const SOUND_NEAR_M = 10;
 const TURN_TAU_MS = 70;
 const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
-const CAMERA_RETURN_TAU_MS = 350;
 const SPEED_TAU_MS = 120;
 // 처음 카메라가 바라볼 방향: 박승마을은 입구에서 광장(동쪽), 101동은 로비에서 놀이터(북쪽), 마이룸은 문에서 방 안(북쪽)
 const START_YAW: Readonly<Record<MapId, number>> = {
@@ -237,7 +235,6 @@ export async function createSandbox(
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
   const floatLayer = createFloatLayer(camera, hooks.floatEl);
-  const occluder = createCameraOccluder(map);
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAMERA_HEIGHT,
@@ -290,9 +287,6 @@ export async function createSandbox(
   const dir = { x: 0, z: 0 };
   const pose = { x: 0, z: 0, ry: 0 };
   const focus = { x: 0, y: 0, z: 0 };
-  const eye = { x: 0, y: 0, z: 0 };
-  const back = { x: 0, y: 0, z: 0 };
-  let cameraDistance = Math.min(zoom.distance, maxDistance);
   const catPos = { x: 0, z: 0 };
   const minimapOthers: Vec2[] = [];
   const minimapFrame = {
@@ -754,20 +748,7 @@ export async function createSandbox(
     // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
     zoom.update(cutscene ? 1 : zoomFactor, dt);
     rig.height = zoom.height;
-    // 가로등·벤치처럼 반투명해지지 않는 소품이 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
-    const flat = Math.cos(rig.pitch);
-    back.x = Math.sin(rig.yaw) * flat;
-    back.y = Math.sin(rig.pitch);
-    back.z = Math.cos(rig.yaw) * flat;
-    eye.x = focus.x;
-    eye.y = focus.y + rig.height;
-    eye.z = focus.z;
-    const clear = occluder.clearDistance(eye, back, Math.min(zoom.distance, maxDistance));
-    cameraDistance =
-      clear < cameraDistance
-        ? clear
-        : cameraDistance + (clear - cameraDistance) * (1 - Math.exp(-dt / CAMERA_RETURN_TAU_MS));
-    rig.distance = cameraDistance;
+    rig.distance = Math.min(zoom.distance, maxDistance);
     // 반전 연출 동안은 연출이 카메라를 쥔다
     if (cutscene) {
       if (cutscene.run.update(dt)) endCutscene();
@@ -946,7 +927,7 @@ interface SandboxProbe {
   /** 서버가 아는 내 자리(SeatSpot.key) */
   seat: string | null;
   floats: readonly FloatSpot[];
-  /** 핀치·휠로 고른 카메라 거리(가림 보정 전) */
+  /** 핀치·휠로 고른 카메라 거리 */
   cameraDistance: number;
   /** 지금 반투명한 소품 수 */
   ghosts: number;

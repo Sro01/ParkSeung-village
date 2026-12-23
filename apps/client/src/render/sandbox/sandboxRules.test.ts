@@ -14,7 +14,6 @@ import {
   ENTRANCE_RADIUS,
   INTERACTION_CLIPS,
   canStand,
-  createCameraOccluder,
   entranceNear,
   floatsNear,
   portalNear,
@@ -128,35 +127,6 @@ describe('wailIntervalMs', () => {
     expect(wailIntervalMs(30_000, r)).toBeGreaterThan(wailIntervalMs(0, r));
     expect(wailIntervalMs(60_000, r)).toBeGreaterThan(wailIntervalMs(30_000, r));
     expect(wailIntervalMs(120_000, r)).toBe(wailIntervalMs(60_000, r));
-  });
-});
-
-describe('createCameraOccluder', () => {
-  const occ = createCameraOccluder(map);
-
-  it('트인 도로에서는 원하는 거리 그대로', () => {
-    // 도로 가운데에서 서쪽(뒤)으로 6m
-    expect(occ.clearDistance({ x: 40, y: 1.3, z: 20 }, { x: -1, y: 0.3, z: 0 }, 6)).toBeCloseTo(6);
-  });
-
-  it('반투명해지는 집·나무·아치·전광판은 카메라를 당기지 않는다', () => {
-    const north = { x: 0, y: 0.3, z: -0.95 };
-    expect(occ.clearDistance({ x: 14.5, y: 1.3, z: 12.4 }, north, 6)).toBe(6);
-    expect(occ.clearDistance({ x: 12.5, y: 1.3, z: 16.5 }, north, 6)).toBe(6);
-    const west = { x: -0.95, y: 0.31, z: 0 };
-    expect(occ.clearDistance({ x: 10.5, y: 1.3, z: 21 }, west, 6.5)).toBe(6.5);
-    expect(occ.clearDistance({ x: 97, y: 1.3, z: 20 }, west, 6.5)).toBe(6.5);
-  });
-
-  it('반투명해지지 않는 소품 앞에서는 당긴다', () => {
-    // 가로등(20.5, 15.5) 남쪽에서 북쪽으로 카메라를 뺀다
-    const lamp = occ.clearDistance({ x: 20.5, y: 1.3, z: 18 }, { x: 0, y: 0.3, z: -0.95 }, 6);
-    expect(lamp).toBeLessThan(2.5);
-    expect(lamp).toBeGreaterThanOrEqual(0.8);
-    // 101동 기둥(18.5, 50.5) 동쪽에서 서쪽으로
-    const dong101 = createCameraOccluder(MAPS.dong101);
-    const pillar = dong101.clearDistance({ x: 21, y: 1.3, z: 50.5 }, { x: -0.95, y: 0.3, z: 0 }, 6);
-    expect(pillar).toBeLessThan(2.5);
   });
 });
 

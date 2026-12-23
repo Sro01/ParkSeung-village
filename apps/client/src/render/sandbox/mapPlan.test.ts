@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAPS, groundHeight, type Surface } from '@psv/shared';
-import { PROP_CAMERA_BLOCK } from './cameraBlock';
+import { PROP_FADES } from './propFades';
 import {
   INSTANCE_MIN_COUNT,
   PORTAL_PROP_KINDS,
@@ -103,7 +103,7 @@ describe('planPropBatches', () => {
     expect(instanced.get('lamp')).toBe(17);
     expect(instanced.get('flowerbed')).toBe(11);
     for (const [kind, n] of instanced)
-      if (PROP_CAMERA_BLOCK[kind] !== 'fade') expect(n).toBeGreaterThanOrEqual(INSTANCE_MIN_COUNT);
+      if (!PROP_FADES[kind]) expect(n).toBeGreaterThanOrEqual(INSTANCE_MIN_COUNT);
     expect(new Set(plan.merged.map((p) => p.kind))).toEqual(new Set(['bench']));
     expect(plan.portal.map((p) => p.kind)).toEqual(['sign_dong101']);
     expect(plan.merged.some((p) => PORTAL_PROP_KINDS.has(p.kind))).toBe(false);
@@ -115,7 +115,7 @@ describe('planPropBatches', () => {
   it('반투명해질 수 있는 소품은 하나뿐이어도 인스턴싱해 따로 숨길 수 있다', () => {
     for (const map of Object.values(MAPS)) {
       const plan = planPropBatches(map.props);
-      expect(plan.merged.filter((p) => PROP_CAMERA_BLOCK[p.kind] === 'fade')).toEqual([]);
+      expect(plan.merged.filter((p) => PROP_FADES[p.kind])).toEqual([]);
     }
     const one = planPropBatches([{ kind: 'house_a', at: { x: 5, z: 5 }, rotY: 0 }]);
     expect(one.instanced.map((b) => b.kind)).toEqual(['house_a']);

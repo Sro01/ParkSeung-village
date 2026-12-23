@@ -1,5 +1,4 @@
 import {
-  Box3,
   BoxGeometry,
   Group,
   InstancedMesh,
@@ -8,10 +7,10 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   Texture,
-  Vector3,
   type Material,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { createBlocker } from './occlusion';
 import {
   FADED_OPACITY,
   MAX_GHOSTS,
@@ -27,7 +26,7 @@ const BEHIND = { x: 0, y: 3, z: -10 };
 const CLEAR = { x: 0, y: 3, z: 10 };
 
 const boxAt = (z: number) =>
-  new Box3().setFromCenterAndSize(new Vector3(0, 2, z), new Vector3(4, 4, 0.2));
+  createBlocker(new BoxGeometry(4, 4, 0.2), new Matrix4().makeTranslation(0, 2, z));
 
 /** z = -1, -1.5, … 에 count개가 한 InstancedMesh로 늘어선 소품들 */
 function row(count: number) {
@@ -40,7 +39,7 @@ function row(count: number) {
     const z = -1 - i * 0.5;
     const m = new Matrix4().makeRotationY(0.3 + i).setPosition(0.1, 0.7, z);
     mesh.setMatrixAt(i, m);
-    return { parent: root, shape: [boxAt(z)], parts: [instancePart(mesh, i, m)] };
+    return { parent: root, blockers: [boxAt(z)], parts: [instancePart(mesh, i, m)] };
   });
   return { root, mesh, geometry, material, targets };
 }
@@ -141,7 +140,7 @@ describe('createPropFader', () => {
     deco.add(body);
     deco.visible = false;
     const fader = createPropFader([
-      { parent: deco, shape: [boxAt(-5)], parts: [meshPart(body, false)] },
+      { parent: deco, blockers: [boxAt(-5)], parts: [meshPart(body, false)] },
     ]);
     fader.update(200, BEHIND, FEET);
     expect(fader.ghostCount).toBe(0);

@@ -1,12 +1,5 @@
-import {
-  PROP_FOOTPRINTS,
-  groundHeight,
-  type MapDef,
-  type MapProp,
-  type PropKind,
-} from '@psv/shared';
-import { Box3, Matrix4, Ray, Vector3 } from 'three';
-import { UPWARD_CONE } from './cameraBlock';
+import type { Matrix4 } from 'three';
+import { Ray, Vector3, type Box3, type BufferGeometry } from 'three';
 
 interface Point {
   x: number;
@@ -14,105 +7,99 @@ interface Point {
   z: number;
 }
 
-const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) =>
-  new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1));
-
-/** 발자국 상자 하나로는 안 맞는 소품의 실제 모양(소품 기준 좌표). 아치 밑이나 나뭇가지 아래로 보일 때는 가린 것이 아니다 */
-const PROP_SHAPES: Partial<Record<PropKind, readonly Box3[]>> = {
-  gate_arch: [
-    box(-7, 2.7, -0.5, 7, 5.5, 0.5),
-    box(-7, 0, -0.5, -6, 2.7, 0.5),
-    box(6, 0, -0.5, 7, 2.7, 0.5),
-  ],
-  minigame_gate: [
-    box(-1.5, 2.3, -0.45, 1.5, 3.2, 0.45),
-    box(-1.5, 0, -0.45, -1.1, 2.3, 0.45),
-    box(1.1, 0, -0.45, 1.5, 2.3, 0.45),
-  ],
-  // 몸통과 문 위 차양. 차양까지 한 상자로 묶으면 앞벽에 붙어 선 캐릭터가 상자 안에 들어간다
-  house_c: [box(-3.5, 0, -3.5, 3.5, 7.5, 3.5), box(-0.9, 2.5, 3.5, 0.9, 2.7, 3.76)],
-  apt_101: [box(-20.3, 0, -6.5, 20.3, 45, 6.5), box(-3, 2.9, 6.5, 3, 3.3, 8)],
-  pavilion: [box(-3.3, 2.3, -2.8, 3.3, 3.6, 2.8)],
-  tree: [box(-1.2, 1.6, -1.2, 1.2, 4.5, 1.2), box(-0.25, 0, -0.25, 0.25, 1.6, 0.25)],
-  pine: [box(-1.2, 2, -1.2, 1.2, 7, 1.2), box(-0.25, 0, -0.25, 0.25, 2, 0.25)],
-};
-
-/** 발전도 장식(deco_N)이 시선을 가리는 모양. 빈 목록 = 작거나 납작해서 가리지 않는다. 장식은 모두 반투명으로 다룬다 */
-export const DECORATION_SHAPES: Readonly<Record<string, readonly Box3[]>> = {
-  deco_0: [box(-0.6, 0, -0.6, 0.6, 1.75, 0.6)],
-  deco_1: [],
-  deco_2: [box(-0.2, 3.4, -4.2, 0.2, 5.1, 4.2)],
-  deco_3: [box(-0.1, 4, -0.25, 1.7, 5.8, 0.25)],
-  deco_4: [],
-  // 전광판 위에 얹힌 왕관: 전광판이 반투명해질 때 혼자 떠 보이지 않게 전광판까지 덮는다
-  deco_5: [box(-0.5, 0, -4, 0.5, 7.7, 4)],
-  deco_6: [box(-0.7, 0, -0.7, 0.7, 3.8, 0.7)],
-  deco_7: [],
-  deco_8: [box(-1.3, 0, -0.45, 1.55, 2.2, 0.45)],
-  deco_9: [box(-0.87, 0, -0.6, 0.82, 2.95, 0.6)],
-};
-
-/** 맵에 놓인 소품이 시선을 가리는 상자들(월드 좌표) */
-export function propShape(map: MapDef, prop: MapProp): Box3[] {
-  const { w, d, h } = PROP_FOOTPRINTS[prop.kind];
-  const local = PROP_SHAPES[prop.kind] ?? [box(-w / 2, 0, -d / 2, w / 2, h, d / 2)];
-  const place = new Matrix4()
-    .makeRotationY(prop.rotY)
-    .setPosition(prop.at.x, groundHeight(map, prop.at), prop.at.z);
-  return local.map((b) => b.clone().applyMatrix4(place));
+/** 시선을 막는 메시 하나. 실제 면으로 잰다 */
+export interface Blocker {
+  readonly box: Box3;
+  readonly triangles: Float32Array;
+  readonly toLocal: Matrix4;
 }
 
-const HEAD_Y = 1.5;
-const CHEST_Y = 1;
-const SHIN_Y = 0.4;
-// 몸 반지름(0.25)보다 조금 좁게: 벽에 붙어 선 캐릭터의 어깨가 벽 상자에 닿지 않게
-const HALF_BODY = 0.2;
+const trianglesOf = new WeakMap<BufferGeometry, Float32Array>();
 
-export interface SightLines {
-  /** 카메라에서 캐릭터(feet = 발밑)의 머리·정강이·양어깨로 가는 시선을 잡는다 */
+function readTriangles(geometry: BufferGeometry): Float32Array {
+  const cached = trianglesOf.get(geometry);
+  if (cached) return cached;
+  const pos = geometry.getAttribute('position');
+  const { index } = geometry;
+  const count = index ? index.count : pos.count;
+  const out = new Float32Array(count * 3);
+  const p = new Vector3();
+  for (let i = 0; i < count; i++)
+    p.fromBufferAttribute(pos, index ? index.getX(i) : i).toArray(out, i * 3);
+  trianglesOf.set(geometry, out);
+  return out;
+}
+
+/** world = 메시의 월드 변환(움직이지 않는다) */
+export function createBlocker(geometry: BufferGeometry, world: Matrix4): Blocker {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box) throw new Error('지오메트리에 좌표가 없다');
+  return {
+    box: box.clone(),
+    triangles: readTriangles(geometry),
+    toLocal: world.clone().invert(),
+  };
+}
+
+// 머리·가슴·허리·정강이 높이마다 왼쪽·가운데·오른쪽. 몸 반지름(0.25)보다 조금 좁다
+const BODY_ROWS = [1.55, 1.2, 0.8, 0.4] as const;
+const BODY_COLUMNS = [-0.2, 0, 0.2] as const;
+export const BODY_POINTS = BODY_ROWS.length * BODY_COLUMNS.length;
+
+export interface BodySight {
+  /** 카메라에서 캐릭터(feet = 발밑)의 몸 곳곳으로 가는 시선을 잡는다 */
   aim(eye: Point, feet: Point): void;
-  /** 시선 하나라도 상자에 걸리는가 */
-  blockedBy(shape: readonly Box3[]): boolean;
+  /** 가려진 몸의 점 수. limit에 닿으면 그만 센다 */
+  hiddenBy(blockers: readonly Blocker[], limit?: number): number;
 }
 
-export function createSightLines(): SightLines {
-  const lines = Array.from({ length: 5 }, () => ({ ray: new Ray(), length: 0 }));
+export function createBodySight(): BodySight {
+  const eye = new Vector3();
+  const points = Array.from({ length: BODY_POINTS }, () => new Vector3());
+  const ray = new Ray();
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
   const hit = new Vector3();
-  let used = 0;
 
-  const add = (eye: Point, lift: number, x: number, y: number, z: number) => {
-    const line = lines[used++];
-    if (!line) return;
-    const { origin, direction } = line.ray;
-    origin.set(eye.x, eye.y + lift, eye.z);
-    direction.set(x, y, z).sub(origin);
-    line.length = direction.length();
-    direction.normalize();
+  const blocked = (point: Vector3, { box, triangles, toLocal }: Blocker): boolean => {
+    ray.origin.copy(eye).applyMatrix4(toLocal);
+    ray.direction.copy(point).applyMatrix4(toLocal).sub(ray.origin);
+    const length = ray.direction.length();
+    ray.direction.normalize();
+    if (!ray.intersectsBox(box)) return false;
+    for (let i = 0; i < triangles.length; i += 9) {
+      a.fromArray(triangles, i);
+      b.fromArray(triangles, i + 3);
+      c.fromArray(triangles, i + 6);
+      // 양면으로 본다: 카메라가 집 안에 들어가도 벽 안쪽 면이 가린 것으로 잡힌다
+      if (ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(ray.origin) < length)
+        return true;
+    }
+    return false;
   };
 
   return {
-    aim(eye, feet) {
-      const dx = feet.x - eye.x;
-      const dz = feet.z - eye.z;
+    aim(from, feet) {
+      eye.set(from.x, from.y, from.z);
+      const dx = feet.x - from.x;
+      const dz = feet.z - from.z;
       const flat = Math.hypot(dx, dz);
-      const sx = flat > 1e-6 ? (dz / flat) * HALF_BODY : 0;
-      const sz = flat > 1e-6 ? (-dx / flat) * HALF_BODY : 0;
-      used = 0;
-      add(eye, 0, feet.x, feet.y + HEAD_Y, feet.z);
-      add(eye, 0, feet.x, feet.y + SHIN_Y, feet.z);
-      add(eye, 0, feet.x + sx, feet.y + CHEST_Y, feet.z + sz);
-      add(eye, 0, feet.x - sx, feet.y + CHEST_Y, feet.z - sz);
-      add(eye, flat * UPWARD_CONE, feet.x, feet.y + HEAD_Y, feet.z);
+      const sx = flat > 1e-6 ? dz / flat : 0;
+      const sz = flat > 1e-6 ? -dx / flat : 0;
+      let i = 0;
+      for (const y of BODY_ROWS)
+        for (const side of BODY_COLUMNS)
+          points[i++]?.set(feet.x + sx * side, feet.y + y, feet.z + sz * side);
     },
-    blockedBy(shape) {
-      for (const b of shape) {
-        for (const { ray, length } of lines) {
-          // 카메라가 소품 안에 들어간 경우. intersectBox는 이때 빠져나가는 점을 준다
-          if (b.containsPoint(ray.origin)) return true;
-          if (ray.intersectBox(b, hit) && hit.distanceTo(ray.origin) <= length) return true;
-        }
+    hiddenBy(blockers, limit = BODY_POINTS) {
+      let hidden = 0;
+      for (const p of points) {
+        if (blockers.some((blocker) => blocked(p, blocker))) hidden++;
+        if (hidden >= limit) break;
       }
-      return false;
+      return hidden;
     },
   };
 }

@@ -36,10 +36,10 @@ import {
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
-import { PROP_CAMERA_BLOCK } from './cameraBlock';
+import { PROP_FADES } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
-import { DECORATION_SHAPES, propShape } from './occlusion';
 import {
+  blockersOf,
   createPropFader,
   instancePart,
   meshPart,
@@ -485,7 +485,7 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
   propMat.name = 'PropColorLambert';
   const batches = planPropBatches(map.props);
   const fadeParts: FadeParts = new Map(
-    map.props.filter((p) => PROP_CAMERA_BLOCK[p.kind] === 'fade').map((p) => [p, []]),
+    map.props.filter((p) => PROP_FADES[p.kind]).map((p) => [p, []]),
   );
   const merged = mergeBodies(gltf, map, batches.merged, propMat);
   if (merged) root.add(merged);
@@ -505,9 +505,10 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
   // 포털: 표지판(몸통·글자)과 바닥 표시를 한 그룹으로 켜고 끈다
   const portalGroup = new Group();
   portalGroup.name = 'Portal';
-  const portalBody = mergeBodies(gltf, map, batches.portal, propMat);
-  if (portalBody) portalGroup.add(portalBody);
-  for (const p of batches.portal) placeFaces(gltf, map, p, faces, portalGroup, fadeParts);
+  for (const p of batches.portal) {
+    portalGroup.add(...instanceBodies(gltf, map, p.kind, [p], propMat, fadeParts));
+    placeFaces(gltf, map, p, faces, portalGroup, fadeParts);
+  }
 
   const markerGeo = markerGeometry();
   const entranceMat = markerMaterial(ENTRANCE_COLOR);
@@ -533,11 +534,10 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
   portalGroup.visible = false;
   root.add(portalGroup);
 
-  const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => ({
-    parent: root,
-    shape: propShape(map, prop),
-    parts,
-  }));
+  const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => {
+    const parent = batches.portal.includes(prop) ? portalGroup : root;
+    return { parent, blockers: blockersOf(parent, parts), parts };
+  });
 
   // 장식: glb 노드를 복제해 자리에 두고 숨겨 둔다(몸통 재질만 Lambert로 바꾼다)
   const decorations = new Map<string, Object3D>();
@@ -555,11 +555,13 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
     deco.position.set(at.x, groundHeight(map, at), at.z);
     deco.visible = false;
     decorations.set(def.id, deco);
-    fadeTargets.push({
-      parent: deco,
-      shape: (DECORATION_SHAPES[def.id] ?? []).map((b) => b.clone().translate(deco.position)),
-      parts: childMeshes(deco).map((child) => meshPart(child, isSignFaceNode(child.name))),
-    });
+    const parts = childMeshes(deco).map((child) => meshPart(child, isSignFaceNode(child.name)));
+    const blockers = blockersOf(deco, parts);
+    // 전광판 위에 얹힌 왕관은 전광판이 옅어질 때 같이 옅어져야 혼자 떠 보이지 않는다
+    if (def.id === 'deco_5')
+      for (const [prop, own] of fadeParts)
+        if (prop.kind === 'billboard') blockers.push(...blockersOf(root, own));
+    fadeTargets.push({ parent: deco, blockers, parts });
     decoGroup.add(deco);
   }
   root.add(decoGroup);

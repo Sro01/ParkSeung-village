@@ -24,11 +24,7 @@ import {
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
 import { CAT_URL, CAT_VIEW_SCALE } from '@/render/sandbox/catView';
 import { buildMap, type MapView } from '@/render/sandbox/mapBuilder';
-import {
-  createCameraOccluder,
-  stepPlayer,
-  type CameraOccluder,
-} from '@/render/sandbox/sandboxRules';
+import { stepPlayer } from '@/render/sandbox/sandboxRules';
 import { hudFrame, setHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useProgressStore } from '@/store/progress';
@@ -50,7 +46,6 @@ import {
 const map = MAPS.parkseung;
 const CAMERA_HEIGHT = 1.3;
 const CAMERA_PITCH = 0.32;
-const CAMERA_RETURN_TAU_MS = 350;
 const TURN_TAU_MS = 70;
 const SPEED_TAU_MS = 120;
 const GO_SHOW_MS = 600;
@@ -99,8 +94,6 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   const pos = { ...(opts.startAt ?? FIND_START) };
   const next = { x: 0, z: 0 };
   const focus = { x: 0, y: 0, z: 0 };
-  const eye = { x: 0, y: 0, z: 0 };
-  const back = { x: 0, y: 0, z: 0 };
 
   let engine: Engine | null = null;
   let input: ActionStream | null = null;
@@ -113,7 +106,6 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   let current: AnimationAction | null = null;
   let rig: FollowCamera | null = null;
   let zoom: CameraZoom | null = null;
-  let occluder: CameraOccluder | null = null;
   let lights: Object3D | null = null;
   let camera: PerspectiveCamera | null = null;
   let offAct: (() => void) | null = null;
@@ -121,7 +113,6 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
 
   let ry = Math.PI / 2;
   let speed = 0;
-  let cameraDistance = 0;
   let goShownMs = 0;
   let captionMs = 0;
   let foundHoldMs = 0;
@@ -196,7 +187,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   };
 
   const syncScene = (dtMs: number) => {
-    if (!me || !rig || !zoom || !occluder || !camera || !input || !lights) return;
+    if (!me || !rig || !zoom || !camera || !input || !lights) return;
     const delta = input.cameraDelta;
     zoom.update(input.zoom, dtMs);
     rig.height = zoom.height;
@@ -219,20 +210,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
     focus.x = target.x;
     focus.y = 0;
     focus.z = target.z;
-    // 가로등·벤치처럼 반투명해지지 않는 소품이 나와 카메라 사이에 오면 카메라를 그 앞으로 당긴다
-    const flat = Math.cos(rig.pitch);
-    back.x = Math.sin(rig.yaw) * flat;
-    back.y = Math.sin(rig.pitch);
-    back.z = Math.cos(rig.yaw) * flat;
-    eye.x = target.x;
-    eye.y = rig.height;
-    eye.z = target.z;
-    const clear = occluder.clearDistance(eye, back, zoom.distance);
-    cameraDistance =
-      clear < cameraDistance
-        ? clear
-        : cameraDistance + (clear - cameraDistance) * (1 - Math.exp(-dtMs / CAMERA_RETURN_TAU_MS));
-    rig.distance = cameraDistance;
+    rig.distance = zoom.distance;
     rig.update(focus, dtMs, delta);
     lights.rotation.y = rig.yaw;
     mapView?.fader.update(dtMs, camera.position, focus);
@@ -311,14 +289,12 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
         },
         CAMERA_HEIGHT,
       );
-      cameraDistance = zoom.distance;
       rig = createFollowCamera(camera, {
-        distance: cameraDistance,
+        distance: zoom.distance,
         height: zoom.height,
         pitch: CAMERA_PITCH,
         yaw: -Math.PI / 2,
       });
-      occluder = createCameraOccluder(map);
       rig.snap({ x: pos.x, y: 0, z: pos.z });
       me.setLocomotion(0);
       me.root.position.set(pos.x, 0, pos.z);
@@ -388,7 +364,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       mixer = null;
       actions.clear();
       current = null;
-      me = mapView = root = cat = rig = zoom = occluder = lights = camera = input = null;
+      me = mapView = root = cat = rig = zoom = lights = camera = input = null;
       if (engine) {
         engine.scene.background = null;
         engine.scene.fog = null;

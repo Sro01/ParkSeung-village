@@ -4,6 +4,7 @@ import {
   PARKSEUNG_PROP_KINDS,
   PROP_FOOTPRINTS,
   VILLAGE_DECORATIONS,
+  groundHeight,
   type MapDef,
 } from '@psv/shared';
 import {
@@ -19,9 +20,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GLTF } from '../assets';
 import { markShared } from '../dispose';
 import type { Engine } from '../engine';
-import { PROP_CAMERA_BLOCK } from './cameraBlock';
+import { PROP_FADES } from './propFades';
 import { buildMap } from './mapBuilder';
-import { propShape } from './occlusion';
 
 const gltf = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('../assets', () => ({
@@ -73,11 +73,11 @@ const ghosts = (root: Group) => root.getObjectsByProperty('name', 'PropGhost');
 function across(map: MapDef, index: number) {
   const prop = map.props[index];
   if (!prop) throw new Error('소품이 없다');
-  const c = propShape(map, prop)[0]?.clone();
-  if (!c) throw new Error('모양이 없다');
-  const x = (c.min.x + c.max.x) / 2;
-  const y = (c.min.y + c.max.y) / 2;
-  return { eye: { x: x - 0.01, y, z: c.min.z - 0.05 }, feet: { x, y: y - 1, z: c.max.z + 0.05 } };
+  const { w, d, h } = PROP_FOOTPRINTS[prop.kind];
+  const { x, z } = prop.at;
+  const y = groundHeight(map, prop.at) + h / 2;
+  const half = (Math.abs(Math.cos(prop.rotY)) * d + Math.abs(Math.sin(prop.rotY)) * w) / 2 + 0.05;
+  return { eye: { x: x - 0.01, y, z: z - half }, feet: { x, y: y - 1, z: z + half } };
 }
 
 beforeEach(() => {
@@ -91,10 +91,11 @@ it.each([MAPS.parkseung, MAPS.dong101])(
   '$id: 반투명 대상 소품은 모두 유령이 되었다가 원래대로 돌아온다',
   async (map) => {
     const view = await buildMap(engine, map);
+    view.setPortalVisible(true);
     const before = matrices(view.root);
     let checked = 0;
     map.props.forEach((prop, i) => {
-      if (PROP_CAMERA_BLOCK[prop.kind] !== 'fade') return;
+      if (!PROP_FADES[prop.kind]) return;
       const { eye, feet } = across(map, i);
       view.fader.update(200, eye, feet);
       expect(view.fader.ghostCount, `${prop.kind} ${i}`).toBeGreaterThan(0);

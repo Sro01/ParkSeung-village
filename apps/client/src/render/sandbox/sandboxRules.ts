@@ -8,9 +8,7 @@ import {
 } from '@psv/game-core';
 import {
   furnitureCenter,
-  PROP_FOOTPRINTS,
   STATUE_RADIUS,
-  groundHeight,
   isWalkable,
   type CatMood,
   type ExclusiveInteractionId,
@@ -24,7 +22,6 @@ import {
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
-import { PROP_CAMERA_BLOCK, UPWARD_CONE } from './cameraBlock';
 
 /** 주민 몸 반지름(m). 서버는 점으로 검사하므로 이만큼 넉넉히 막으면 서버가 거부할 이동이 없다 */
 export const PLAYER_RADIUS = 0.25;
@@ -275,74 +272,4 @@ const WAIL_MAX_STRETCH = 1.5;
 export function wailIntervalMs(elapsedMs: number, rand: () => number): number {
   const stretch = 1 + (Math.min(elapsedMs, WAIL_FADE_MS) / WAIL_FADE_MS) * WAIL_MAX_STRETCH;
   return (WAIL_BASE_MS + WAIL_JITTER_MS * rand()) * stretch;
-}
-
-// ---- 카메라 가림: 카메라를 당기는 소품(PROP_CAMERA_BLOCK의 pull)의 발자국 칸마다 막는 높이 띠를 두고 시선 선분을 짚어 본다 ----
-
-const SAMPLE_STEP = 0.25;
-const WALL_GAP = 0.35;
-const MIN_CAMERA_DIST = 0.8;
-
-export interface CameraOccluder {
-  /**
-   * focus(머리 높이)에서 dir(단위 벡터) 방향으로 카메라를 maxDist만큼 뺄 때, 소품에 가리지 않는 최대 거리.
-   * 막히면 부딪히는 곳에서 조금 앞, 최소 0.8m
-   */
-  clearDistance(
-    focus: { x: number; y: number; z: number },
-    dir: { x: number; y: number; z: number },
-    maxDist: number,
-  ): number;
-}
-
-export function createCameraOccluder(map: MapDef): CameraOccluder {
-  const w = map.widthCells;
-  const d = map.depthCells;
-  const bottom = new Float32Array(w * d).fill(Infinity);
-  const top = new Float32Array(w * d).fill(-Infinity);
-  const mark = (cx: number, cz: number, lo: number, hi: number) => {
-    if (cx < 0 || cz < 0 || cx >= w || cz >= d) return;
-    const i = cz * w + cx;
-    bottom[i] = Math.min(bottom[i] ?? Infinity, lo);
-    top[i] = Math.max(top[i] ?? -Infinity, hi);
-  };
-  for (const p of map.props) {
-    if (PROP_CAMERA_BLOCK[p.kind] !== 'pull') continue;
-    const fp = PROP_FOOTPRINTS[p.kind];
-    const lo = groundHeight(map, p.at);
-    const hi = lo + fp.h;
-    // 발자국 사각형(90도 단위 회전)이 걸치는 칸
-    const sideways = Math.abs(Math.round(p.rotY / (Math.PI / 2))) % 2 === 1;
-    const hw = (sideways ? fp.d : fp.w) / 2;
-    const hd = (sideways ? fp.w : fp.d) / 2;
-    const s = map.cellSize;
-    for (
-      let cz = Math.floor((p.at.z - hd) / s + 1e-6);
-      cz < Math.ceil((p.at.z + hd) / s - 1e-6);
-      cz++
-    )
-      for (
-        let cx = Math.floor((p.at.x - hw) / s + 1e-6);
-        cx < Math.ceil((p.at.x + hw) / s - 1e-6);
-        cx++
-      )
-        mark(cx, cz, lo, hi);
-  }
-
-  return {
-    clearDistance(focus, dir, maxDist) {
-      for (let t = SAMPLE_STEP; t <= maxDist; t += SAMPLE_STEP) {
-        const x = focus.x + dir.x * t;
-        const z = focus.z + dir.z * t;
-        const cx = Math.floor(x / map.cellSize);
-        const cz = Math.floor(z / map.cellSize);
-        if (cx < 0 || cz < 0 || cx >= w || cz >= d) continue;
-        const i = cz * w + cx;
-        const y = focus.y + dir.y * t;
-        if (y + t * UPWARD_CONE >= (bottom[i] ?? Infinity) && y <= (top[i] ?? -Infinity))
-          return Math.max(MIN_CAMERA_DIST, t - WALL_GAP);
-      }
-      return maxDist;
-    },
-  };
 }

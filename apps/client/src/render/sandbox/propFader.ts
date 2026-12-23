@@ -1,13 +1,12 @@
 import {
   Matrix4,
   Mesh,
-  type Box3,
   type BufferGeometry,
   type InstancedMesh,
   type Material,
   type Object3D,
 } from 'three';
-import { createSightLines } from './occlusion';
+import { createBlocker, createBodySight, type Blocker } from './occlusion';
 
 export const FADED_OPACITY = 0.3;
 /** 동시에 반투명할 수 있는 소품 수. 넘치면 되돌아가던 것을 바로 되돌려 자리를 내고, 그래도 없으면 불투명한 채로 둔다 */
@@ -16,6 +15,10 @@ const FADE_MS = 150;
 const JUDGE_MS = 100;
 // 나무 사이를 걸을 때 깜빡이지 않게, 이만큼 이어서 가리지 않아야 되돌린다
 const CLEAR_JUDGES = 2;
+// 몸의 점 12개 가운데 이만큼(머리 전체, 또는 몸을 세로로 가르는 줄기) 가려져야 옅어진다
+const HIDDEN_POINTS = 3;
+// 경계에서 깜빡이지 않게, 옅어진 것은 이보다 덜 가려야 되돌린다
+const KEEP_POINTS = 2;
 // 유령은 다른 반투명(그림자·입구 표시)을 다 그린 뒤에 덧그린다. 글자 면이 먼저 깊이를 써서 뒤의 몸통과 두 겹이 되지 않는다
 const FACE_ORDER = 10;
 const BODY_ORDER = 11;
@@ -36,8 +39,8 @@ export interface FadePart {
 export interface FadeTarget {
   /** 유령을 붙일 곳. 숨겨져 있으면 가리는 것으로 보지 않는다 */
   readonly parent: Object3D;
-  /** 시선을 가리는 상자들(월드 좌표) */
-  readonly shape: readonly Box3[];
+  /** 이것이 캐릭터를 가리면 옅어진다 */
+  readonly blockers: readonly Blocker[];
   readonly parts: readonly FadePart[];
 }
 
@@ -81,6 +84,14 @@ export function meshPart(mesh: Mesh, flat: boolean): FadePart {
   };
 }
 
+/** 소품의 몸통들(글자 면은 몸통 앞에 붙어 있어 뺀다). parent의 월드 변환은 고정이라고 본다 */
+export function blockersOf(parent: Object3D, parts: readonly FadePart[]): Blocker[] {
+  parent.updateWorldMatrix(true, false);
+  return parts
+    .filter((p) => !p.flat)
+    .map((p) => createBlocker(p.geometry, parent.matrixWorld.clone().multiply(p.matrix)));
+}
+
 interface Slot {
   target: FadeTarget | null;
   wanted: boolean;
@@ -96,12 +107,13 @@ interface Slot {
 
 /** 카메라와 캐릭터 사이의 소품을 원본 대신 반투명한 유령으로 바꿔 그린다 */
 export function createPropFader(targets: readonly FadeTarget[]): PropFader {
-  const sight = createSightLines();
+  const sight = createBodySight();
   const slots: Slot[] = [];
   const depthOnly = new Map<Material, Material>();
   let sinceJudge = JUDGE_MS;
 
-  const blocks = (t: FadeTarget) => t.parent.visible && sight.blockedBy(t.shape);
+  const hides = (t: FadeTarget, points: number) =>
+    t.parent.visible && sight.hiddenBy(t.blockers, points) >= points;
 
   const addGhost = (slot: Slot, target: FadeTarget, part: FadePart, material: Material) => {
     const ghost = new Mesh(part.geometry, material);
@@ -190,11 +202,11 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
   const judge = () => {
     for (const s of slots) {
       if (!s.target) continue;
-      s.clears = blocks(s.target) ? 0 : s.clears + 1;
+      s.clears = hides(s.target, KEEP_POINTS) ? 0 : s.clears + 1;
       s.wanted = s.clears < CLEAR_JUDGES;
     }
     for (const t of targets) {
-      if (isFading(t) || !blocks(t)) continue;
+      if (isFading(t) || !hides(t, HIDDEN_POINTS)) continue;
       const slot = takeSlot();
       if (!slot) return;
       begin(slot, t);
