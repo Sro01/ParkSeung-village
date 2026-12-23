@@ -114,7 +114,6 @@ describe('createHomeMaps', () => {
     expect(isWalkable(maps.cat, onBed)).toBe(true);
     expect(isWalkable(maps.cat, furnitureCenter(shelf))).toBe(false);
     expect(isWalkable(maps.walk, { x: 8, z: 5 })).toBe(true);
-    expect(maps.cat.catSpots['furn_bed:0']).toEqual({ x: 1.5, z: 2.5 });
     expect(perchHeight([bed], onBed)).toBe(0.55);
     expect(perchHeight([bed], { x: 5, z: 5 })).toBe(0);
   });
@@ -124,8 +123,10 @@ describe('createHomeMaps', () => {
     const { walk, cat } = maps;
     maps.setLayout([]);
     expect(isWalkable(walk, furnitureCenter(bed))).toBe(true);
-    expect(Object.keys(cat.catSpots)).toEqual(['middle']);
-    expect(MAPS.myroom.catSpots).toEqual({ middle: { x: 6, z: 4.5 } });
+    const shelf = at('furn_bookshelf', 5, 1);
+    maps.setLayout([shelf]);
+    expect(isWalkable(cat, furnitureCenter(shelf))).toBe(false);
+    expect(isWalkable(MAPS.myroom, furnitureCenter(shelf))).toBe(true);
   });
 
   test('시작 자리는 가구를 놓을 수 없는 문 앞 칸이라 언제나 비어 있다', () => {

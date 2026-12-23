@@ -16,6 +16,7 @@ import { EMPTY_STATUS } from './catFlow';
 import { useHomeStore } from './home';
 import { pressFloat, useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
+import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
 
 vi.mock('@/audio/audio', () => ({ purr: vi.fn() }));
@@ -58,11 +59,16 @@ let net: ReturnType<typeof fakeHandle>;
 const travel = vi.fn();
 let unbind: () => void;
 
+const hud = useSandboxHud.setState;
+const home = useHomeStore.setState;
+const settings = (settingsOpen: boolean) => useSessionStore.setState({ settingsOpen });
+
 beforeEach(() => {
   useProgressStore.setState({
     progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 2 },
   });
-  useSandboxHud.setState({ action: null });
+  useSandboxHud.setState({ action: null, scene: 'ready' });
+  useRoomStore.setState({ status: 'connected' });
   net = fakeHandle();
   travel.mockClear();
   unbind = bindCatFlow(net.handle, travel);
@@ -216,23 +222,66 @@ describe('씅질이 흐름 저장소', () => {
     expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal', map: 'myroom' });
   });
 
-  test('떠 있는 버튼: 앉기는 답을 기다리는 동안 한 번만 보내고, 앉았다 일어나면 다시 보낸다', () => {
+  test('떠 있는 버튼: 누르면 앉기를 보내고, 방을 나가면 비운다', () => {
     const at = { x: 0, y: 0, z: 0 };
     setFloats([
       { key: 'prop:1', kind: 'sit', target: 'prop:1:0', ...at },
       { key: 'prop:2', kind: 'swing', target: 'prop:2:1', ...at },
     ]);
     expect(useSandboxHud.getState().floats.map((f) => f.label)).toEqual(['앉기', '그네 타기']);
-    pressFloat('prop:1');
-    pressFloat('prop:1');
     pressFloat('prop:2');
-    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
-    setSceneStatus({ ...EMPTY_STATUS, seated: true });
-    setSceneStatus(EMPTY_STATUS);
-    pressFloat('prop:2');
-    expect(net.sent.at(-1)).toEqual(['seat', { seat: 'prop:2:1' }]);
+    expect(net.sent).toEqual([['seat', { seat: 'prop:2:1' }]]);
     unbind();
     expect(useSandboxHud.getState().floats).toEqual([]);
+  });
+
+  test.each<[string, () => void, () => void]>([
+    ['메뉴', () => hud({ menuOpen: true }), () => hud({ menuOpen: false })],
+    ['마을 패널', () => hud({ villageOpen: true }), () => hud({ villageOpen: false })],
+    ['가구점', () => home({ shopOpen: true }), () => home({ shopOpen: false })],
+    ['집 목록', () => home({ doorOpen: true }), () => home({ doorOpen: false })],
+    ['설정', () => settings(true), () => settings(false)],
+  ])('%s에 덮인 동안 E키는 떠 있는 버튼도 큰 버튼도 누르지 않는다', (_name, open, close) => {
+    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+    open();
+    pressActKey();
+    pressFloat('prop:1');
+    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
+    pressActKey();
+    expect(net.sent).toEqual([]);
+    expect(travel).not.toHaveBeenCalled();
+    close();
+    pressActKey();
+    expect(travel).toHaveBeenCalledWith('dong101');
+    setSceneStatus(EMPTY_STATUS);
+    pressActKey();
+    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
+  });
+
+  test('채팅·주민 메뉴가 열렸거나 끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
+    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+    const covers: [() => void, () => void][] = [
+      [() => hud({ chatOpen: true }), () => hud({ chatOpen: false })],
+      [
+        () => hud({ playerMenu: { id: 'b', nickname: '츄르셔틀' } }),
+        () => hud({ playerMenu: null }),
+      ],
+      [
+        () => useRoomStore.setState({ status: 'reconnecting' }),
+        () => useRoomStore.setState({ status: 'connected' }),
+      ],
+    ];
+    for (const [open, close] of covers) {
+      open();
+      pressActKey();
+      close();
+    }
+    expect(net.sent).toEqual([]);
+    hud({ chatOpen: true });
+    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
+    pressActKey();
+    hud({ chatOpen: false });
+    expect(travel).toHaveBeenCalledWith('dong101');
   });
 
   test('E키: 큰 버튼이 있으면 그것을, 없으면 가장 가까운 떠 있는 버튼을 누른다', () => {

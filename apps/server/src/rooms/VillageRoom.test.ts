@@ -841,6 +841,49 @@ describe('마이룸', () => {
     expect(g.seat).toBe('');
   });
 
+  test('앉은 사람이 서 있던 곳에 가구를 놓아도 앉아 있고, 일어나면 자리 곁의 빈 칸에서 걷는다', async () => {
+    const code = revealedVillage('home-owner-9');
+    const owner = await enter(code, 'home-owner-9');
+    const guest = await enter(code, 'home-guest-9', { home: homeIdOf('home-owner-9') });
+    const room = serverRoom(owner);
+    let now = Date.now();
+    room.now = () => now;
+    const g = room.state.players.get(guest.sessionId)!;
+    const positions: unknown[] = [];
+    guest.onMessage('position', (p) => positions.push(p));
+    const send = async (c: Client, type: string, message: unknown) => {
+      now += 1000;
+      c.send(type, message);
+      await room.waitForMessage(type);
+    };
+    const layout = (...items: object[]) =>
+      send(owner, 'homeLayout', { layout: items, style: DEFAULT_HOME_STYLE });
+    const sofa = { id: 'furn_sofa', x: 7, z: 1, rot: 0 };
+    const table = { id: 'furn_low_table', x: 8, z: 2, rot: 0 };
+    await layout(sofa);
+    Object.assign(g, { x: 8.5, z: 2.6 });
+    await send(guest, 'seat', { seat: 'furn_sofa:1' });
+    await layout(sofa, table);
+    await sleep(50);
+    expect(g).toMatchObject({ seat: 'furn_sofa:1', x: 7.5, z: 2.5 });
+    expect(positions).toEqual([{ x: 7.5, z: 2.5, ry: g.ry }]);
+
+    await send(guest, 'move', { x: 7.5, z: 2.8, ry: 0 });
+    expect(g.seat).toBe('');
+    expect(g.z).toBeCloseTo(2.8, 3);
+
+    // 둘레가 모두 막히면 앉은 채로 두고, 일어날 때 문 앞에 선다
+    await send(guest, 'seat', { seat: 'furn_sofa:0' });
+    await layout(
+      sofa,
+      { id: 'furn_bed', x: 5, z: 1, rot: 0 },
+      { ...table, x: 7 },
+      { id: 'furn_desk', x: 9, z: 2, rot: 0 },
+      { id: 'furn_plant', x: 10, z: 1, rot: 0 },
+    );
+    expect(g).toMatchObject({ seat: 'furn_sofa:0', ...MAPS.myroom.spawn });
+  });
+
   test('불: 누구나 방 불과 놓인 스탠드·텔레비전만, 치우면 목록에서 빠진다', async () => {
     const code = revealedVillage('home-owner-8');
     const owner = await enter(code, 'home-owner-8');

@@ -38,7 +38,7 @@ export default defineConfig({
       url: baseURL,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { VITE_SERVER_URL: serverURL, VITE_CACHE_DIR: 'node_modules/.vite-e2e' },
+      env: { VITE_SERVER_URL: serverURL, VITE_CACHE_DIR: `node_modules/.vite-e2e-${port}` },
     },
     {
       command: 'pnpm --filter @psv/server exec tsx src/index.ts',

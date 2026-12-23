@@ -12,7 +12,7 @@ import {
   type PlayerProgress,
   type Vec2,
 } from '@psv/shared';
-import { catGrid, guestSpots } from './guestSpots';
+import { catGrid } from './guestSpots';
 import { cellsOf, edgeDistance, walkGrid, type Cells, type Layout } from './homeCells';
 
 const ROOM = MAPS.myroom;
@@ -158,10 +158,7 @@ export function nearSwitches(layout: Layout, at: Vec2): PlacedFurniture[] {
 export interface HomeMaps {
   /** 주민이 다니는 맵(놓는 가구가 모두 막는다) */
   readonly walk: MapDef;
-  /**
-   * 씅질이가 다니는 맵(올라앉는 가구 위도 다닌다. 사람이 앉은 칸은 막힌다).
-   * catSpots = 방 가운데 `middle`과 지금 갈 수 있는 `guestSpots`의 key → at
-   */
+  /** 씅질이가 다니는 맵(올라앉는 가구 위도 다닌다. 사람이 앉은 칸은 막힌다) */
   readonly cat: MapDef;
   /** 배치나 앉은 자리(SeatSpot.key)가 바뀌면 두 맵을 그 자리에서 바꾼다(들고 있는 쪽은 다시 받을 필요가 없다) */
   setLayout(layout: Layout, occupied?: ReadonlySet<string>): void;
@@ -173,8 +170,6 @@ export function createHomeMaps(layout: Layout = []): HomeMaps {
   const setLayout = (next: Layout, occupied: ReadonlySet<string> = new Set()) => {
     walk.blocked = walkGrid(next);
     cat.blocked = catGrid(next, occupied);
-    const spots = guestSpots(next, occupied).map((s) => [s.key, s.at] as const);
-    cat.catSpots = { ...ROOM.catSpots, ...Object.fromEntries(spots) };
   };
   setLayout(layout);
   return { walk, cat, setLayout };

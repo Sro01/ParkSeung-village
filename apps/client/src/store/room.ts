@@ -9,9 +9,8 @@ import {
   type PlayerProgress,
   type RoomKind,
 } from '@psv/shared';
-import { create } from 'zustand';
 import { api, type ApiResult } from '@/net/api';
-import type { CloseReason, ConnectionStatus, JoinFailure, RoomHandle } from '@/net/room';
+import type { CloseReason, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import {
@@ -36,9 +35,11 @@ import type { Destination } from './home';
 import { drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
+import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
 import { useSessionStore } from './session';
 
 export type { CloseReason, JoinFailure } from '@/net/room';
+export { useRoomStore, type ChatEntry, type RoomSummary } from './roomState';
 
 export interface RoomRequest {
   kind: RoomKind;
@@ -49,58 +50,8 @@ export interface RoomRequest {
   home?: string;
 }
 
-export interface ChatEntry {
-  key: number;
-  /** 보낸 주민의 공개 id */
-  from: string;
-  /** 받은 순간의 닉네임(나간 뒤에도 남는다) */
-  name: string;
-  text: string;
-  kind: 'phrase' | 'chat';
-}
-
 /** 채팅 로그에 남기는 최근 대화 수 */
 export const CHAT_LOG_LIMIT = 30;
-
-/** UI가 읽는 방 요약. 주민 위치처럼 프레임마다 바뀌는 값은 넣지 않는다(샌드박스 씬이 방 핸들에서 직접 읽는다) */
-export interface RoomSummary {
-  status: 'idle' | ConnectionStatus;
-  /** 마지막으로 방이 닫힌 이유(로비가 안내한다). 내가 나간 경우는 null */
-  closeReason: Exclude<CloseReason, 'left'> | null;
-  kind: RoomKind | null;
-  mapId: MapId | null;
-  /** 친구 마을 정규화 코드 */
-  code: string | null;
-  channelLabel: string;
-  selfId: string | null;
-  /** 공개 id → 닉네임 */
-  residents: Readonly<Record<string, string>>;
-  playerCount: number;
-  revealed: boolean;
-  /** 마을에 생긴 장식 수(공개 채널은 늘 전부) */
-  decorationCount: number;
-  chatLog: readonly ChatEntry[];
-  /** 숨긴 주민의 공개 id. 공개 id가 방마다 바뀌어 저장할 수 없으므로 이 방에 있는 동안만 유지한다 */
-  blocked: readonly string[];
-}
-
-const EMPTY: RoomSummary = {
-  status: 'idle',
-  closeReason: null,
-  kind: null,
-  mapId: null,
-  code: null,
-  channelLabel: '',
-  selfId: null,
-  residents: {},
-  playerCount: 0,
-  revealed: false,
-  decorationCount: 0,
-  chatLog: [],
-  blocked: [],
-};
-
-export const useRoomStore = create<RoomSummary>()(() => ({ ...EMPTY }));
 
 let handle: RoomHandle | null = null;
 let unbind: (() => void)[] = [];
@@ -374,7 +325,7 @@ async function travelTo(to: Destination): Promise<void> {
     return;
   }
   useRoomStore.setState({
-    ...EMPTY,
+    ...EMPTY_ROOM,
     status: 'connected',
     kind: h.kind,
     mapId: h.map,
@@ -443,7 +394,7 @@ function teardown(reason: CloseReason): void {
   for (const off of unbind) off();
   unbind = [];
   handle = null;
-  useRoomStore.setState({ ...EMPTY, closeReason: reason === 'left' ? null : reason });
+  useRoomStore.setState({ ...EMPTY_ROOM, closeReason: reason === 'left' ? null : reason });
   useSessionStore.getState().leaveSandbox();
 }
 
@@ -488,7 +439,7 @@ export async function enterRoom(req: RoomRequest): Promise<JoinFailure | null> {
   if (!progress) return 'BAD_OPTIONS';
   const seq = ++joinSeq;
   if (handle) await handle.leave();
-  useRoomStore.setState({ ...EMPTY, status: 'connecting' });
+  useRoomStore.setState({ ...EMPTY_ROOM, status: 'connecting' });
   // 방에 붙는 동안 3D 자원을 미리 받는다(못 받아도 입장은 계속)
   void import('@/render/sandbox/sandboxScene').then(
     (m) => m.preloadSandbox(req.map),
@@ -528,7 +479,7 @@ export async function leaveRoom(): Promise<void> {
     await handle.leave();
     return;
   }
-  useRoomStore.setState({ ...EMPTY });
+  useRoomStore.setState({ ...EMPTY_ROOM });
   useSessionStore.getState().leaveSandbox();
 }
 

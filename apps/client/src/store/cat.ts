@@ -1,5 +1,6 @@
 import { buyBugeo, canClaimStatue, claimStatue } from '@psv/game-core';
 import { isExclusiveInteraction, MAPS, type InteractionId, type MapId } from '@psv/shared';
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
 import type { RoomHandle } from '@/net/room';
@@ -17,6 +18,7 @@ import {
 import { openDoor, toggleLight, useHomeStore } from './home';
 import { pressFloat, setFloatHandler, useSandboxHud, type FloatAction } from './hud';
 import { useProgressStore } from './progress';
+import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
 
 /**
@@ -63,11 +65,7 @@ const PENDING_TIMEOUT_MS = 6000;
 // 석상 곁에 선 채로 날짜가 바뀌어도 버튼이 따라오게 다시 본다
 const DAY_CHECK_MS = 1000;
 
-// 앉기를 보내고 답을 기다리는 동안 다른 자리를 또 누르면 두 자리를 오간다
-const SIT_PENDING_MS = 800;
-
 let handle: RoomHandle | null = null;
-let sitAskedAt = -Infinity;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
 let travel: ((map: MapId) => void) | null = null;
 let key = 0;
@@ -122,7 +120,6 @@ function setPending(id: InteractionId | null): void {
 export function setSceneStatus(status: SceneStatus): void {
   const prev = useCatStore.getState();
   const patch: Partial<CatFlowState> = { status };
-  if (status.seated) sitAskedAt = -Infinity;
   if (status.chased && !prev.status.chased) patch.chasedSince = Date.now();
   if (!status.chased && prev.status.chased) {
     patch.chasedSince = null;
@@ -136,6 +133,46 @@ export function setSceneStatus(status: SceneStatus): void {
   refreshAction();
 }
 
+/** 큰 행동 버튼을 누를 수 없는 때(시트·대화상자가 덮었거나 연타·연출·이동 중) */
+function actionCovered(): boolean {
+  const hud = useSandboxHud.getState();
+  const home = useHomeStore.getState();
+  return (
+    hud.reveal !== null ||
+    hud.travel !== null ||
+    hud.menuOpen ||
+    hud.villageOpen ||
+    home.shopOpen ||
+    home.doorOpen ||
+    useSessionStore.getState().settingsOpen ||
+    useCatStore.getState().patMash !== null
+  );
+}
+
+/** 떠 있는 버튼을 숨기고 누름도 받지 않는 때 */
+function floatsCovered(): boolean {
+  const hud = useSandboxHud.getState();
+  return (
+    actionCovered() ||
+    hud.scene !== 'ready' ||
+    hud.chatOpen ||
+    hud.playerMenu !== null ||
+    useCatStore.getState().menuOpen ||
+    useRoomStore.getState().status !== 'connected'
+  );
+}
+
+const COVER_STORES = [useSandboxHud, useHomeStore, useSessionStore, useCatStore, useRoomStore];
+
+function onCoverChange(cb: () => void): () => void {
+  const offs = COVER_STORES.map((store) => store.subscribe(cb));
+  return () => {
+    for (const off of offs) off();
+  };
+}
+
+export const useFloatsCovered = (): boolean => useSyncExternalStore(onCoverChange, floatsCovered);
+
 /** 씬이 가까운 물건이 바뀔 때 부른다 */
 export function setFloats(floats: readonly FloatSpot[]): void {
   useSandboxHud.setState({
@@ -146,15 +183,9 @@ export function setFloats(floats: readonly FloatSpot[]): void {
 }
 
 function runFloat({ kind, target }: FloatAction): void {
-  if (!handle || useCatStore.getState().patMash || useSandboxHud.getState().reveal) return;
-  if (kind === 'switchOn' || kind === 'switchOff') {
-    toggleLight(target);
-    return;
-  }
-  const now = performance.now();
-  if (now - sitAskedAt < SIT_PENDING_MS) return;
-  sitAskedAt = now;
-  handle.send('seat', { seat: target });
+  if (!handle || floatsCovered()) return;
+  if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
+  else handle.send('seat', { seat: target });
 }
 
 function handleMessage(msg: CatMessage): void {
@@ -201,7 +232,6 @@ function handleMessage(msg: CatMessage): void {
 export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () => void {
   handle = h;
   travel = travelTo;
-  sitAskedAt = -Infinity;
   setFloatHandler(runFloat);
   useCatStore.setState({ ...INITIAL });
   const dayCheck = setInterval(() => {
@@ -290,14 +320,13 @@ export function pressActKey(): void {
 /** 큰 행동 버튼 */
 export function pressSandboxAction(): void {
   const action = useSandboxHud.getState().action;
-  const s = useCatStore.getState();
-  if (!action || action.disabled || s.patMash || useSandboxHud.getState().reveal) return;
+  if (!action || action.disabled || actionCovered()) return;
   switch (action.kind) {
     case 'minigame':
       useSessionStore.getState().startMinigame(action.minigame);
       return;
     case 'catMenu':
-      useCatStore.setState({ menuOpen: !s.menuOpen });
+      useCatStore.setState((s) => ({ menuOpen: !s.menuOpen }));
       return;
     case 'giveBugeo':
       chooseInteraction({ id: 'giveBugeo', kind: 'interact' });

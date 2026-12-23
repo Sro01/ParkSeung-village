@@ -458,12 +458,115 @@ describe('내 자리(mySeat)', () => {
     expect(handle.mySeat).toBe('');
   });
 
-  test('일어나기가 버려졌으면 잠시 뒤 서버 상태를 따른다', async () => {
-    const { handle } = await sat();
+  test('일어나기가 버려졌으면 선 채로 다시 보낸다', async () => {
+    const { room, handle } = await sat();
+    const stands = () => room.sent.filter(([type]) => type === 'seat').length;
     handle.send('seat', { seat: null });
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 });
+    expect(stands()).toBe(1);
     now += 1600;
-    expect(handle.mySeat).toBe('furn_chair:0');
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 });
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 });
+    expect(stands()).toBe(2);
+    expect(room.sent.at(-1)).toEqual(['seat', { seat: null }]);
+    expect(handle.mySeat).toBe('');
   });
+
+  test('앉기는 답을 기다리는 동안 한 번만 보내고, 걸어서 취소했거나 일어났으면 다시 보낸다', async () => {
+    const { room, handle, seatIs } = await sat('');
+    const asked = () => room.sent.flatMap(([type, p]) => (type === 'seat' ? [p] : []));
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 });
+    handle.send('seat', { seat: 'prop:1:0' });
+    handle.send('seat', { seat: 'prop:2:1' });
+    expect(asked()).toEqual([{ seat: 'prop:1:0' }]);
+    handle.setLocalPose({ x: 3.2, z: 3, ry: 0 });
+    handle.send('seat', { seat: 'prop:2:1' });
+    expect(asked()).toHaveLength(2);
+    seatIs('prop:2:1');
+    // 서버가 일으킨 직후에도 막히지 않는다
+    seatIs('');
+    handle.send('seat', { seat: 'prop:2:1' });
+    expect(asked()).toHaveLength(3);
+  });
+
+  test('답보다 서버의 위치 맞춤이 먼저 와도 앉기가 취소되지 않고, 앉은 채 위치만 바뀌어도 앉아 있다', async () => {
+    const { room, handle, seatIs } = await sat('');
+    // 씬처럼 서버가 준 위치를 다음 프레임부터 쓴다
+    let pose = { x: 3, z: 3, ry: 0 };
+    handle.onEvent('position', (p) => {
+      pose = { ...p };
+    });
+    handle.setLocalPose(pose);
+    handle.send('seat', { seat: 'furn_chair:0' });
+    room.message('position', { x: 2.5, z: 3, ry: 0 });
+    handle.setLocalPose(pose);
+    seatIs('furn_chair:0');
+    expect(handle.mySeat).toBe('furn_chair:0');
+    room.message('position', { x: 1.5, z: 4, ry: 0 });
+    seatIs('furn_chair:0');
+    expect(handle.mySeat).toBe('furn_chair:0');
+    // move가 나가면 서버가 일으킨다
+    expect(room.sent.some(([type]) => type === 'move')).toBe(false);
+  });
+
+  test.each([100, 700, 1400])(
+    '왕복 %ims: 자리를 바꿔 앉자마자 걸으면 늦게 온 상태가 어느 자리로도 끌고 가지 않는다',
+    async (rtt) => {
+      const { room, handle, seatIs } = await sat('A');
+      const later: { at: number; run: () => void }[] = [];
+      let read = room.sent.length;
+      let serverSeat = 'A';
+      // 한 프레임: 보낸 것은 rtt/2 뒤 서버에 닿고, 서버가 바꾼 상태는 다시 rtt/2 뒤 온다
+      const frame = () => {
+        now += 20;
+        for (const [type, payload] of room.sent.slice(read)) {
+          const at = now + rtt / 2;
+          const run = () => {
+            const next = type === 'seat' ? ((payload as { seat: string | null }).seat ?? '') : '';
+            if (next === serverSeat) return;
+            serverSeat = next;
+            later.push({ at: now + rtt / 2, run: () => seatIs(next) });
+          };
+          if (type === 'seat' || type === 'move') later.push({ at, run });
+        }
+        read = room.sent.length;
+        for (const due of later.filter((l) => l.at <= now)) {
+          later.splice(later.indexOf(due), 1);
+          due.run();
+        }
+      };
+      let x = 3;
+      const walk = (ms: number) => {
+        for (let t = 0; t < ms; t += 20) {
+          handle.setLocalPose({ x: (x += 0.05), z: 3, ry: 0 });
+          expect(handle.mySeat).toBe('');
+          frame();
+        }
+      };
+      handle.setLocalPose({ x, z: 3, ry: 0 });
+      frame();
+      handle.send('seat', { seat: 'A' });
+      for (let t = 0; t <= rtt * 2; t += 20) frame();
+      expect(handle.mySeat).toBe('A');
+
+      handle.send('seat', { seat: null });
+      walk(100);
+      handle.send('seat', { seat: 'B' });
+      walk(rtt * 2 + 200);
+      expect(serverSeat).toBe('');
+
+      // 다시 누르면 그 답은 따른다
+      handle.send('seat', { seat: 'B' });
+      expect(handle.mySeat).toBe('');
+      for (let t = 0; t <= rtt * 2; t += 20) {
+        handle.setLocalPose({ x, z: 3, ry: 0 });
+        frame();
+      }
+      expect(handle.mySeat).toBe('B');
+      seatIs('');
+      expect(handle.mySeat).toBe('');
+    },
+  );
 
   test('앉기 답이 오기 전에 걸으면 늦게 온 답이 앉히지 않는다', async () => {
     const { handle, seatIs } = await sat('');

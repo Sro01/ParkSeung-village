@@ -138,9 +138,10 @@ export interface RoomHandle {
   /** 내 공개 id(= 방 상태 players의 키) */
   readonly sessionId: string;
   readonly state: RoomStateView;
-  /** 화면이 따를 내 자리(SeatSpot.key, 서 있으면 ''). 일어나겠다고 한 자리는 서버 상태가 바뀌기 전이라도 '' */
+  /** 화면이 따를 내 자리(SeatSpot.key, 서 있으면 ''). 일어나거나 걸은 뒤에는 늦게 온 서버 상태와 상관없이 '' */
   readonly mySeat: string;
   readonly status: ConnectionStatus;
+  /** 앉기(seat)는 앞서 보낸 앉기의 답을 기다리는 동안 보내지 않는다(연타로 두 자리를 오가지 않게) */
   send<K extends keyof ClientMessages>(type: K, payload: ClientMessages[K]): void;
   /** 서버→클라 메시지. messages.ts의 ServerMessages에 이름이 더해지면 그대로 쓸 수 있다 */
   onEvent<K extends keyof ServerMessages>(
@@ -178,7 +179,7 @@ const RETRY_DELAYS_MS = [500, 1000, 2000, 3000, 4000, MAX_RETRY_DELAY_MS];
 /** 프록시가 서버를 못 찾을 때의 응답. 방이 사라졌다는 답이 아니다 */
 const GATEWAY_ERRORS: readonly number[] = [502, 503, 504];
 const CONSENTED = 4000;
-/** 앉기·일어나기 요청의 답(내 seat)을 기다리는 시간. 지나면 서버 상태를 그대로 따른다 */
+/** 앉기·일어나기 요청의 답(내 seat)을 기다리는 시간 */
 const SEAT_ANSWER_MS = 1500;
 const CAT_ID = '\u0000cat';
 
@@ -376,9 +377,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let layoutJson = '';
   let layout: readonly PlacedFurniture[] = [];
   let lightsOff: readonly string[] = [];
-  let asked = { seat: '', at: -Infinity };
-  // 일어난 자리. 늦게 온 서버 상태가 다시 앉히지 않게 잠깐 무시한다
-  let left = { seat: '', at: -Infinity };
+  // 내가 마지막으로 바란 자리('' = 서 있기). 이와 다른 서버 상태는 앞선 요청의 늦은 답이다. null = 이 방에서 아직 앉거나 일어난 적 없음
+  let wanted: { seat: string; at: number } | null = null;
   let lastPose: Pose | null = null;
 
   const stateListeners = new Map<keyof RoomStateEvents, Set<Listener>>();
@@ -404,6 +404,14 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   const serverSeat = () =>
     (room.state as Partial<RoomStateView> | undefined)?.players?.get(room.sessionId)?.seat ?? '';
 
+  const awaitingSeat = (nowMs: number) =>
+    wanted !== null && wanted.seat !== '' && nowMs - wanted.at < SEAT_ANSWER_MS;
+
+  function sendStand(nowMs: number): void {
+    wanted = { seat: '', at: nowMs };
+    room.send('seat', { seat: null });
+  }
+
   function setStatus(next: ConnectionStatus, reason?: CloseReason): void {
     if (status === 'closed' || status === next) return;
     status = next;
@@ -427,6 +435,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         emit('playerAdd', view);
       } else if (prev.key !== key) {
         const view = playerView(p);
+        // 답이 왔으니 더 기다리지 않는다
+        if (id === room.sessionId && view.seat !== prev.view.seat && view.seat === wanted?.seat)
+          wanted.at = -Infinity;
         known.set(id, { view, key });
         emit('playerChange', view);
       }
@@ -477,11 +488,16 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
 
   function attach(r: SdkRoom): void {
     room = r;
+    lastPose = null;
     r.reconnection.maxRetries = SDK_RETRIES;
     saveToken(r.reconnectionToken, opts);
     r.onStateChange((s) => onState(s));
     r.onMessage('*', (type: string | number, payload: unknown) => {
-      if (type === 'position') mover.reset(payload as Pose);
+      if (type === 'position') {
+        mover.reset(payload as Pose);
+        // 서버가 옮긴 것을 내가 걸은 것으로 보면 기다리던 앉기가 취소된다
+        lastPose = payload as Pose;
+      }
       for (const cb of eventListeners.get(String(type)) ?? [])
         (cb as (p: unknown) => void)(payload);
     });
@@ -618,8 +634,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     },
     get mySeat() {
       const seat = serverSeat();
-      const leaving = seat === left.seat && performance.now() - left.at < SEAT_ANSWER_MS;
-      return leaving ? '' : seat;
+      return wanted === null || wanted.seat === seat ? seat : '';
     },
     get status() {
       return status;
@@ -628,8 +643,12 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       if (type === 'seat') {
         const { seat } = payload as ClientMessages['seat'];
         const at = performance.now();
-        asked = { seat: seat ?? '', at };
-        left = { seat: seat === null ? serverSeat() : '', at };
+        if (seat === null) {
+          sendStand(at);
+          return;
+        }
+        if (awaitingSeat(at)) return;
+        wanted = { seat, at };
       }
       room.send(type, payload);
     },
@@ -660,16 +679,16 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       return () => statusListeners.delete(cb);
     },
     setLocalPose(pose, nowMs = performance.now()) {
-      const still = lastPose?.x === pose.x && lastPose.z === pose.z;
+      const walked = lastPose !== null && (lastPose.x !== pose.x || lastPose.z !== pose.z);
       lastPose = { ...pose };
+      if (walked && wanted?.seat) wanted = { seat: '', at: nowMs };
       // 앉겠다고 한 뒤에 제자리에서 돌던 방향이 move로 나가면 서버가 바로 일으킨다
-      if (asked.seat && nowMs - asked.at < SEAT_ANSWER_MS) {
-        if (still) return;
-        // 답을 받기 전에 걸으면 서버도 곧 일으킨다. 그 사이 잠깐 앉은 상태가 와도 앉히지 않는다
-        left = { seat: asked.seat, at: nowMs };
-      }
-      asked.seat = '';
-      if (status === 'connected') mover.update(pose, nowMs);
+      if (awaitingSeat(nowMs) || status !== 'connected') return;
+      const seat = serverSeat();
+      // 일어나기가 버려졌다(전송 제한·끊김). 나는 서 있으니 서버를 맞춘다
+      if (wanted && seat && seat !== wanted.seat && nowMs - wanted.at >= SEAT_ANSWER_MS)
+        sendStand(nowMs);
+      mover.update(pose, nowMs);
     },
     sample: (id, renderTimeMs) => interp.sample(id, renderTimeMs),
     sampleCat: (renderTimeMs) => interp.sample(CAT_ID, renderTimeMs),

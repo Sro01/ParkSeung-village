@@ -497,8 +497,8 @@ async function shotV2(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS_V2}/${name}.png` });
 }
 
-/** 2차에서 탐침에 더해진 값. seat는 내 자리 key(서 있으면 null) */
-type HomeExtra = { style: HomeStyle; lightsOff: string[]; seat: string | null; catHere: boolean };
+/** 2차에서 탐침에 더해진 값. */
+type HomeExtra = { style: HomeStyle; lightsOff: string[]; catHere: boolean };
 
 const homeOf = async (page: Page) => (await probe(page))?.home as HomeExtra | null | undefined;
 const wallOf = async (page: Page) => (await homeOf(page))?.style.wall;

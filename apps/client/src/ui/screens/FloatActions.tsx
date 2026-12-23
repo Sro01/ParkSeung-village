@@ -1,10 +1,7 @@
 import { Armchair, ArrowLeftRight, BedDouble, Power } from 'lucide-react';
 import { useCallback, type CSSProperties } from 'react';
-import { useCatStore } from '@/store/cat';
-import { useHomeStore } from '@/store/home';
+import { useFloatsCovered } from '@/store/cat';
 import { pressFloat, registerFloatEl, useSandboxHud, type FloatAction } from '@/store/hud';
-import { useRoomStore } from '@/store/room';
-import { useSessionStore } from '@/store/session';
 import { GameButton } from '@/ui/components/GameButton';
 
 const ICONS: Record<FloatAction['kind'], typeof Power> = {
@@ -21,20 +18,7 @@ const OFFSCREEN: CSSProperties = { transform: 'translate3d(-200vw, 0, 0)' };
 /** 가구·소품 위에 뜨는 버튼. 위치는 씬이 걸어 둔 요소의 transform으로 직접 옮긴다(뷰포트 px) */
 export function FloatActions() {
   const floats = useSandboxHud((s) => s.floats);
-  const covered = useSandboxHud(
-    (s) =>
-      s.scene !== 'ready' ||
-      s.travel !== null ||
-      s.menuOpen ||
-      s.chatOpen ||
-      s.villageOpen ||
-      s.playerMenu !== null,
-  );
-  const cat = useCatStore((s) => s.menuOpen || s.patMash !== null);
-  const home = useHomeStore((s) => s.shopOpen || s.doorOpen);
-  const settings = useSessionStore((s) => s.settingsOpen);
-  const offline = useRoomStore((s) => s.status !== 'connected');
-  if (covered || cat || home || settings || offline) return null;
+  if (useFloatsCovered()) return null;
   return floats.map((float) => <FloatButton key={float.key} float={float} />);
 }
 

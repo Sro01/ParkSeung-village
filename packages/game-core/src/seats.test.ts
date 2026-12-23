@@ -1,5 +1,6 @@
-import { isWalkable, MAPS, type PlacedFurniture } from '@psv/shared';
+import { isWalkable, MAPS, type PlacedFurniture, type Vec2 } from '@psv/shared';
 import { describe, expect, test } from 'vitest';
+import { createHomeMaps } from './home';
 import { findPath } from './pathfinding';
 import {
   homeSeats,
@@ -7,6 +8,7 @@ import {
   nearSeats,
   seatByKey,
   seatsBlockedByCat,
+  standSpot,
   SEAT_REACH_M,
   seatDistance,
 } from './seats';
@@ -77,6 +79,34 @@ describe('마이룸 자리', () => {
     expect([...seatsBlockedByCat(layout, { x: 4.5, z: 5.5 })]).toEqual(['furn_sofa:1']);
     expect([...seatsBlockedByCat(layout, { x: 6.5, z: 2.5 })]).toEqual(['furn_cushion:0']);
     expect([...seatsBlockedByCat(layout, { x: 6.5, z: 3.05 })]).toEqual([]);
+  });
+});
+
+describe('일어나 설 곳', () => {
+  const at = (id: string, x: number, z: number, rot: PlacedFurniture['rot'] = 0) => ({
+    id,
+    x,
+    z,
+    rot,
+  });
+  const stand = (layout: readonly PlacedFurniture[], key: string, from: Vec2) => {
+    const seat = seatByKey(homeSeats(layout), key);
+    if (!seat) throw new Error('자리가 없다');
+    return standSpot(createHomeMaps(layout).walk, seat, from);
+  };
+
+  test('서 있던 곳에서 가장 가까운, 자리 곁의 빈 칸이다', () => {
+    const table = at('furn_low_table', 3, 2);
+    expect(stand([bed, table], 'furn_bed:1', { x: 3.4, z: 2.5 })).toEqual({ x: 3.5, z: 1.5 });
+    expect(stand([bed, table], 'furn_bed:1', { x: 3.4, z: 2.8 })).toEqual({ x: 3.5, z: 3.5 });
+  });
+
+  test('문까지 길이 없는 칸은 고르지 않고, 자리 둘레가 모두 막히면 null', () => {
+    const chair = at('furn_chair', 1, 1);
+    // 의자 앞 (1, 2)는 비었지만 갇힌 칸이다
+    const boxed = [chair, at('furn_plant', 1, 3), at('furn_lamp', 2, 2), at('furn_tv', 2, 1)];
+    expect(stand(boxed, 'furn_chair:0', { x: 1.5, z: 2.5 })).toBeNull();
+    expect(stand([chair], 'furn_chair:0', { x: 1.5, z: 2.5 })).toEqual({ x: 1.5, z: 2.5 });
   });
 });
 

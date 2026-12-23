@@ -310,7 +310,8 @@ export async function createSandbox(
   let floats = NO_FLOATS;
   let floatClock = FLOAT_CHECK_MS;
   const takenSeats = new Set<string>();
-  let swingRiders: ReadonlySet<string> = new Set();
+  let swingRiders = new Set<string>();
+  let ridersNow = new Set<string>();
   const swingPose: SwingSeatPose = { x: 0, y: 0, z: 0, tilt: 0 };
   let guestSpot: GuestSpot | null = null;
   let selfId: string | null = null;
@@ -344,8 +345,8 @@ export async function createSandbox(
   const catShown = (): Vec2 => guestSpot?.place ?? catPos;
   // 서버와 같이 잰다: 앉아 있으면 자리에서, 씅질이는 보이는 곳과 서버 위치 가운데 가까운 쪽까지
   let here: Vec2 = pos;
-  const near = (d: number) =>
-    [catPos, catShown()].some((c) => Math.hypot(c.x - here.x, c.z - here.z) <= d);
+  const within = (c: Vec2, d: number) => Math.hypot(c.x - here.x, c.z - here.z) <= d;
+  const near = (d: number) => within(catPos, d) || within(catShown(), d);
 
   const refreshGuestSpot = () => {
     const key = (catHere && handle.state.cat?.spot) || '';
@@ -649,17 +650,24 @@ export async function createSandbox(
     if (!same) hooks.setFloats(floats);
   };
 
+  const addSwingRider = (p: PlayerView, id: string) => {
+    const seat = id === selfId ? handle.mySeat : p.seat;
+    if (swingKeys.includes(seat)) ridersNow.add(seat);
+  };
+  const ridersChanged = () => {
+    if (ridersNow.size !== swingRiders.size) return true;
+    for (const key of ridersNow) if (!swingRiders.has(key)) return true;
+    return false;
+  };
+
   /** 그네를 흔들고, 탄 주민의 자리를 지금 앉는 면에 맞춘다 */
   const updateSwings = (dt: number) => {
     if (swingKeys.length > 0) {
-      const riders = new Set<string>();
-      handle.state.players.forEach((p, id) => {
-        const seat = id === selfId ? handle.mySeat : p.seat;
-        if (swingKeys.includes(seat)) riders.add(seat);
-      });
-      if (riders.size !== swingRiders.size || [...riders].some((k) => !swingRiders.has(k))) {
-        swingRiders = riders;
-        mapView.setSwingRiders(riders);
+      ridersNow.clear();
+      handle.state.players.forEach(addSwingRider);
+      if (ridersChanged()) {
+        [swingRiders, ridersNow] = [ridersNow, swingRiders];
+        mapView.setSwingRiders(swingRiders);
       }
     }
     mapView.update(dt);
@@ -853,7 +861,6 @@ export async function createSandbox(
                 catHere,
                 style: homeStyle,
                 lightsOff: [...lightsOff],
-                seat: serverSeat(handle),
               }
             : null,
       )
@@ -949,7 +956,6 @@ interface SandboxProbe {
     catHere: boolean;
     style: HomeStyle | null;
     lightsOff: readonly string[];
-    seat: string | null;
   } | null;
 }
 

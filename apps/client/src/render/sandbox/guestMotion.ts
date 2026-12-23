@@ -39,7 +39,6 @@ const SIT_CLIPS: Partial<Record<CatStateName, CatClip>> = {
   bellyUp: 'sit',
 };
 
-const furnitureOf = (spot: GuestSpot) => spot.key.slice(0, spot.key.lastIndexOf(':'));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -81,7 +80,7 @@ export function createGuestMotion(): GuestMotion {
     if (!spot) return;
     // 긁지 않을 때(쓰다듬기에 반응할 때 등)는 기둥에서 떨어진 자리에 선다
     const at = spot.act === 'scratch' && !scratching ? { ...spot.at, y: 0 } : spot.place;
-    const fit = spot.act === 'inside' ? HOUSE : FIT[furnitureOf(spot)];
+    const fit = spot.act === 'inside' ? HOUSE : FIT[spot.owner];
     const forward = fit?.forward ?? 0;
     goal.x = at.x + Math.sin(spot.ry) * forward;
     goal.y = at.y;
@@ -115,8 +114,7 @@ export function createGuestMotion(): GuestMotion {
   return {
     set(next) {
       spot = next;
-      const lies =
-        next && furnitureDef(furnitureOf(next))?.seats?.some((seat) => seat.pose === 'lie');
+      const lies = next && furnitureDef(next.owner)?.seats?.some((seat) => seat.pose === 'lie');
       rest = next?.act === 'rest' ? (lies ? LIE_CLIPS : SIT_CLIPS) : null;
     },
     resume(at) {

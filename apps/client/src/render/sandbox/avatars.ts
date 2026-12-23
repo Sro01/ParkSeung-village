@@ -260,7 +260,7 @@ export function composeSwing(sit: AnimationClip): AnimationClip {
 }
 
 /** 앉은 채 하는 동작: 다리·엉덩이는 앉은 자세로 굳히고 상체만 동작을 따른다 */
-export function composeSeatedGesture(seated: AnimationClip, gesture: AnimationClip): AnimationClip {
+function composeSeatedGesture(seated: AnimationClip, gesture: AnimationClip): AnimationClip {
   const upper = gesture.tracks
     .filter((t) => !HOLD_WALK_LOWER_BONE.test(t.name))
     .map((t) => t.clone());
@@ -283,6 +283,7 @@ const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
 const lieCache = new WeakMap<AnimationClip, AnimationClip>();
 const chairCache = new WeakMap<AnimationClip, AnimationClip>();
 const swingCache = new WeakMap<AnimationClip, AnimationClip>();
+const seatedGestureCache = new WeakMap<AnimationClip, WeakMap<AnimationClip, AnimationClip>>();
 
 function holdWalkClip(walk: AnimationClip, hold: AnimationClip): AnimationClip {
   let clip = holdWalkCache.get(walk);
@@ -316,6 +317,17 @@ function swingClip(sit: AnimationClip): AnimationClip {
   if (!clip) {
     clip = composeSwing(sit);
     swingCache.set(sit, clip);
+  }
+  return clip;
+}
+
+export function seatedGestureClip(seated: AnimationClip, gesture: AnimationClip): AnimationClip {
+  const made = seatedGestureCache.get(seated) ?? new WeakMap<AnimationClip, AnimationClip>();
+  seatedGestureCache.set(seated, made);
+  let clip = made.get(gesture);
+  if (!clip) {
+    clip = composeSeatedGesture(seated, gesture);
+    made.set(gesture, clip);
   }
   return clip;
 }
@@ -472,7 +484,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     const name = `${base.clip}+${gesture}`;
     let a = actions.get(name);
     if (!a) {
-      a = mixer.clipAction(composeSeatedGesture(seated, move));
+      a = mixer.clipAction(seatedGestureClip(seated, move));
       actions.set(name, a);
     }
     return a;

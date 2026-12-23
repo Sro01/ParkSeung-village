@@ -23,8 +23,10 @@ const SCRATCH_DIST = 0.55;
 
 /** 초대한 씅질이가 가구를 쓰는 자리 */
 export interface GuestSpot {
-  /** `${가구 id}:${catUses 번호}` */
+  /** `${owner}:${catUses 번호}` */
   key: string;
+  /** 가구 id */
+  owner: string;
   act: CatAct;
   /** 서버에서 씅질이가 서는 곳(createHomeMaps의 cat 맵에서 갈 수 있다) */
   at: Vec2;
@@ -112,7 +114,7 @@ function locate(
 }
 
 /** 앉은 사람과 관계없이 배치가 만드는 자리 전부. key마다 놓이는 곳이 늘 같다 */
-function layoutSpots(layout: Layout): (Omit<GuestSpot, 'beside'> & { owner: string })[] {
+function layoutSpots(layout: Layout): Omit<GuestSpot, 'beside'>[] {
   const cat = reachable(catGrid(layout, new Set()));
   const walk = walkGrid(layout);
   const floor = cat.map((row, z) =>
@@ -137,16 +139,14 @@ export function guestSpots(layout: Layout, occupied: ReadonlySet<string>): Guest
       ({ owner, at }) =>
         isOpen(reach, at) && !people.some((s) => near(s, owner, at, SEAT_OVERLAP_M)),
     )
-    .map(({ owner, ...spot }) => ({
+    .map((spot) => ({
       ...spot,
-      beside: spot.act === 'rest' && people.some((s) => near(s, owner, spot.at, BESIDE_M)),
+      beside: spot.act === 'rest' && people.some((s) => near(s, spot.owner, spot.at, BESIDE_M)),
     }));
 }
 
 /** 서버 `CatState.spot`을 그릴 자리로. 배치에 없으면 null. 앉은 사람을 보지 않아 beside는 늘 false */
 export function guestSpotByKey(layout: Layout, key: string): GuestSpot | null {
   const spot = layoutSpots(layout).find((s) => s.key === key);
-  return spot
-    ? { key, act: spot.act, at: spot.at, ry: spot.ry, place: spot.place, beside: false }
-    : null;
+  return spot ? { ...spot, beside: false } : null;
 }

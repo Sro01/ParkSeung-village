@@ -41,6 +41,14 @@ const toWall = ({ at: p, ry }: { at: { x: number; z: number }; ry: number }) => 
 const turned = (ry: number, to: number) => Math.cos(ry - to);
 
 describe('rest', () => {
+  test('침대 자리는 베개 쪽 둘과 발치다', () => {
+    expect(guestSpots([at('furn_bed', 1, 1)], none)).toMatchObject([
+      { key: 'furn_bed:0', owner: 'furn_bed', at: { x: 1.5, z: 2.5 } },
+      { key: 'furn_bed:1', owner: 'furn_bed', at: { x: 2.5, z: 2.5 } },
+      { key: 'furn_bed:2', owner: 'furn_bed', at: { x: 2, z: 3.55 } },
+    ]);
+  });
+
   test.each(ROTS)('소파(회전 %i): 방 가운데에서는 앞면을 본다', (rot) => {
     const spots = guestSpots([at('furn_sofa', 5, 4, rot)], none);
     expect(spots).toHaveLength(3);
@@ -165,7 +173,6 @@ test('어떤 배치·앉은 사람에서도 at은 문 앞에서 갈 수 있고, 
     for (const s of guestSpots(layout, occupied)) {
       seen++;
       expect(findPath(maps.cat, maps.cat.spawn, s.at)).not.toBeNull();
-      expect(maps.cat.catSpots[s.key]).toEqual(s.at);
       expect(guestSpotByKey(layout, s.key)).toEqual({ ...s, beside: false });
       expect(occupied.has(s.key)).toBe(false);
     }

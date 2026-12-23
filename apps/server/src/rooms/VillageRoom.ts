@@ -57,6 +57,7 @@ import {
   seatByKey,
   seatDistance,
   seatsBlockedByCat,
+  standSpot,
   type CatPlayerView,
   type GuestHome,
   type SeatSpot,
@@ -508,9 +509,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     const { walk } = home.maps;
     for (const [id, player] of this.state.players) {
       if (findPath(walk, { x: player.x, z: player.z }, walk.spawn)) continue;
-      player.x = walk.spawn.x;
-      player.z = walk.spawn.z;
-      this.setSeat(player, '');
+      // 앉아 있으면 일어나 설 곳만 옮긴다
+      const seat = this.seatOf(player);
+      const to = (seat && standSpot(walk, seat, player)) ?? walk.spawn;
+      player.x = to.x;
+      player.z = to.z;
       this.sendPosition(id, player);
     }
   }

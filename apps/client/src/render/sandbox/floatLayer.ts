@@ -27,10 +27,6 @@ const STAY = 0.5;
 const overlaps = (p: Point, { w, h }: Size, b: Box) =>
   p.x < b.x1 + GAP && p.x + w > b.x0 - GAP && p.y < b.y1 + GAP && p.y + h > b.y0 - GAP;
 
-/**
- * want(왼쪽 위)에 놓고 싶은 버튼을 area 안, blocks와 겹치지 않는 가장 가까운 곳으로 민다.
- * prev = 지난 프레임에 놓인 곳
- */
 export function placeFloat(
   want: Point,
   size: Size,

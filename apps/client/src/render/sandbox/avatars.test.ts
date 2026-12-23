@@ -7,6 +7,7 @@ import {
   emoteClipToPlay,
   exclusiveOf,
   residentClipFor,
+  seatedGestureClip,
 } from './avatars';
 import { outfitLook, visibleParts } from './residentModel';
 
@@ -229,4 +230,15 @@ describe('exclusiveOf', () => {
     expect(exclusiveOf('아무말')).toBe('');
     expect(exclusiveOf(undefined)).toBe('');
   });
+});
+
+it('앉은 채 하는 동작 클립은 자세와 동작의 짝마다 한 번만 만든다', () => {
+  const clip = (name: string) =>
+    new AnimationClip(name, 1, [
+      new QuaternionKeyframeTrack('B_Head.quaternion', [0], [0, 0, 0, 1]),
+    ]);
+  const [chair, swing, wave] = [clip('chair'), clip('swing'), clip('wave')];
+  const made = seatedGestureClip(chair, wave);
+  expect(seatedGestureClip(chair, wave)).toBe(made);
+  expect(seatedGestureClip(swing, wave)).not.toBe(made);
 });

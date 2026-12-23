@@ -115,19 +115,14 @@ export function pressHudAction(): void {
 
 export type { SandboxAction } from './catFlow';
 
-/**
- * 가구·소품 위에 떠 있는 버튼 하나.
- * key는 물건마다 하나(SeatSpot.owner 또는 가구 id)라 가까운 자리가 바뀌어도 누르던 버튼이 새로 그려지지 않는다
- */
 export interface FloatAction {
+  /** 자리가 아니라 물건마다 하나다. 가까운 자리가 바뀌어도 누르던 버튼이 새로 그려지지 않게 */
   key: string;
   kind: FloatSpot['kind'];
   label: string;
   /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
   target: string;
 }
-
-export { MAX_FLOATS } from '@/render/sandbox/sandboxRules';
 
 export interface SandboxHudState {
   chatOpen: boolean;

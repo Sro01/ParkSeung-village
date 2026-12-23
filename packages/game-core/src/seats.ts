@@ -2,6 +2,7 @@ import {
   furnitureCenter,
   furnitureDef,
   groundHeight,
+  isWalkable,
   PROP_FOOTPRINTS,
   PROP_SEATS,
   type MapDef,
@@ -10,6 +11,7 @@ import {
   type Vec2,
 } from '@psv/shared';
 import { cellsOf, distanceTo, edgeDistance, toWorld, type Cells, type Layout } from './homeCells';
+import { findPath } from './pathfinding';
 
 /** 물건 가장자리에서 이 거리(m) 안이면 그 물건의 빈자리 어디에나 앉을 수 있다. 한 칸짜리 가구 너머로는 닿지 않는다 */
 export const SEAT_REACH_M = 1.2;
@@ -99,6 +101,23 @@ export function nearSeats(
     if (d < (best.get(seat.owner)?.d ?? Infinity)) best.set(seat.owner, { seat, d });
   }
   return [...best.values()].sort((a, b) => a.d - b.d).map(({ seat }) => seat);
+}
+
+/** 앉은 사람이 일어나 설 곳: 자리에서 손이 닿고 입구까지 길이 있는 칸 가운데 중 from에 가장 가까운 곳. 없으면 null */
+export function standSpot(map: MapDef, seat: SeatSpot, from: Vec2): Vec2 | null {
+  const s = map.cellSize;
+  const { x0, z0, x1, z1 } = seat.area;
+  const cells: Vec2[] = [];
+  for (let cz = Math.floor((z0 - SEAT_REACH_M) / s); cz * s < z1 + SEAT_REACH_M; cz++)
+    for (let cx = Math.floor((x0 - SEAT_REACH_M) / s); cx * s < x1 + SEAT_REACH_M; cx++)
+      cells.push({ x: (cx + 0.5) * s, z: (cz + 0.5) * s });
+  const away = (p: Vec2) => Math.hypot(p.x - from.x, p.z - from.z);
+  return (
+    cells
+      .filter((p) => isWalkable(map, p) && seatDistance(seat, p) <= SEAT_REACH_M)
+      .sort((a, b) => away(a) - away(b))
+      .find((p) => findPath(map, p, map.spawn)) ?? null
+  );
 }
 
 /** 가구 위의 씅질이와 겹쳐 못 앉는 자리의 key. 바닥에 있는 씅질이는 아무 자리도 막지 않는다 */

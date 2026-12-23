@@ -183,10 +183,7 @@ const FLOAT_KEEP_M = 0.3;
 const SEAT_FLOAT_LIFT = 0.4;
 const SWITCH_FLOAT_Y = 1.3;
 
-/**
- * 손이 닿는 자리와 스위치를 가까운 순으로 MAX_FLOATS개까지.
- * taken = 앉을 수 없는 자리(남이 앉았거나 씅질이와 겹침), prev = 지금 떠 있는 것
- */
+/** prev(지금 떠 있는 것)를 받는 것은 걷는 동안 버튼이 깜빡이거나 바뀌지 않게 붙들기 위해서다 */
 export function floatsNear(
   seats: readonly SeatSpot[],
   layout: readonly PlacedFurniture[],

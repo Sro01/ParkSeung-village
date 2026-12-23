@@ -1,5 +1,6 @@
 import { Group, Matrix4, Mesh, Vector3, type Material } from 'three';
-import { groundHeight, PROP_SEATS, SWING_PIVOT_Y, type MapDef } from '@psv/shared';
+import { mapSeats } from '@psv/game-core';
+import { PROP_SEATS, SWING_PIVOT_Y, type MapDef } from '@psv/shared';
 import type { GLTF } from '../assets';
 
 /** 지금 흔들린 그네 좌석 */
@@ -40,7 +41,7 @@ interface Seat {
   size: number;
   phase: number;
   tilt: number;
-  /** 소품 → 맵, 소품의 축까지 */
+  /** 줄이 매달린 점과 그네의 방향 */
   toPivot: Matrix4;
   /** 축 기준으로 놓인 모델 */
   fromPivot: Matrix4;
@@ -51,37 +52,36 @@ export function createSwings(map: MapDef, gltf: GLTF, material: Material): Swing
   const root = new Group();
   root.name = 'Swings';
   const seats = new Map<string, Seat>();
-  map.props.forEach((prop, index) => {
-    if (prop.kind !== 'swing') return;
-    (PROP_SEATS.swing ?? []).forEach((s, i) => {
-      const node = gltf.scene.getObjectByName(`swing_seat${i}`);
-      if (!(node instanceof Mesh)) return;
-      node.updateMatrix();
-      const mesh = new Mesh(node.geometry, material);
-      mesh.name = node.name;
-      mesh.matrixAutoUpdate = false;
-      const place = new Matrix4()
-        .makeRotationY(prop.rotY)
-        .setPosition(prop.at.x, groundHeight(map, prop.at), prop.at.z);
-      const local = new Vector3(s.x, SWING_PIVOT_Y, s.z);
-      const length = SWING_PIVOT_Y - s.y;
-      const seat: Seat = {
-        mesh,
-        pivot: local.clone().applyMatrix4(place),
-        rotY: prop.rotY,
-        length,
-        omega: Math.sqrt(9.8 / length) / 1000,
-        size: 0,
-        phase: 0,
-        tilt: 0,
-        toPivot: place.clone().multiply(new Matrix4().setPosition(local)),
-        fromPivot: new Matrix4().setPosition(local.negate()).multiply(node.matrix),
-      };
-      hang(seat);
-      seats.set(`prop:${index}:${i}`, seat);
-      root.add(mesh);
-    });
-  });
+  const spots = mapSeats(map).filter((s) => s.pose === 'swing');
+  for (const spot of spots) {
+    const i = spots.filter((s) => s.owner === spot.owner).indexOf(spot);
+    const local = PROP_SEATS.swing?.[i];
+    const node = gltf.scene.getObjectByName(`swing_seat${i}`);
+    if (!local || !(node instanceof Mesh)) continue;
+    node.updateMatrix();
+    const mesh = new Mesh(node.geometry, material);
+    mesh.name = node.name;
+    mesh.matrixAutoUpdate = false;
+    const length = SWING_PIVOT_Y - local.y;
+    const pivot = new Vector3(spot.x, spot.y + length, spot.z);
+    const seat: Seat = {
+      mesh,
+      pivot,
+      rotY: spot.ry,
+      length,
+      omega: Math.sqrt(9.8 / length) / 1000,
+      size: 0,
+      phase: 0,
+      tilt: 0,
+      toPivot: new Matrix4().makeRotationY(spot.ry).setPosition(pivot),
+      fromPivot: new Matrix4()
+        .makeTranslation(-local.x, -SWING_PIVOT_Y, -local.z)
+        .multiply(node.matrix),
+    };
+    hang(seat);
+    seats.set(spot.key, seat);
+    root.add(mesh);
+  }
   let riders: ReadonlySet<string> = new Set();
 
   return {
