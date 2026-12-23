@@ -35,6 +35,7 @@ describe('getDb', () => {
         'scores',
         'villages',
         'village_members',
+        'village_houses',
       ]),
     );
     db.close();

@@ -20,7 +20,8 @@ import {
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { createVillage, saveVillageProgress } from '../db/villages';
+import { claimHouse } from '../db/houses';
+import { createVillage } from '../db/villages';
 import { homeIdOf } from '../homeId';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
@@ -763,7 +764,7 @@ describe('마이룸 초대', () => {
   async function homeWith(ownerLevel: number) {
     const ownerId = `cat-home-${seq}`;
     const code = createVillage(db, ownerId, Date.now(), Math.random);
-    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    claimHouse(db, code, ownerId, 0, 1);
     const at = { kind: 'friend', map: 'myroom', code } as const;
     const owner = await join({ ...at, playerId: ownerId, level: ownerLevel });
     const guest = await join({ ...at, home: homeIdOf(ownerId), level: 7 });
@@ -790,6 +791,12 @@ describe('마이룸 초대', () => {
     clock.tick();
     clock.tick();
     expect(room.state.cat.targetId).toBe(owner.id);
+    // 손님이 있어도 배웅은 주인만 한다
+    clock.advance(5000);
+    await send(guest, room, 'inviteCat', { here: false });
+    expect(room.state.catHere).toBe(true);
+    await send(owner, room, 'inviteCat', { here: false });
+    expect(room.state.catHere).toBe(false);
   });
 
   test('초대와 배웅을 연달아 눌러도 버려지지 않는다', async () => {
@@ -848,7 +855,7 @@ describe('마이룸 초대', () => {
 
 test('마이룸 배치가 바뀌어 구석에 갇힌 씅질이는 문 앞으로, 안겨 있으면 그대로', async () => {
   const code = createVillage(db, 'cat-corner', Date.now(), Math.random);
-  saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+  claimHouse(db, code, 'cat-corner', 0, 1);
   const owner = await join({
     kind: 'friend',
     map: 'myroom',
@@ -889,7 +896,7 @@ describe('마이룸 가구를 함께 쓰기', () => {
   async function home(...layout: object[]) {
     const ownerId = `cat-share-${seq}`;
     const code = createVillage(db, ownerId, Date.now(), Math.random);
-    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    claimHouse(db, code, ownerId, 0, 1);
     const at = { kind: 'friend', map: 'myroom', code } as const;
     const owner = await join({ ...at, playerId: ownerId, level: 7 });
     const guest = await join({ ...at, home: homeIdOf(ownerId), level: 7 });

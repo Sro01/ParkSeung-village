@@ -3,7 +3,6 @@ import { dayKey, isPlausibleScore, mergeBackup, mergeProgress, recordPlay } from
 import {
   backupRequestSchema,
   createVillageRequestSchema,
-  homesQuerySchema,
   isNicknameAllowed,
   MINIGAME_IDS,
   normalizeCode,
@@ -14,7 +13,6 @@ import {
   TRANSFER_CODE_LENGTH,
   transferRequestSchema,
   VILLAGE_CODE_LENGTH,
-  type Home,
   type HttpError,
   type PlayerProgress,
   type VillagePlay,
@@ -28,6 +26,7 @@ import express, {
 import { z } from 'zod';
 import { allowedOrigin } from '../config';
 import type { Db } from '../db/database';
+import { moveHouses } from '../db/houses';
 import {
   deletePlayer,
   getPlayerProgress,
@@ -43,14 +42,11 @@ import {
   isVillageMember,
   moveVillageMemberships,
   saveVillageProgress,
-  villageMemberIds,
 } from '../db/villages';
-import { homeIdOf } from '../homeId';
 import { clientAddress, CODE_GUESS_RULES, KeyedLimiter, type RateRule } from '../rateLimit';
 
 const BODY_LIMIT = '64kb';
 const RANKING_SIZE = 50;
-const HOMES_MAX = 50;
 // 랭킹에 같은 닉네임이 있을 때 구분용. 전체 playerId는 이전 코드 발급 권한과 같아 내려 주지 않는다.
 const PLAYER_TAG_LENGTH = 4;
 // 기기 시계가 조금 빠른 것은 봐주되, 먼 미래 시각이 저장돼 이후 백업이 모두 "옛것"이 되는 일은 막는다.
@@ -102,7 +98,7 @@ export function createApp({
   db,
   corsOrigins = [],
   onVillagePlay,
-  homeVisitors = () => 0,
+  onResidentChange,
   codeGuesses = new KeyedLimiter(CODE_GUESS_RULES),
   trustProxy = false,
 }: {
@@ -110,8 +106,8 @@ export function createApp({
   corsOrigins?: readonly string[];
   /** 마을 발전도가 한 판 늘면(열린 방에 장식·반전을 반영하는 쪽이 받는다) */
   onVillagePlay?: (code: string, play: VillagePlay) => void;
-  /** 지금 그 집(homeId)에 있는 사람 수 */
-  homeVisitors?: (homeId: string) => number;
+  /** 그 사람의 저장된 닉네임이나 집 자리가 바뀌면(열린 방의 문패를 고치는 쪽이 받는다) */
+  onResidentChange?: (playerId: string) => void;
   /** 없는 코드 대입 실패 횟수. 방 입장(defineVillageRoom)과 같은 것을 넘겨 함께 센다 */
   codeGuesses?: KeyedLimiter;
   trustProxy?: boolean;
@@ -122,6 +118,15 @@ export function createApp({
   const villageAddressLimit = new KeyedLimiter(VILLAGE_ADDRESS_RULES);
   const addressOf = (req: Request) =>
     clientAddress((name) => req.get(name), req.socket.remoteAddress, trustProxy) ?? 'unknown';
+
+  const residentChanged = (playerId: string) => {
+    try {
+      onResidentChange?.(playerId);
+    } catch (err) {
+      // 이미 저장됐다. 방 반영 실패로 응답을 망치지 않는다.
+      console.error('문패 알림 실패', err);
+    }
+  };
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -158,6 +163,7 @@ export function createApp({
       ? mergeBackup(stored, fromOldClient(req.body.progress, incoming, stored))
       : incoming;
     putPlayerProgress(db, progress);
+    if (stored?.nickname !== progress.nickname) residentChanged(progress.playerId);
     res.json({ ok: true, progress: forOldClient(req.body.progress, progress) });
   });
 
@@ -195,9 +201,11 @@ export function createApp({
       if (local.playerId !== merged.playerId) {
         moveRankings(db, local.playerId, merged.playerId);
         moveVillageMemberships(db, local.playerId, merged.playerId);
+        moveHouses(db, local.playerId, merged.playerId);
         deletePlayer(db, local.playerId);
       }
     })();
+    for (const id of new Set([local.playerId, merged.playerId])) residentChanged(id);
     res.json({ progress: forOldClient(req.body.localProgress, merged) });
   });
 
@@ -222,33 +230,6 @@ export function createApp({
       return fail(res, 404, 'NO_VILLAGE');
     }
     res.json({ code: village.code, plays: village.plays, revealedAt: village.revealedAt });
-  });
-
-  app.get('/api/villages/:code/homes', (req, res) => {
-    const query = homesQuerySchema.safeParse(req.query);
-    if (!query.success) return badRequest(res);
-    const me = query.data.playerId;
-    const address = addressOf(req);
-    if (codeGuesses.blocked(address, Date.now())) return rateLimited(res);
-    const code = normalizeCode(req.params.code, VILLAGE_CODE_LENGTH);
-    const village = code === null ? null : getVillage(db, code);
-    // 주민이 아닌 것도 없는 마을과 똑같이 세야, 막히는 속도로 있는 코드인지 알아낼 수 없다
-    if (!village || !isVillageMember(db, village.code, me)) {
-      codeGuesses.take(address, Date.now());
-      return fail(res, 404, 'NO_VILLAGE');
-    }
-    if (village.revealedAt === null) return fail(res, 404, 'NO_VILLAGE');
-
-    const homes: Home[] = [];
-    for (const playerId of [me, ...villageMemberIds(db, village.code).filter((id) => id !== me)]) {
-      if (homes.length === HOMES_MAX) break;
-      const mine = playerId === me;
-      const nickname = getPlayerProgress(db, playerId)?.nickname;
-      if (nickname === undefined && !mine) continue;
-      const homeId = homeIdOf(playerId);
-      homes.push({ homeId, nickname: nickname ?? '', mine, visitors: homeVisitors(homeId) });
-    }
-    res.json({ homes });
   });
 
   // 읽고 더하고 쓰기를 한 트랜잭션으로 묶어, 같은 마을에 동시에 온 판도 하나씩 쌓이고 반전은 한 번만 난다.

@@ -3,29 +3,22 @@ import type { AddressInfo } from 'node:net';
 import { createProgress, type PlayerProgress } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getDb, type Db } from '../db/database';
-import { getPlayerProgress, putPlayerProgress } from '../db/players';
-import {
-  addVillageMember,
-  createVillage,
-  getVillage,
-  saveVillageProgress,
-  villageCodesOf,
-} from '../db/villages';
-import { homeIdOf } from '../homeId';
+import { claimHouse, housesOf } from '../db/houses';
+import { getPlayerProgress } from '../db/players';
+import { addVillageMember, createVillage, getVillage, villageCodesOf } from '../db/villages';
 import { createApp } from './routes';
 
 let db: Db;
 let server: Server;
 let base: string;
+/** 문패를 고치라고 알린 사람들 */
+let changed: string[];
 
 async function start(corsOrigins?: readonly string[]) {
   db = getDb(':memory:');
+  changed = [];
   server = createServer(
-    createApp({
-      db,
-      corsOrigins,
-      homeVisitors: (homeId) => (homeId === homeIdOf('secret-b') ? 2 : 0),
-    }),
+    createApp({ db, corsOrigins, onResidentChange: (playerId) => changed.push(playerId) }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -88,6 +81,16 @@ describe('POST /api/players 백업', () => {
       body: { ok: true },
     });
     expect(getPlayerProgress(db, 'p1')).toEqual(p);
+  });
+
+  test('닉네임이 바뀔 때만 문패를 고치라고 알린다', async () => {
+    const save = (nickname: string, updatedAt: number) =>
+      post('/api/players', { playerId: 'p1', progress: progress('p1', { nickname, updatedAt }) });
+    await save('첫이름', 1000);
+    await save('첫이름', 2000);
+    expect(changed).toEqual(['p1']);
+    await save('새이름', 3000);
+    expect(changed).toEqual(['p1', 'p1']);
   });
 
   test('오래된 updatedAt의 소모성 값은 무시하지만 응답은 ok와 병합된 진행', async () => {
@@ -269,10 +272,26 @@ describe('이전 코드', () => {
       (await post('/api/villages', { playerId: 'local' })).body as { code: string }
     ).code;
 
+    // 집: 옛 ID만 가진 마을은 옮겨 오고, 둘 다 가진 마을은 받는 쪽 자리가 남는다
+    claimHouse(db, villageCode, 'local', 3, 1);
+    const shared = createVillage(db, 'local', 1, Math.random);
+    addVillageMember(db, shared, 'remote', 1);
+    claimHouse(db, shared, 'local', 4, 1);
+    claimHouse(db, shared, 'remote', 5, 2);
+
     const code = ((await post('/api/players/remote/transfer-code', {})).body as { code: string })
       .code;
+    changed = [];
     const res = await post('/api/transfer', { code, localProgress: local });
     expect(res.status).toBe(200);
+    expect(changed).toEqual(['local', 'remote']);
+    expect(housesOf(db, 'local').size).toBe(0);
+    expect(housesOf(db, 'remote')).toEqual(
+      new Map([
+        [villageCode, 3],
+        [shared, 5],
+      ]),
+    );
     const merged = (res.body as { progress: PlayerProgress }).progress;
     expect(merged.playerId).toBe('remote');
     expect(merged.bugeo).toBe(20);
@@ -293,7 +312,7 @@ describe('이전 코드', () => {
       entries: [{ score: 50, rank: 1 }],
       me: { score: 50, rank: 1 },
     });
-    expect(villageCodesOf(db, 'remote')).toEqual([villageCode]);
+    expect(villageCodesOf(db, 'remote').sort()).toEqual([villageCode, shared].sort());
     expect(villageCodesOf(db, 'local')).toEqual([]);
   });
 
@@ -651,60 +670,6 @@ describe('본문·CORS', () => {
     expect(allowed.headers.get('access-control-allow-origin')).toBe('https://psv.vercel.app');
     const other = await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } });
     expect(other.headers.get('access-control-allow-origin')).not.toBe('https://evil.example');
-  });
-});
-
-describe('GET /api/villages/:code/homes', () => {
-  function village(revealed: boolean): string {
-    const code = createVillage(db, 'secret-a', 1, Math.random);
-    if (revealed) saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
-    return code;
-  }
-
-  test('내 집 먼저, 나머지는 최근에 들어온 순서. 진행이 없는 이웃은 빼고 playerId는 새지 않는다', async () => {
-    const code = village(true);
-    for (const [id, joinedAt] of [
-      ['secret-b', 10],
-      ['secret-c', 30],
-      ['secret-ghost', 40],
-    ] as const) {
-      addVillageMember(db, code, id, joinedAt);
-      if (id !== 'secret-ghost')
-        putPlayerProgress(db, progress(id, { nickname: `이웃${joinedAt}` }));
-    }
-    const res = await get(`/api/villages/${code.toLowerCase()}/homes?playerId=secret-a`);
-    expect(res).toMatchObject({ status: 200 });
-    expect(res.body).toEqual({
-      homes: [
-        { homeId: homeIdOf('secret-a'), nickname: '', mine: true, visitors: 0 },
-        { homeId: homeIdOf('secret-c'), nickname: '이웃30', mine: false, visitors: 0 },
-        { homeId: homeIdOf('secret-b'), nickname: '이웃10', mine: false, visitors: 2 },
-      ],
-    });
-    expect(JSON.stringify(res.body)).not.toContain('secret-');
-  });
-
-  test('50집까지만', async () => {
-    const code = village(true);
-    for (let i = 0; i < 55; i++) {
-      addVillageMember(db, code, `m${i}`, i);
-      putPlayerProgress(db, progress(`m${i}`));
-    }
-    const res = await get(`/api/villages/${code}/homes?playerId=secret-a`);
-    expect((res.body as { homes: unknown[] }).homes).toHaveLength(50);
-  });
-
-  test('반전 전·주민이 아닌 사람은 404, playerId가 없으면 400, 대입은 함께 세어 막는다', async () => {
-    const hidden = village(false);
-    const none = { status: 404, body: { error: 'NO_VILLAGE' } };
-    expect(await get(`/api/villages/${hidden}/homes?playerId=secret-a`)).toMatchObject(none);
-    const code = village(true);
-    expect((await get(`/api/villages/${code}/homes`)).status).toBe(400);
-    for (let i = 0; i < 5; i++) {
-      expect(await get(`/api/villages/${code}/homes?playerId=x`)).toMatchObject(none);
-      expect(await get('/api/villages/ZZZZZZ/homes?playerId=x')).toMatchObject(none);
-    }
-    expect((await get(`/api/villages/${code}/homes?playerId=secret-a`)).status).toBe(429);
   });
 });
 

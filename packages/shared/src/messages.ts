@@ -33,7 +33,7 @@ export const ROOM_JOIN_ERRORS = {
   NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
   /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
   VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
-  /** 그 마을에 그런 집이 없다(주인이 마을 주민이 아님) */
+  /** 집주인이 그 마을에 자리가 없다(자리 없는 사람의 자기 집도) */
   NO_HOME: { code: 404, message: 'NO_HOME' },
   /** 같은 주소(없으면 같은 playerId)에서 없는 마을 코드를 너무 자주 넣었다(REST와 함께 센다) */
   RATE_LIMITED: { code: 429, message: 'RATE_LIMITED' },
@@ -77,8 +77,8 @@ export const joinOptionsSchema = z.object({
   code: codeInputSchema.optional(),
   /** map이 myroom일 때 들어갈 집(homesSchema의 homeId). 없으면 내 집 */
   home: homeIdSchema.optional(),
-  /** map이 parkseung일 때 방금 나온 집(homeId). 그 집 문 앞에서 시작한다 */
-  fromHome: homeIdSchema.optional(),
+  /** map이 parkseung일 때 방금 나온 집(homeId). 그 집 문 앞에서 시작한다. 틀린 값은 입장을 막지 않고 버린다 */
+  fromHome: homeIdSchema.optional().catch(undefined),
   playerId: playerIdSchema,
   nickname: z.string().max(64),
   gender: z.enum(GENDERS),

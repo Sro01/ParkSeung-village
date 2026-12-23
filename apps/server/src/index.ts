@@ -6,7 +6,7 @@ import { allowedOrigin, loadConfig } from './config';
 import { getDb } from './db/database';
 import { createApp } from './http/routes';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from './rateLimit';
-import { countHomeVisitors, defineVillageRoom, notifyVillagePlay } from './rooms/VillageRoom';
+import { defineVillageRoom, notifyVillagePlay, syncResident } from './rooms/VillageRoom';
 
 const config = loadConfig();
 const db = getDb(config.dbPath);
@@ -14,13 +14,14 @@ const db = getDb(config.dbPath);
 const guard = { codeGuesses: new KeyedLimiter(CODE_GUESS_RULES), trustProxy: config.trustProxy };
 
 // REST(express)와 Colyseus 웹소켓이 같은 HTTP 서버·포트를 쓴다.
-// 점수로 마을 발전도가 바뀌면 그 마을의 열린 방에 장식·반전을 반영한다(같은 프로세스 안 알림).
+// 점수로 마을 발전도가 바뀌면 그 마을의 열린 방에 장식·반전을 반영하고,
+// 닉네임·집 자리가 바뀌면 문패를 고친다(같은 프로세스 안 알림).
 const httpServer = createServer(
   createApp({
     db,
     corsOrigins: config.corsOrigins,
     onVillagePlay: notifyVillagePlay,
-    homeVisitors: countHomeVisitors,
+    onResidentChange: (playerId) => syncResident(db, playerId),
     ...guard,
   }),
 );

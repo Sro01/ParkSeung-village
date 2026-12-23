@@ -18,17 +18,13 @@ import {
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { getDb, type Db } from '../db/database';
+import { claimHouse } from '../db/houses';
 import { putPlayerProgress } from '../db/players';
-import {
-  addVillageMember,
-  createVillage,
-  saveVillageProgress,
-  villageCodesOf,
-} from '../db/villages';
+import { addVillageMember, createVillage, villageCodesOf } from '../db/villages';
 import { homeIdOf } from '../homeId';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from '../rateLimit';
 import type { RoomState } from './state';
-import { countHomeVisitors, defineVillageRoom, type VillageRoom } from './VillageRoom';
+import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
 let db: Db;
 let colyseus: ColyseusTestServer;
@@ -607,9 +603,9 @@ describe('마이룸', () => {
   const plant: PlacedFurniture = { id: 'furn_plant', x: 2, z: 2, rot: 0 };
   const tv: PlacedFurniture = { id: 'furn_tv', x: 8, z: 1, rot: 0 };
 
-  function revealedVillage(ownerId: string): string {
+  function settledVillage(ownerId: string): string {
     const code = createVillage(db, ownerId, Date.now(), Math.random);
-    saveVillageProgress(db, code, { plays: 10, revealedAt: 1 });
+    claimHouse(db, code, ownerId, 0, 1);
     return code;
   }
   /** 화분은 가졌고 텔레비전은 가지지 않은 채 둘 다 놓았다고 저장한 주인 */
@@ -624,7 +620,7 @@ describe('마이룸', () => {
     join({ kind: 'friend', map: 'myroom', code, playerId, ...patch });
 
   test('주인과 이웃이 한 방: 저장된 배치·이름·주인 표시, 원본 playerId는 새지 않는다', async () => {
-    const code = revealedVillage('home-owner-1');
+    const code = settledVillage('home-owner-1');
     saveOwner('home-owner-1');
     const home = homeIdOf('home-owner-1');
     const guest = await enter(code, 'home-guest-1', { home });
@@ -635,7 +631,7 @@ describe('마이룸', () => {
       homeOwner: '',
       catHere: false,
       code: '',
-      revealed: true,
+      homeId: home,
     });
     expect(JSON.parse(room.state.homeLayout)).toEqual([plant]);
     expect(room.catTicking).toBe(false);
@@ -644,7 +640,6 @@ describe('마이룸', () => {
     expect(owner.roomId).toBe(guest.roomId);
     expect(room.state.homeOwner).toBe(owner.sessionId);
     expect(room.state.channelLabel).toBe('새이름네 집');
-    expect(countHomeVisitors(home)).toBe(2);
     expect(JSON.stringify(room.state.toJSON())).not.toContain('home-owner-1');
 
     const got = received<{ text: string }>(guest, 'chat');
@@ -657,7 +652,6 @@ describe('마이룸', () => {
     await owner.leave(false);
     await sleep(100);
     expect(room.state.homeOwner).toBe('');
-    expect(countHomeVisitors(home)).toBe(1);
     const back = await colyseus.sdk.reconnect(token);
     await sleep(100);
     expect(room.state.homeOwner).toBe(back.sessionId);
@@ -668,9 +662,11 @@ describe('마이룸', () => {
   });
 
   test('다른 마을에서 온 이웃도 같은 방이고, 각자 자기 마을의 주민으로 남는다', async () => {
-    const codeA = revealedVillage('home-owner-2');
-    const codeB = revealedVillage('someone');
+    const codeA = settledVillage('home-owner-2');
+    const codeB = settledVillage('someone');
     addVillageMember(db, codeB, 'home-owner-2', 1);
+    claimHouse(db, codeB, 'home-owner-2', 1, 1);
+    claimHouse(db, codeA, 'home-c', 1, 1);
     const home = homeIdOf('home-owner-2');
     const a = await enter(codeA, 'home-a', { home });
     const b = await enter(codeB, 'home-b', { home });
@@ -682,12 +678,10 @@ describe('마이룸', () => {
     expect((await enter(codeA, 'home-c')).roomId).not.toBe(a.roomId);
   });
 
-  test('반전 전 마을·공개 채널·주민이 아닌 사람의 집은 거절, 정원이 차면 새 방을 만들지 않는다', async () => {
-    const hidden = createVillage(db, 'home-owner-3', Date.now(), Math.random);
+  test('공개 채널·자리가 없는 사람의 집은 거절, 정원이 차면 새 방을 만들지 않는다', async () => {
     const at = { kind: 'friend', map: 'myroom' } as const;
-    expect(await joinError({ ...at, code: hidden })).toBe('NOT_REVEALED');
     expect(await joinError({ map: 'myroom' })).toBe('BAD_OPTIONS');
-    const code = revealedVillage('home-owner-3');
+    const code = settledVillage('home-owner-3');
     expect(await joinError({ ...at, code, home: homeIdOf('stranger') })).toBe('NO_HOME');
     const home = homeIdOf('home-owner-3');
     const guests: Client[] = [];
@@ -731,7 +725,7 @@ describe('마이룸', () => {
   });
 
   test('배치는 주인만 바꾸고, 규칙에 어긋난 가구는 빠지며, 갇힌 주민은 문 앞으로 옮긴다', async () => {
-    const code = revealedVillage('home-owner-4');
+    const code = settledVillage('home-owner-4');
     const owner = await enter(code, 'home-owner-4');
     const guest = await enter(code, 'home-guest-4', { home: homeIdOf('home-owner-4') });
     const room = serverRoom(owner);
@@ -769,7 +763,7 @@ describe('마이룸', () => {
   });
 
   test('벽지·바닥: 저장된 것은 가진 것만, 주인이 보낸 것은 아는 것만', async () => {
-    const code = revealedVillage('home-owner-6');
+    const code = settledVillage('home-owner-6');
     putPlayerProgress(db, {
       ...createProgress('home-owner-6', '집주인', 'female', 1000),
       ownedItems: ['wall_mint'],
@@ -785,7 +779,7 @@ describe('마이룸', () => {
   });
 
   test('앉기: 한 자리에 한 명, 손이 닿아야 하고, 움직이거나 가구가 바뀌거나 끊기면 일어난다', async () => {
-    const code = revealedVillage('home-owner-7');
+    const code = settledVillage('home-owner-7');
     const owner = await enter(code, 'home-owner-7');
     const guest = await enter(code, 'home-guest-7', { home: homeIdOf('home-owner-7') });
     const room = serverRoom(owner);
@@ -842,7 +836,7 @@ describe('마이룸', () => {
   });
 
   test('앉은 사람이 서 있던 곳에 가구를 놓아도 앉아 있고, 일어나면 자리 곁의 빈 칸에서 걷는다', async () => {
-    const code = revealedVillage('home-owner-9');
+    const code = settledVillage('home-owner-9');
     const owner = await enter(code, 'home-owner-9');
     const guest = await enter(code, 'home-guest-9', { home: homeIdOf('home-owner-9') });
     const room = serverRoom(owner);
@@ -885,7 +879,7 @@ describe('마이룸', () => {
   });
 
   test('불: 누구나 방 불과 놓인 스탠드·텔레비전만, 치우면 목록에서 빠진다', async () => {
-    const code = revealedVillage('home-owner-8');
+    const code = settledVillage('home-owner-8');
     const owner = await enter(code, 'home-owner-8');
     const guest = await enter(code, 'home-guest-8', { home: homeIdOf('home-owner-8') });
     const room = serverRoom(owner);

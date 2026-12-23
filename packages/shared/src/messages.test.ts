@@ -57,7 +57,7 @@ describe('joinOptionsSchema', () => {
   });
 });
 
-test('fromHome은 homeId 모양만, 없어도 된다', () => {
+test('fromHome은 homeId 모양만 남기고 틀린 값은 버린다', () => {
   const join = (extra: object) =>
     joinOptionsSchema.safeParse({
       kind: 'friend',
@@ -73,7 +73,7 @@ test('fromHome은 homeId 모양만, 없어도 된다', () => {
   expect(join({}).success).toBe(true);
   expect(join({ fromHome: '0123456789abcdef' }).data?.fromHome).toBe('0123456789abcdef');
   for (const fromHome of ['', 'p1', '0123456789ABCDEF', 3, null]) {
-    expect(join({ fromHome }).success).toBe(false);
+    expect(join({ fromHome }).data).toEqual(join({}).data);
   }
 });
 
