@@ -19,6 +19,8 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  // e2e는 켜 둔 개발 서버와 캐시 잠금이 겹치지 않게 따로 쓴다
+  cacheDir: process.env.VITE_CACHE_DIR,
   // 같은 와이파이의 폰에서 접속해 확인할 수 있게 모든 주소에서 연다
   server: { host: true },
   test: {
