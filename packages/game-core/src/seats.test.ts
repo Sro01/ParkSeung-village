@@ -8,6 +8,7 @@ import {
   seatByKey,
   seatsBlockedByCat,
   SEAT_REACH_M,
+  seatDistance,
 } from './seats';
 
 const none = new Set<string>();
@@ -37,6 +38,35 @@ describe('마이룸 자리', () => {
     expect(near(5.8, 6.4)).toEqual(['furn_chair:0', 'furn_sofa:0']);
     expect(near(5.4, 6.4, new Set(['furn_sofa:0', 'furn_chair:0']))).toEqual(['furn_sofa:1']);
     expect(near(9, 2)).toEqual([]);
+  });
+
+  test('물건 가장자리에서 재어, 한쪽을 못 쓰면 발치·모서리·반대쪽에서도 남은 자리를 준다', () => {
+    const seats = homeSeats([bed]);
+    for (const [x, z] of [
+      [2, 4.3],
+      [3.4, 4.4],
+      [3.3, 1.3],
+      [3.3, 2.5],
+    ] as const)
+      for (const i of [0, 1])
+        expect(
+          nearSeats(seats, { x, z }, new Set([`furn_bed:${1 - i}`])).map((s) => s.key),
+          `${x},${z}`,
+        ).toEqual([`furn_bed:${i}`]);
+    const [seat] = seats;
+    if (!seat) throw new Error('자리가 없다');
+    expect(seatDistance(seat, { x: 2, z: 3 })).toBe(0);
+    expect(seatDistance(seat, { x: 4.2, z: 2 })).toBeCloseTo(SEAT_REACH_M);
+    expect(nearSeats(seats, { x: 4.3, z: 2 }, none)).toEqual([]);
+  });
+
+  test('다른 가구 너머의 자리에는 닿지 않는다', () => {
+    // 책장(z 3~4) 뒤에 선 주민은 몸 반지름(0.25m)만큼 떨어져 있다
+    const seats = homeSeats([
+      { id: 'furn_chair', x: 5, z: 2, rot: 0 },
+      { id: 'furn_bookshelf', x: 5, z: 3, rot: 0 },
+    ]);
+    expect(nearSeats(seats, { x: 5.5, z: 4.25 }, none)).toEqual([]);
   });
 
   test('씅질이는 겹치는 자리만 막고, 바닥에 있으면 아무 자리도 막지 않는다', () => {
@@ -92,7 +122,7 @@ describe('맵의 벤치·그네', () => {
           if (near.length === 0 || !findPath(map, map.spawn, at)) continue;
           for (const s of near) {
             usable.add(s.key);
-            expect(Math.hypot(s.x - at.x, s.z - at.z)).toBeLessThanOrEqual(SEAT_REACH_M);
+            expect(Math.hypot(s.x - at.x, s.z - at.z)).toBeLessThan(4);
             // 자리 바로 앞(물건 발자국 밖)까지 막힌 것을 돌아가지 않고 간다
             const front = [1, 1.6]
               .map((d) => ({ x: s.x + Math.sin(s.ry) * d, z: s.z + Math.cos(s.ry) * d }))

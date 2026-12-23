@@ -16,10 +16,14 @@ export function cellsOf(item: PlacedFurniture): Cells {
   return { x0: item.x, z0: item.z, x1: item.x + w, z1: item.z + d };
 }
 
+/** 범위 가장자리까지의 거리(m). 안에 있으면 0 */
+export function distanceTo(c: Cells, at: Vec2): number {
+  return Math.hypot(Math.max(c.x0 - at.x, 0, at.x - c.x1), Math.max(c.z0 - at.z, 0, at.z - c.z1));
+}
+
 /** 가구 가장자리까지의 거리(m). 그 위에 있으면 0 */
 export function edgeDistance(item: PlacedFurniture, at: Vec2): number {
-  const c = cellsOf(item);
-  return Math.hypot(Math.max(c.x0 - at.x, 0, at.x - c.x1), Math.max(c.z0 - at.z, 0, at.z - c.z1));
+  return distanceTo(cellsOf(item), at);
 }
 
 /** 빈 방의 격자에서 cells를 막은 것 */

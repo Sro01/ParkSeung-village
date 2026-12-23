@@ -2,15 +2,17 @@ import {
   furnitureCenter,
   furnitureDef,
   groundHeight,
+  PROP_FOOTPRINTS,
   PROP_SEATS,
   type MapDef,
+  type MapProp,
   type SeatPose,
   type Vec2,
 } from '@psv/shared';
-import { edgeDistance, toWorld, type Layout } from './homeCells';
+import { cellsOf, distanceTo, edgeDistance, toWorld, type Cells, type Layout } from './homeCells';
 
-/** 이 거리(m) 안의 자리에 앉을 수 있다. 벽에 붙인 침대 곁에 서서 안쪽 자리(1.75m)까지 닿는다 */
-export const SEAT_REACH_M = 2.1;
+/** 물건 가장자리에서 이 거리(m) 안이면 그 물건의 빈자리 어디에나 앉을 수 있다. 한 칸짜리 가구 너머로는 닿지 않는다 */
+export const SEAT_REACH_M = 1.2;
 /** 씅질이와 사람의 자리가 이보다 가까우면(m) 겹친다. 침대 옆자리(1m)와 소파 옆자리(0.8m)는 함께 쓴다 */
 export const SEAT_OVERLAP_M = 0.6;
 
@@ -26,6 +28,8 @@ export interface SeatSpot {
   y: number;
   /** 물건의 앞면을 보는 방향(0 = +z) */
   ry: number;
+  /** 물건이 차지하는 범위(m) */
+  area: Cells;
 }
 
 /** 마이룸 가구의 자리 */
@@ -40,8 +44,21 @@ export function homeSeats(layout: Layout): SeatSpot[] {
       ...toWorld(furnitureCenter(item), ry, s),
       y: def?.perch ?? 0,
       ry,
+      area: cellsOf(item),
     }));
   });
+}
+
+function propArea({ kind, at, rotY }: MapProp): Cells {
+  const { w, d } = PROP_FOOTPRINTS[kind];
+  const a = toWorld(at, rotY, { x: -w / 2, z: -d / 2 });
+  const b = toWorld(at, rotY, { x: w / 2, z: d / 2 });
+  return {
+    x0: Math.min(a.x, b.x),
+    z0: Math.min(a.z, b.z),
+    x1: Math.max(a.x, b.x),
+    z1: Math.max(a.z, b.z),
+  };
 }
 
 /** 맵 소품(벤치·그네)의 자리. 맵은 바뀌지 않으므로 한 번 만들어 들고 쓴다 */
@@ -54,6 +71,7 @@ export function mapSeats(map: MapDef): SeatSpot[] {
       ...toWorld(prop.at, prop.rotY, s),
       y: groundHeight(map, prop.at) + s.y,
       ry: prop.rotY,
+      area: propArea(prop),
     })),
   );
 }
@@ -61,6 +79,11 @@ export function mapSeats(map: MapDef): SeatSpot[] {
 /** 없거나 틀린 key면 null */
 export function seatByKey(seats: readonly SeatSpot[], key: string): SeatSpot | null {
   return seats.find((s) => s.key === key) ?? null;
+}
+
+/** 자리에 손이 닿는지 재는 거리(m): 물건 가장자리까지. `SEAT_REACH_M`과 견준다 */
+export function seatDistance(seat: SeatSpot, at: Vec2): number {
+  return distanceTo(seat.area, at);
 }
 
 /** 손이 닿는 빈자리. 물건마다 가장 가까운 하나씩, 가까운 순 */
@@ -71,8 +94,8 @@ export function nearSeats(
 ): SeatSpot[] {
   const best = new Map<string, { seat: SeatSpot; d: number }>();
   for (const seat of seats) {
+    if (seatDistance(seat, at) > SEAT_REACH_M || taken.has(seat.key)) continue;
     const d = Math.hypot(seat.x - at.x, seat.z - at.z);
-    if (d > SEAT_REACH_M || taken.has(seat.key)) continue;
     if (d < (best.get(seat.owner)?.d ?? Infinity)) best.set(seat.owner, { seat, d });
   }
   return [...best.values()].sort((a, b) => a.d - b.d).map(({ seat }) => seat);

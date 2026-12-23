@@ -55,6 +55,7 @@ import {
   sanitizeStyle,
   SEAT_REACH_M,
   seatByKey,
+  seatDistance,
   seatsBlockedByCat,
   type CatPlayerView,
   type GuestHome,
@@ -449,8 +450,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   private canSit(publicId: string, player: PlayerState, key: string): boolean {
     const seat = seatByKey(this.#seats, key);
     if (!seat || player.exclusive !== '' || player.chased) return false;
-    const reach = SEAT_REACH_M + SEAT_REACH_SLACK;
-    if (Math.hypot(seat.x - player.x, seat.z - player.z) > reach) return false;
+    if (seatDistance(seat, player) > SEAT_REACH_M + SEAT_REACH_SLACK) return false;
     for (const [other, p] of this.state.players)
       if (other !== publicId && p.seat === key) return false;
     const { cat, catHere } = this.state;

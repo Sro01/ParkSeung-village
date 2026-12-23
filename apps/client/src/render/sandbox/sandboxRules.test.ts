@@ -1,4 +1,4 @@
-import { homeSeats, mapSeats } from '@psv/game-core';
+import { createHomeMaps, guestSpots, homeSeats, mapSeats, seatsBlockedByCat } from '@psv/game-core';
 import { describe, expect, it } from 'vitest';
 import {
   CHASE_SPEED_FACTOR,
@@ -275,14 +275,37 @@ describe('floatsNear', () => {
   });
 
   it('손이 닿는 거리 끝에서는 조금 더 다가가야 뜨고, 떠 있던 것은 끝까지 남는다', () => {
-    const chair = [{ ...bed(0), key: 'c:0', owner: 'c', x: 0, z: 0 }];
-    const near = (x: number, prev: readonly FloatSpot[]) =>
-      floatsNear(chair, [], { x, z: 0 }, none, none, prev);
-    expect(near(2, [])).toEqual([]);
-    const shown = near(1.9, []);
+    const chair = homeSeats([{ id: 'furn_chair', x: 4, z: 4, rot: 0 }]);
+    const near = (fromEdge: number, prev: readonly FloatSpot[]) =>
+      floatsNear(chair, [], { x: 5 + fromEdge, z: 4.5 }, none, none, prev);
+    expect(near(1.1, [])).toEqual([]);
+    const shown = near(1, []);
     expect(shown).toHaveLength(1);
-    expect(near(2, shown)).toHaveLength(1);
-    expect(near(2.2, shown)).toEqual([]);
+    expect(near(1.1, shown)).toHaveLength(1);
+    expect(near(1.3, shown)).toEqual([]);
+  });
+
+  it('씅질이가 침대 어디에 누워 있든, 둘레 어느 쪽에서 다가가도 남은 자리가 뜬다', () => {
+    for (const rot of [0, 1, 2, 3] as const) {
+      const alone = [{ id: 'furn_bed', x: 5, z: 4, rot }] as const;
+      const { walk } = createHomeMaps(alone);
+      const w = rot % 2 ? 3 : 2;
+      const d = rot % 2 ? 2 : 3;
+      for (const cat of guestSpots(alone, none)) {
+        const taken = seatsBlockedByCat(alone, cat.at);
+        let checked = 0;
+        for (let x = 4.1; x < 6 + w; x += 0.1)
+          for (let z = 3.1; z < 5 + d; z += 0.1) {
+            const gap = Math.hypot(Math.max(5 - x, 0, x - 5 - w), Math.max(4 - z, 0, z - 4 - d));
+            if (gap > 1 || !canStand(walk, x, z)) continue;
+            checked++;
+            const [float] = floatsNear(homeSeats(alone), alone, { x, z }, taken, none, []);
+            expect(float, `회전 ${rot} ${cat.key} ${x},${z}`).toMatchObject({ kind: 'lie' });
+            expect(taken.has(float?.target ?? '')).toBe(false);
+          }
+        expect(checked).toBeGreaterThan(300);
+      }
+    }
   });
 
   it('켜 둔 것은 끄기, 꺼 둔 것은 켜기', () => {

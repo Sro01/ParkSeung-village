@@ -1,4 +1,11 @@
-import { nearSeats, nearSwitches, SEAT_REACH_M, seatByKey, type SeatSpot } from '@psv/game-core';
+import {
+  nearSeats,
+  nearSwitches,
+  SEAT_REACH_M,
+  seatByKey,
+  seatDistance,
+  type SeatSpot,
+} from '@psv/game-core';
 import {
   furnitureCenter,
   PROP_FOOTPRINTS,
@@ -195,10 +202,10 @@ export function floatsNear(
 
   for (const nearest of nearSeats(seats, me, taken)) {
     const shown = prev.find((f) => f.key === nearest.owner);
-    if (!shown && dist(nearest) > SEAT_REACH_M - FLOAT_ENTER_M) continue;
+    if (!shown && seatDistance(nearest, me) > SEAT_REACH_M - FLOAT_ENTER_M) continue;
     const held = shown && !taken.has(shown.target) ? seatByKey(seats, shown.target) : null;
-    const keep =
-      held !== null && dist(held) <= Math.min(SEAT_REACH_M, dist(nearest) + FLOAT_KEEP_M);
+    // 같은 물건의 자리는 손이 닿는 거리가 모두 같다
+    const keep = held !== null && dist(held) <= dist(nearest) + FLOAT_KEEP_M;
     const { owner, pose, key, x, y, z } = keep ? held : nearest;
     const float = { key: owner, kind: pose, target: key, x, y: y + SEAT_FLOAT_LIFT, z };
     add(float, dist(float), shown !== undefined);

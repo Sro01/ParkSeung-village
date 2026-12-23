@@ -1,3 +1,4 @@
+import { homeSeats } from '@psv/game-core';
 import { expect, it } from 'vitest';
 import { createSeatMotion, followSwing, seatPlace } from './seating';
 
@@ -9,14 +10,15 @@ const place = seatPlace({
   z: 4,
   y: 0.48,
   ry: Math.PI / 2,
+  area: { x0: 3.5, z0: 3.5, x1: 4.5, z1: 4.5 },
 });
 
 it('낮은 방석은 다리를 뻗고, 의자는 가구 앞쪽(ry 방향)으로 당겨 앉는다', () => {
   expect(place.activity).toBe('chairSeat');
   expect(place.x).toBeGreaterThan(4);
   expect(place.z).toBeCloseTo(4);
-  const spot = { key: '', owner: '', pose: 'sit', x: 4, z: 4, y: 0.18, ry: 0 } as const;
-  expect(seatPlace(spot).activity).toBe('floorSeat');
+  const [cushion] = homeSeats([{ id: 'furn_cushion', x: 4, z: 4, rot: 0 }]);
+  expect(cushion && seatPlace(cushion).activity).toBe('floorSeat');
 });
 
 it('앉을 때와 일어날 때 튀지 않고 잇고, 일어나면 앉기 전 자리로 돌아온다', () => {
@@ -46,7 +48,16 @@ it('이미 앉아 있던 주민은 처음부터 자리에 있다', () => {
 });
 
 it('그네: 몸과 이름표는 판을 따라 기울고, 카메라가 볼 자리와 그림자는 흔들리지 않는다', () => {
-  const spot = { key: '', owner: '', pose: 'swing', x: 8, z: 23, y: 0.5, ry: 0 } as const;
+  const spot = {
+    key: '',
+    owner: '',
+    pose: 'swing',
+    x: 8,
+    z: 23,
+    y: 0.5,
+    ry: 0,
+    area: { x0: 7, z0: 22, x1: 11, z1: 24 },
+  } as const;
   const swing = seatPlace(spot);
   const m = createSeatMotion();
   const stand = { x: 8, y: 0, z: 24, ry: 0, tilt: 0 };
