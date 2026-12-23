@@ -76,6 +76,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('궁디팡팡 챌린지: 카운트다운 → 연타 → 결과·랭킹 → 한 판 더 → 마을로', async ({ page }) => {
+  // 두 판을 끝까지 하면 기본 제한(30초)에 거의 닿는다
+  test.setTimeout(60_000);
   const submitted: unknown[] = [];
   await page.route('**/api/scores', async (route) => {
     submitted.push(route.request().postDataJSON());
