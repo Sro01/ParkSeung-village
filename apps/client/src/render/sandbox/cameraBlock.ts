@@ -4,7 +4,7 @@ import type { PropKind } from '@psv/shared';
 /**
  * 소품이 카메라와 내 캐릭터 사이에 왔을 때 하는 일. 새 소품 종류를 더하면 여기가 타입 오류로 알려 준다.
  * fade = 소품을 반투명하게(propFader), pull = 카메라를 그 앞으로 당긴다(createCameraOccluder),
- * ignore = 지형(계단)이거나 1m 이하라 그대로 둔다. 1.5m까지 당기면 카메라가 울타리보다 낮아져 캐릭터가 울타리 살 사이로 보인다
+ * ignore = 지형(계단)이거나 1m 이하거나 뼈대뿐이라 그대로 둔다. 1.5m까지 당기면 카메라가 울타리보다 낮아져 캐릭터가 울타리 살 사이로 보인다
  */
 export const PROP_CAMERA_BLOCK: Readonly<Record<PropKind, 'fade' | 'pull' | 'ignore'>> = {
   house_a: 'fade',
@@ -19,7 +19,6 @@ export const PROP_CAMERA_BLOCK: Readonly<Record<PropKind, 'fade' | 'pull' | 'ign
   seungjil_statue: 'fade',
   pavilion: 'fade',
   slide_tower: 'fade',
-  swing: 'fade',
   apt_101: 'fade',
   lamp: 'pull',
   bench: 'pull',
@@ -36,6 +35,8 @@ export const PROP_CAMERA_BLOCK: Readonly<Record<PropKind, 'fade' | 'pull' | 'ign
   exercise_walker: 'pull',
   exercise_twister: 'pull',
   exercise_pullup: 'pull',
+  // 뼈대가 20cm보다 가늘어 어디서 봐도 캐릭터가 보인다
+  swing: 'ignore',
   sandbox: 'ignore',
   stairs: 'ignore',
   fence: 'ignore',

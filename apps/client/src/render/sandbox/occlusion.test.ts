@@ -38,9 +38,9 @@ const EAST = Math.PI / 2;
 const NORTH = Math.PI;
 
 describe('소품 분류', () => {
-  it('그대로 두는 소품은 계단(지형)을 빼면 모두 허리 높이 아래다', () => {
+  it('그대로 두는 소품은 계단(지형)과 뼈대뿐인 그네를 빼면 모두 허리 높이 아래다', () => {
     for (const kind of Object.keys(PROP_CAMERA_BLOCK) as PropKind[]) {
-      if (PROP_CAMERA_BLOCK[kind] !== 'ignore' || kind === 'stairs') continue;
+      if (PROP_CAMERA_BLOCK[kind] !== 'ignore' || kind === 'stairs' || kind === 'swing') continue;
       expect(PROP_FOOTPRINTS[kind].h, kind).toBeLessThanOrEqual(1);
     }
   });
