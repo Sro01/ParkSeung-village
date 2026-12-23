@@ -1,6 +1,6 @@
 import type { Mesh } from 'three';
-import { AmbientLight, Group, PointLight, Raycaster, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { AmbientLight, Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';
 import { buildHome, dimLights, type HomeView } from './homeView';
@@ -9,11 +9,45 @@ const bed: PlacedFurniture = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
 const rug: PlacedFurniture = { id: 'furn_rug_round', x: 4, z: 3, rot: 0 };
 const cushion: PlacedFurniture = { id: 'furn_cushion', x: 5, z: 4, rot: 0 };
 
-const build = () => buildHome({} as Engine, MAPS.myroom);
+const engine = {
+  renderer: { capabilities: { getMaxAnisotropy: () => 1 } },
+} as unknown as Engine;
+const build = () => buildHome(engine, MAPS.myroom);
 const model = (v: HomeView, id: string) => v.root.getObjectByName(id);
 const down = (x: number, z: number) => new Raycaster(new Vector3(x, 5, z), new Vector3(0, -1, 0));
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('buildHome', () => {
+  it('액자 그림은 오면 걸고 방과 함께 해제한다. 못 받아도, 방을 떠난 뒤에 와도 괜찮다', async () => {
+    const load = vi.spyOn(TextureLoader.prototype, 'loadAsync');
+    const settle = () => new Promise((r) => setTimeout(r));
+    const freed = vi.fn();
+    const texture = () => {
+      const t = new Texture<HTMLImageElement>();
+      t.addEventListener('dispose', freed);
+      return t;
+    };
+    load.mockResolvedValueOnce(texture());
+    const hung = await build();
+    await settle();
+    expect(model(hung, 'HomePortrait')).toBeDefined();
+    hung.dispose();
+    expect(freed).toHaveBeenCalledTimes(1);
+
+    load.mockResolvedValueOnce(texture());
+    (await build()).dispose();
+    await settle();
+    expect(freed).toHaveBeenCalledTimes(2);
+
+    load.mockRejectedValueOnce(new Error('그림 없음'));
+    const bare = await build();
+    await settle();
+    expect(model(bare, 'HomeShell')).toBeDefined();
+    expect(model(bare, 'HomePortrait')).toBeUndefined();
+    bare.dispose();
+  });
+
   it('배치 차이만 반영한다: 옮긴 가구는 같은 모델을 쓴다', async () => {
     const v = await build();
     v.setLayout([bed, rug]);

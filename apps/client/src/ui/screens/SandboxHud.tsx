@@ -1,6 +1,5 @@
 import { MAPS } from '@psv/shared';
 import {
-  Armchair,
   BookOpen,
   Cat,
   DoorOpen,
@@ -11,8 +10,6 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  PersonStanding,
-  Power,
   Settings as SettingsIcon,
   Shirt,
   Trophy,
@@ -36,6 +33,7 @@ import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
 import { AffinityBar } from './AffinityBar';
 import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
+import { FloatActions } from './FloatActions';
 import { EditBar } from './home/EditBar';
 import { FurnitureShop } from './home/FurnitureShop';
 import { HomeBar } from './home/HomeBar';
@@ -49,6 +47,7 @@ import { VillageChip } from './VillagePanel';
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
  * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩, 오른쪽 위 미니맵, 오른쪽 아래 채팅 버튼.
  * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
+ * 앉기·눕기·그네·켜고 끄기는 물건 위에 떠 있는 버튼(FloatActions)이 맡는다.
  * 마이룸에서는 미니맵 자리에 집 버튼이 오고, 꾸미는 동안에는 아래 스트립만 남긴다.
  * 처음 안내 말풍선은 왼쪽 위 칩 아래에 잠깐 뜬다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
@@ -114,6 +113,8 @@ export function SandboxHud() {
         />
       )}
       {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
+      {/* 뒤에 오는 패널·버튼이 떠 있는 버튼을 덮고, 말풍선보다는 위에 온다 */}
+      <FloatActions />
       <ChatPanel />
       <ActionArea />
       <PlayerMenuSlot />
@@ -229,9 +230,6 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   giveBugeo: Fish,
   patMash: Hand,
   statue: Gift,
-  seat: Armchair,
-  stand: PersonStanding,
-  light: Power,
 };
 
 /** 오른쪽 아래: 채팅 버튼 + 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */

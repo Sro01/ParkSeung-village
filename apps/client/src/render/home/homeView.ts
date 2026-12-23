@@ -13,10 +13,13 @@ import {
   PlaneGeometry,
   PointLight,
   RingGeometry,
+  SRGBColorSpace,
+  TextureLoader,
   Vector3,
   type MeshLambertMaterial,
   type Object3D,
   type Raycaster,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -36,7 +39,7 @@ import type { MapView } from '../sandbox/mapBuilder';
 import { createPropFader } from '../sandbox/propFader';
 import { createFurnitureModel, furnitureMaterial, GLOW_NAME } from './furnitureModels';
 import { addFloor, addWallpaper, styleIdFor } from './homeStyles';
-import { addCatFace, BLACK_CAT, ShapeKit } from './shapeKit';
+import { ShapeKit } from './shapeKit';
 
 export interface HomeView extends MapView {
   /** 있는 가구는 옮기고, 없는 것은 더하고 뺀다 */
@@ -189,11 +192,27 @@ function addWindow(k: ShapeKit): void {
   });
 }
 
-function addPicture(k: ShapeKit, x: number): void {
-  k.box('#a86a3d', [0.74, 0.74, 0.05], [x, 1.35, 0.025], { r: 0.02 });
-  k.box('#fff6dd', [0.62, 0.62, 0.02], [x, 1.41, 0.045], { r: 0 });
-  k.box('#a8dcc9', [0.52, 0.52, 0.02], [x, 1.46, 0.05], { r: 0 });
-  addCatFace(k, [x, 1.66, 0.065], 0.16, BLACK_CAT, 0.12);
+const PORTRAIT_URL = '/images/seungjil-portrait.webp';
+const PORTRAIT = { x: 3.1, y: 1.74, size: 0.66 };
+
+function addPicture(k: ShapeKit): void {
+  const { x, y, size } = PORTRAIT;
+  const panel = (color: string, w: number, z: number, r = 0) =>
+    k.box(color, [w, w, 0.02], [x, y - w / 2, z], { r });
+  k.box('#a86a3d', [size + 0.22, size + 0.22, 0.05], [x, y - size / 2 - 0.11, 0.025], { r: 0.02 });
+  panel('#fff6dd', size + 0.1, 0.045);
+  panel('#aeddcf', size, 0.05);
+}
+
+/** 액자 안의 씅질이 얼굴(배경이 투명한 정사각 그림) */
+function portraitGeometry(room: Room): BufferGeometry {
+  const { x, y, size } = PORTRAIT;
+  const { north } = wallSides(room);
+  const g = new PlaneGeometry(size, size);
+  g.translate(x + north.at[0], y, north.at[1] + 0.062);
+  const white = new Float32Array(g.getAttribute('position').count * 3).fill(1);
+  g.setAttribute('color', new BufferAttribute(white, 3));
+  return markWall(g, 0, 1, north.at[1]);
 }
 
 function addDoor(k: ShapeKit): void {
@@ -298,7 +317,7 @@ function shellGeometry(room: Room): BufferGeometry {
     wallGeometry(north, (k) => {
       wallBase(k, north.length);
       addWindow(k);
-      addPicture(k, 3.1);
+      addPicture(k);
     }),
     wallGeometry(south, (k) => {
       wallBase(k, south.length);
@@ -354,8 +373,13 @@ interface ShellLight {
 }
 
 /** 조명 없는 재질이라 스탠드·텔레비전 둘레의 빛은 셰이더에서 직접 더한다 */
-function shellMaterial(light: ShellLight): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({ vertexColors: true, fog: false });
+function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    fog: false,
+    map,
+    transparent: map !== null,
+  });
   // 카메라가 벽 바깥이면 벽에 달린 창·문까지 통째로 접는다(면 방향만으로는 액자 옆면·커튼이 남는다)
   material.onBeforeCompile = (shader) => {
     shader.uniforms.homeAmbient = { value: light.ambient };
@@ -544,8 +568,8 @@ function show(piece: Piece, item: PlacedFurniture, lift = 0): void {
   piece.model.rotation.y = (item.rot * Math.PI) / 2;
 }
 
-/** 마이룸 하나. 텍스처·glb 없이 만들어 받을 파일이 없다 */
-export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
+/** 마이룸 하나. 액자 그림만 따로 받아 오고, 못 받아도 방은 그대로 뜬다 */
+export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const room: Room = { x0: 1, z0: 1, x1: map.widthCells - 1, z1: map.depthCells - 1 };
   const root = new Group();
   root.name = `Map_${map.id}`;
@@ -572,6 +596,20 @@ export function buildHome(_engine: Engine, map: MapDef): Promise<HomeView> {
     wallGeometry(wallSides(room).north, (k) => addSky(k, true), true),
   );
   night.visible = false;
+  new TextureLoader().loadAsync(PORTRAIT_URL).then(
+    (texture) => {
+      if (disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = SRGBColorSpace;
+      texture.anisotropy = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
+      const picture = new Mesh(portraitGeometry(room), shellMaterial(shellLight, texture));
+      picture.name = 'HomePortrait';
+      root.add(picture);
+    },
+    () => undefined,
+  );
   let style: HomeStyle = { ...DEFAULT_HOME_STYLE };
   const wallpaper = roomMesh('HomeWallpaper', wallpaperGeometry(room, style.wall));
   const flooring = roomMesh('HomeFlooring', flooringGeometry(room, style.floor));

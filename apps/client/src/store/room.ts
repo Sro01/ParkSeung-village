@@ -17,7 +17,8 @@ import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import {
   bindCatFlow,
   closeCatMenu,
-  pressSandboxAction,
+  pressActKey,
+  setFloats,
   setSceneStatus,
   showToast,
   useCatStore,
@@ -32,7 +33,7 @@ import {
   useHomeStore,
 } from './home';
 import type { Destination } from './home';
-import { drawSandboxMinimap, useSandboxHud } from './hud';
+import { drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
 import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
@@ -154,7 +155,7 @@ function openSandbox(h: RoomHandle): void {
   closeSandbox();
   const seq = ++sceneSeq;
   const progress = useProgressStore.getState().progress;
-  useSandboxHud.setState({ scene: 'loading', action: null, playerMenu: null });
+  useSandboxHud.setState({ scene: 'loading', action: null, floats: [], playerMenu: null });
   const look = {
     gender: progress?.gender ?? 'female',
     outfit: progress?.outfit ?? DEFAULT_OUTFIT,
@@ -167,7 +168,9 @@ function openSandbox(h: RoomHandle): void {
           return s.screen === 'sandbox' && !s.settingsOpen && !useSandboxHud.getState().reveal;
         },
         setStatus: setSceneStatus,
-        pressAction: pressSandboxAction,
+        setFloats,
+        floatEl,
+        pressAction: pressActKey,
         isPatting: () => useCatStore.getState().patMash !== null,
         drawMinimap: drawSandboxMinimap,
         toggleMinimap: () => {
@@ -253,7 +256,13 @@ function closeSandbox(): void {
   scene?.dispose();
   scene = null;
   revealPlaying = false;
-  useSandboxHud.setState({ scene: 'idle', action: null, playerMenu: null, reveal: null });
+  useSandboxHud.setState({
+    scene: 'idle',
+    action: null,
+    floats: [],
+    playerMenu: null,
+    reveal: null,
+  });
 }
 
 /** 반전 연출 건너뛰기(3초 뒤부터 버튼이 보인다) */
@@ -330,7 +339,7 @@ async function travelTo(to: Destination): Promise<void> {
   const village = { kind: old.kind, ...(old.code ? { code: old.code } : {}) };
   const there: RoomRequest = { ...village, ...to };
   const back: RoomRequest = { ...village, map: old.map, ...(old.home ? { home: old.home } : {}) };
-  useSandboxHud.setState({ travel: map, action: null });
+  useSandboxHud.setState({ travel: map, action: null, floats: [] });
   const seq = ++joinSeq;
   void import('@/render/sandbox/sandboxScene').then(
     (m) => m.preloadSandbox(map),

@@ -1,3 +1,4 @@
+import { homeSeats, mapSeats } from '@psv/game-core';
 import { describe, expect, it } from 'vitest';
 import {
   CHASE_SPEED_FACTOR,
@@ -15,7 +16,7 @@ import {
   canStand,
   createCameraOccluder,
   entranceNear,
-  furnitureNear,
+  floatsNear,
   portalNear,
   portalOpen,
   sameStatus,
@@ -24,6 +25,7 @@ import {
   turnToward,
   wailIntervalMs,
   yawToCat,
+  type FloatSpot,
 } from './sandboxRules';
 
 const map = MAPS.parkseung;
@@ -225,27 +227,80 @@ describe('sameStatus', () => {
   });
 });
 
-describe('furnitureNear', () => {
+describe('floatsNear', () => {
   const layout = [
-    { id: 'furn_chair', x: 2, z: 2, rot: 0 },
+    { id: 'furn_bed', x: 1, z: 1, rot: 0 },
     { id: 'furn_lamp', x: 4, z: 2, rot: 0 },
+    { id: 'furn_chair', x: 4, z: 4, rot: 0 },
   ] as const;
+  const seats = homeSeats(layout);
   const none = new Set<string>();
+  const at = (
+    me: Vec2,
+    taken: ReadonlySet<string> = none,
+    prev: readonly FloatSpot[] = [],
+    off: ReadonlySet<string> = none,
+  ) => floatsNear(seats, layout, me, taken, off, prev);
+  const targets = (floats: readonly FloatSpot[]) => floats.map((f) => f.target);
+  const bed = (i: number) => {
+    const seat = seats.find((s) => s.key === `furn_bed:${i}`);
+    if (!seat) throw new Error('침대 자리가 없다');
+    return seat;
+  };
+  const beside = { x: 3.4, z: bed(1).z };
 
-  it('자리와 스위치가 함께 닿으면 가까운 쪽 하나만', () => {
-    expect(furnitureNear(layout, { x: 3.2, z: 3.2 }, none, null, none)).toMatchObject({
-      seat: 'furn_chair:0',
-      light: null,
-    });
-    expect(
-      furnitureNear(layout, { x: 3.8, z: 3.2 }, none, null, new Set(['furn_lamp'])),
-    ).toMatchObject({ seat: null, light: 'furn_lamp', lightOn: false });
+  it('가까운 물건 둘까지, 가까운 순으로 띄운다', () => {
+    const near = at({ x: 4.5, z: 3.5 });
+    expect(near).toHaveLength(2);
+    expect(near.map((f) => f.key).sort()).toEqual(['furn_chair', 'furn_lamp']);
+    expect(at({ x: 9, z: 9 })).toEqual([]);
   });
 
-  it('남이 앉았거나 씅질이가 올라간 자리는 빼고 스위치를 준다', () => {
-    const me = { x: 3.2, z: 3.2 };
-    const lamp = { seat: null, light: 'furn_lamp', lightOn: true };
-    expect(furnitureNear(layout, me, new Set(['furn_chair:0']), null, none)).toMatchObject(lamp);
-    expect(furnitureNear(layout, me, none, { x: 2.5, z: 2.5 }, none)).toMatchObject(lamp);
+  it('침대 한쪽을 못 쓰면 같은 침대의 다른 쪽에 눕기를 띄운다', () => {
+    expect(at(beside)[0]).toMatchObject({ key: 'furn_bed', kind: 'lie', target: 'furn_bed:1' });
+    const other = at({ x: 2.4, z: bed(1).z }, new Set(['furn_bed:1']));
+    expect(other.find((f) => f.key === 'furn_bed')).toMatchObject({ target: 'furn_bed:0' });
+    expect(targets(at(beside, new Set(['furn_bed:0', 'furn_bed:1'])))).not.toContain('furn_bed:0');
+  });
+
+  it('두 자리 사이를 걸어도 조금 더 가깝다고 바로 바뀌지 않는다', () => {
+    const mid = (bed(0).x + bed(1).x) / 2;
+    const p = (dx: number) => ({ x: mid + dx, z: bed(0).z + 0.4 });
+    const first = at(p(0.02));
+    expect(targets(first)).toContain('furn_bed:1');
+    expect(targets(at(p(-0.02), none, first))).toContain('furn_bed:1');
+    expect(targets(at(p(-0.6), none, first))).toContain('furn_bed:0');
+    // 앉을 수 없게 된 자리는 붙들지 않는다
+    expect(targets(at(p(0.02), new Set(['furn_bed:1']), first))).toContain('furn_bed:0');
+  });
+
+  it('손이 닿는 거리 끝에서는 조금 더 다가가야 뜨고, 떠 있던 것은 끝까지 남는다', () => {
+    const chair = [{ ...bed(0), key: 'c:0', owner: 'c', x: 0, z: 0 }];
+    const near = (x: number, prev: readonly FloatSpot[]) =>
+      floatsNear(chair, [], { x, z: 0 }, none, none, prev);
+    expect(near(2, [])).toEqual([]);
+    const shown = near(1.9, []);
+    expect(shown).toHaveLength(1);
+    expect(near(2, shown)).toHaveLength(1);
+    expect(near(2.2, shown)).toEqual([]);
+  });
+
+  it('켜 둔 것은 끄기, 꺼 둔 것은 켜기', () => {
+    const me = { x: 4.5, z: 3.5 };
+    const kind = (off: ReadonlySet<string>) =>
+      at(me, none, [], off).find((f) => f.key === 'furn_lamp')?.kind;
+    expect(kind(none)).toBe('switchOff');
+    expect(kind(new Set(['furn_lamp']))).toBe('switchOn');
+  });
+
+  it('101동 그네는 남이 탄 쪽을 빼고 그네 타기로 띄운다', () => {
+    const all = mapSeats(MAPS.dong101);
+    const swing = all.filter((s) => s.pose === 'swing');
+    const [a, b] = swing;
+    if (!a || !b) throw new Error('그네가 없다');
+    const me = { x: 9, z: 24.5 };
+    expect(floatsNear(all, [], me, new Set([a.key]), none, [])).toMatchObject([
+      { key: a.owner, kind: 'swing', target: b.key },
+    ]);
   });
 });

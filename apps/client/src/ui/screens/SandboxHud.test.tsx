@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useCatStore } from '@/store/cat';
-import { useSandboxHud } from '@/store/hud';
+import { floatEl, setFloatHandler, useSandboxHud } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import type * as roomStore from '@/store/room';
 import { useRoomStore } from '@/store/room';
@@ -46,6 +46,7 @@ describe('SandboxHud', () => {
       playerMenu: null,
       chatOpen: false,
       menuOpen: false,
+      floats: [],
     });
   });
   afterEach(cleanup);
@@ -171,6 +172,22 @@ describe('SandboxHud', () => {
     render(<SandboxHud />);
     expect(screen.getByText('마을을 불러오는 중…')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('다시 연결하는 중');
+  });
+
+  test('떠 있는 버튼: 누르면 그 물건의 키로 알리고, 시트가 열리면 숨는다', async () => {
+    const user = userEvent.setup();
+    const onFloat = vi.fn();
+    setFloatHandler(onFloat);
+    const bed = { key: 'furn_bed', kind: 'lie', label: '눕기', target: 'furn_bed:1' } as const;
+    useSandboxHud.setState({ floats: [bed] });
+    render(<SandboxHud />);
+    await user.click(screen.getByRole('button', { name: '눕기' }));
+    expect(onFloat).toHaveBeenCalledWith(bed);
+    expect(floatEl('furn_bed')?.style.transform).toContain('-200vw');
+    act(() => useSandboxHud.setState({ chatOpen: true }));
+    expect(screen.queryByRole('button', { name: '눕기' })).toBeNull();
+    expect(floatEl('furn_bed')).toBeUndefined();
+    setFloatHandler(null);
   });
 
   test('이름표를 탭한 주민 메뉴를 띄운다', () => {

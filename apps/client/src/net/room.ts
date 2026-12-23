@@ -138,6 +138,8 @@ export interface RoomHandle {
   /** 내 공개 id(= 방 상태 players의 키) */
   readonly sessionId: string;
   readonly state: RoomStateView;
+  /** 화면이 따를 내 자리(SeatSpot.key, 서 있으면 ''). 일어나겠다고 한 자리는 서버 상태가 바뀌기 전이라도 '' */
+  readonly mySeat: string;
   readonly status: ConnectionStatus;
   send<K extends keyof ClientMessages>(type: K, payload: ClientMessages[K]): void;
   /** 서버→클라 메시지. messages.ts의 ServerMessages에 이름이 더해지면 그대로 쓸 수 있다 */
@@ -176,8 +178,8 @@ const RETRY_DELAYS_MS = [500, 1000, 2000, 3000, 4000, MAX_RETRY_DELAY_MS];
 /** 프록시가 서버를 못 찾을 때의 응답. 방이 사라졌다는 답이 아니다 */
 const GATEWAY_ERRORS: readonly number[] = [502, 503, 504];
 const CONSENTED = 4000;
-/** 앉기 요청의 답(내 seat)을 기다리는 시간 */
-const SIT_ANSWER_MS = 600;
+/** 앉기·일어나기 요청의 답(내 seat)을 기다리는 시간. 지나면 서버 상태를 그대로 따른다 */
+const SEAT_ANSWER_MS = 1500;
 const CAT_ID = '\u0000cat';
 
 type SdkRoom = Awaited<ReturnType<typeof rawJoin>>;
@@ -374,7 +376,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let layoutJson = '';
   let layout: readonly PlacedFurniture[] = [];
   let lightsOff: readonly string[] = [];
-  let sitAskedAt = -Infinity;
+  let asked = { seat: '', at: -Infinity };
+  // 일어난 자리. 늦게 온 서버 상태가 다시 앉히지 않게 잠깐 무시한다
+  let left = { seat: '', at: -Infinity };
   let lastPose: Pose | null = null;
 
   const stateListeners = new Map<keyof RoomStateEvents, Set<Listener>>();
@@ -396,6 +400,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     scalars.set(name, value);
     emit(name, value);
   }
+
+  const serverSeat = () =>
+    (room.state as Partial<RoomStateView> | undefined)?.players?.get(room.sessionId)?.seat ?? '';
 
   function setStatus(next: ConnectionStatus, reason?: CloseReason): void {
     if (status === 'closed' || status === next) return;
@@ -609,13 +616,21 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       const s = room.state as Partial<RoomStateView> | undefined;
       return s?.players ? (s as RoomStateView) : EMPTY_STATE;
     },
+    get mySeat() {
+      const seat = serverSeat();
+      const leaving = seat === left.seat && performance.now() - left.at < SEAT_ANSWER_MS;
+      return leaving ? '' : seat;
+    },
     get status() {
       return status;
     },
     send(type, payload) {
-      if (type === 'seat')
-        sitAskedAt =
-          (payload as ClientMessages['seat']).seat === null ? -Infinity : performance.now();
+      if (type === 'seat') {
+        const { seat } = payload as ClientMessages['seat'];
+        const at = performance.now();
+        asked = { seat: seat ?? '', at };
+        left = { seat: seat === null ? serverSeat() : '', at };
+      }
       room.send(type, payload);
     },
     onEvent(type, cb) {
@@ -648,7 +663,12 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       const still = lastPose?.x === pose.x && lastPose.z === pose.z;
       lastPose = { ...pose };
       // 앉겠다고 한 뒤에 제자리에서 돌던 방향이 move로 나가면 서버가 바로 일으킨다
-      if (still && nowMs - sitAskedAt < SIT_ANSWER_MS) return;
+      if (asked.seat && nowMs - asked.at < SEAT_ANSWER_MS) {
+        if (still) return;
+        // 답을 받기 전에 걸으면 서버도 곧 일으킨다. 그 사이 잠깐 앉은 상태가 와도 앉히지 않는다
+        left = { seat: asked.seat, at: nowMs };
+      }
+      asked.seat = '';
       if (status === 'connected') mover.update(pose, nowMs);
     },
     sample: (id, renderTimeMs) => interp.sample(id, renderTimeMs),

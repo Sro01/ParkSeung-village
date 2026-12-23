@@ -4,8 +4,8 @@ import { CAT_TUNING } from '@psv/game-core';
 import { CAT_CLIPS, CAT_STATE_CLIPS, CAT_VIEW_SCALE, catClipFor, smoothAngle } from './catView';
 
 describe('CAT_STATE_CLIPS', () => {
-  it('모든 상태가 씅질이 glb의 22개 클립 중 하나에 대응한다', () => {
-    expect(CAT_CLIPS).toHaveLength(22);
+  it('모든 상태가 씅질이 glb의 26개 클립 중 하나에 대응한다', () => {
+    expect(CAT_CLIPS).toHaveLength(26);
     for (const state of CAT_STATE_NAMES) {
       const entry = CAT_STATE_CLIPS[state];
       expect(entry, state).toBeDefined();
@@ -28,6 +28,7 @@ describe('CAT_STATE_CLIPS', () => {
     expect(CAT_STATE_CLIPS.hiss.loop).toBe(false);
     expect(CAT_STATE_CLIPS.bite.loop).toBe(false);
     expect(CAT_STATE_CLIPS.lickNose).toEqual({ clip: 'lickNose', loop: false });
+    expect(CAT_STATE_CLIPS.scratch).toEqual({ clip: 'scratch', loop: true });
     expect(CAT_STATE_CLIPS.bellyUp).toEqual({ clip: 'bellyUp', loop: true });
   });
 });

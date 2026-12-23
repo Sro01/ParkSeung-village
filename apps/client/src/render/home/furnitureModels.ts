@@ -1,5 +1,6 @@
 import {
   Color,
+  ExtrudeGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -13,6 +14,7 @@ import {
   WebGLRenderer,
   type BufferGeometry,
 } from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FURNITURE, furnitureDef, type FurnitureId } from '@psv/shared';
 import { disposeObject, markShared } from '../dispose';
 import { createDefaultLights } from '../engine';
@@ -53,6 +55,31 @@ function seat(k: ShapeKit, w: number, cushions: number, body: string, soft: stri
     k.box(soft, [cw - 0.015, 0.18, 0.64], [x, 0.27, 0.13], { r: 0.06 });
     k.box(soft, [cw - 0.03, 0.42, 0.16], [x, 0.44, -0.18], { r: 0.07, rot: [-0.12, 0, 0] });
   }
+}
+
+/** 숨숨집 입구. 씅질이의 귀와 어깨가 지나가는 크기 */
+const DOOR = { r: 0.37, h: 0.66 } as const;
+const HOUSE_FLOOR = 0.09;
+
+/** 바닥에 선 아치. halfW = 반폭, h = 바닥에서 꼭대기까지, r = 위 모서리 둥글기 */
+function archShape(halfW: number, h: number, r: number): Shape {
+  const top = HOUSE_FLOOR + h;
+  return new Shape()
+    .moveTo(-halfW, HOUSE_FLOOR)
+    .lineTo(halfW, HOUSE_FLOOR)
+    .lineTo(halfW, top - r)
+    .absarc(halfW - r, top - r, r, 0, Math.PI / 2, false)
+    .lineTo(-halfW + r, top)
+    .absarc(-halfW + r, top - r, r, Math.PI / 2, Math.PI, false)
+    .lineTo(-halfW, HOUSE_FLOOR);
+}
+
+/** 모양을 +z로 depth만큼 민다. z = 뒷면 */
+function extruded(shape: Shape, depth: number, z: number): BufferGeometry {
+  const flat = new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 8 });
+  const g = toCreasedNormals(flat, 0.6);
+  if (g !== flat) flat.dispose();
+  return g.translate(0, 0, z);
 }
 
 const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
@@ -388,32 +415,43 @@ const BUILD: Record<FurnitureId, (k: ShapeKit) => void> = {
   furn_scratcher(k) {
     k.box('#e9c9a0', [0.84, 0.09, 0.84], [0, 0, 0], { r: 0.04 });
     k.box('#f7a9b8', [0.7, 0.02, 0.7], [0, 0.085, 0], { r: 0.008 });
-    k.cyl('#c79a5c', 0.12, 0.12, 0.86, [0, 0.1, 0]);
-    for (let i = 0; i < 15; i++)
+    // 씅질이가 뒷발로 서서 긁는 높이까지 기둥이 온다
+    k.cyl('#c79a5c', 0.12, 0.12, 1.16, [0, 0.1, 0]);
+    for (let i = 0; i < 20; i++)
       k.ring(i % 2 ? '#e3bd80' : '#d3a765', 0.115, 0.03, [0, 0.13 + i * 0.057, 0], { seg: 18 });
-    k.cyl(PINK, 0.22, 0.22, 0.09, [0, 0.96, 0]);
-    k.ball('#fbc3cd', 0.2, [0, 1.05, 0], { scale: [1, 0.4, 1] });
-    k.cyl(INK, 0.006, 0.006, 0.34, [0.19, 0.64, 0.1], { seg: 5 });
-    k.ball(YELLOW, 0.065, [0.19, 0.6, 0.1], { seg: 10 });
-    k.ball(RED, 0.075, [-0.27, 0.17, 0.24], { seg: 12 });
+    k.cyl(PINK, 0.19, 0.19, 0.08, [0, 1.25, 0]);
+    k.ball('#fbc3cd', 0.17, [0, 1.33, 0], { scale: [1, 0.4, 1] });
+    k.ball(YELLOW, 0.065, [0.29, 0.16, 0.29], { seg: 10 });
+    k.ball(RED, 0.075, [-0.27, 0.17, 0.27], { seg: 12 });
   },
 
   furn_cat_house(k) {
-    k.box('#b98fd1', [0.92, 0.12, 0.92], [0, 0, 0], { r: 0.05 });
-    k.box('#d9bdea', [0.86, 0.66, 0.84], [0, 0.05, 0], { r: 0.1 });
-    k.box('#b98fd1', [0.9, 0.08, 0.88], [0, 0.65, 0], { r: 0.038 });
-    k.box(CREAM, [0.7, 0.04, 0.66], [0, 0.715, -0.02], { r: 0.018 });
-    // 둥근 입구: 크림색 테두리 안에 어두운 속
-    k.cyl(CREAM, 0.29, 0.29, 0.04, [0, 0.31, 0.42], { rot: [1.57, 0, 0], seg: 28 });
-    k.cyl('#4b3a57', 0.23, 0.23, 0.05, [0, 0.305, 0.424], { rot: [1.57, 0, 0], seg: 28 });
-    k.ball(PINK, 0.17, [0, 0.17, 0.43], { scale: [1, 0.35, 0.18] });
+    const dark = '#4b3a57';
+    k.box('#b98fd1', [0.95, 0.1, 0.94], [0, 0, 0], { r: 0.04 });
+    // 앞이 뚫린 둥근 굴: 바깥 몸통과 어두운 안쪽 면을 따로 둔다
+    const shell = archShape(0.45, 0.8, 0.16);
+    shell.holes.push(archShape(DOOR.r, DOOR.h, DOOR.r - 0.02));
+    k.add(extruded(shell, 0.8, -0.42), '#d9bdea');
+    const lining = archShape(DOOR.r, DOOR.h, DOOR.r - 0.02);
+    lining.holes.push(archShape(DOOR.r - 0.012, DOOR.h - 0.012, DOOR.r - 0.032));
+    k.add(extruded(lining, 0.74, -0.38), dark);
+    k.box(dark, [0.8, 0.72, 0.02], [0, 0.08, -0.39], { r: 0 });
+    k.add(extruded(archShape(0.45, 0.8, 0.16), 0.03, -0.45), '#d9bdea');
+    const trim = archShape(DOOR.r + 0.045, DOOR.h + 0.045, DOOR.r + 0.02);
+    trim.holes.push(archShape(DOOR.r - 0.012, DOOR.h - 0.012, DOOR.r - 0.032));
+    k.add(extruded(trim, 0.05, 0.36), CREAM);
+    k.box(PINK, [0.7, 0.05, 0.8], [0, 0.085, 0.02], { r: 0.02 });
     for (const s of SIDES) {
-      k.cyl('#b98fd1', 0, 0.17, 0.24, [s * 0.29, 0.7, 0.3], {
+      k.cyl('#b98fd1', 0, 0.17, 0.24, [s * 0.27, 0.85, 0.24], {
         seg: 4,
         flat: true,
         scale: [1, 1, 0.55],
       });
-      k.cyl(PINK, 0, 0.1, 0.15, [s * 0.29, 0.72, 0.35], { seg: 4, flat: true, scale: [1, 1, 0.4] });
+      k.cyl(PINK, 0, 0.1, 0.15, [s * 0.27, 0.865, 0.29], {
+        seg: 4,
+        flat: true,
+        scale: [1, 1, 0.4],
+      });
     }
   },
 

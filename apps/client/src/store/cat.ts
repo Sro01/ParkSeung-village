@@ -3,8 +3,10 @@ import { isExclusiveInteraction, MAPS, type InteractionId, type MapId } from '@p
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
 import type { RoomHandle } from '@/net/room';
+import type { FloatSpot } from '@/render/sandbox/sandboxRules';
 import {
   EMPTY_STATUS,
+  FLOAT_LABELS,
   decideAction,
   reduceCatMessage,
   sameAction,
@@ -13,7 +15,7 @@ import {
   type SceneStatus,
 } from './catFlow';
 import { openDoor, toggleLight, useHomeStore } from './home';
-import { useSandboxHud } from './hud';
+import { pressFloat, setFloatHandler, useSandboxHud, type FloatAction } from './hud';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
 
@@ -61,7 +63,11 @@ const PENDING_TIMEOUT_MS = 6000;
 // 석상 곁에 선 채로 날짜가 바뀌어도 버튼이 따라오게 다시 본다
 const DAY_CHECK_MS = 1000;
 
+// 앉기를 보내고 답을 기다리는 동안 다른 자리를 또 누르면 두 자리를 오간다
+const SIT_PENDING_MS = 800;
+
 let handle: RoomHandle | null = null;
+let sitAskedAt = -Infinity;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
 let travel: ((map: MapId) => void) | null = null;
 let key = 0;
@@ -116,6 +122,7 @@ function setPending(id: InteractionId | null): void {
 export function setSceneStatus(status: SceneStatus): void {
   const prev = useCatStore.getState();
   const patch: Partial<CatFlowState> = { status };
+  if (status.seated) sitAskedAt = -Infinity;
   if (status.chased && !prev.status.chased) patch.chasedSince = Date.now();
   if (!status.chased && prev.status.chased) {
     patch.chasedSince = null;
@@ -127,6 +134,27 @@ export function setSceneStatus(status: SceneStatus): void {
     patch.menuOpen = false;
   useCatStore.setState(patch);
   refreshAction();
+}
+
+/** 씬이 가까운 물건이 바뀔 때 부른다 */
+export function setFloats(floats: readonly FloatSpot[]): void {
+  useSandboxHud.setState({
+    floats: handle
+      ? floats.map(({ key, kind, target }) => ({ key, kind, label: FLOAT_LABELS[kind], target }))
+      : [],
+  });
+}
+
+function runFloat({ kind, target }: FloatAction): void {
+  if (!handle || useCatStore.getState().patMash || useSandboxHud.getState().reveal) return;
+  if (kind === 'switchOn' || kind === 'switchOff') {
+    toggleLight(target);
+    return;
+  }
+  const now = performance.now();
+  if (now - sitAskedAt < SIT_PENDING_MS) return;
+  sitAskedAt = now;
+  handle.send('seat', { seat: target });
 }
 
 function handleMessage(msg: CatMessage): void {
@@ -173,6 +201,8 @@ function handleMessage(msg: CatMessage): void {
 export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () => void {
   handle = h;
   travel = travelTo;
+  sitAskedAt = -Infinity;
+  setFloatHandler(runFloat);
   useCatStore.setState({ ...INITIAL });
   const dayCheck = setInterval(() => {
     if (useCatStore.getState().status.statue) refreshAction();
@@ -200,6 +230,8 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: MapId) => void): () =
     if (handle === h) {
       handle = null;
       travel = null;
+      setFloatHandler(null);
+      setFloats([]);
     }
     setPending(null);
     useCatStore.setState({ ...INITIAL });
@@ -247,7 +279,15 @@ export function dismissLevelUp(): void {
   useCatStore.setState({ levelUp: null });
 }
 
-/** 큰 행동 버튼(HUD 버튼·E·Space) */
+/** 행동 키(E·Space): 큰 행동 버튼이 없으면 가장 가까운 떠 있는 버튼을 누른다 */
+export function pressActKey(): void {
+  const { action, floats } = useSandboxHud.getState();
+  const nearest = floats[0];
+  if (action || !nearest) pressSandboxAction();
+  else pressFloat(nearest.key);
+}
+
+/** 큰 행동 버튼 */
 export function pressSandboxAction(): void {
   const action = useSandboxHud.getState().action;
   const s = useCatStore.getState();
@@ -271,15 +311,6 @@ export function pressSandboxAction(): void {
       return;
     case 'statue':
       takeStatueCoin();
-      return;
-    case 'seat':
-      handle?.send('seat', { seat: action.seat });
-      return;
-    case 'stand':
-      handle?.send('seat', { seat: null });
-      return;
-    case 'light':
-      toggleLight(action.id);
       return;
   }
 }

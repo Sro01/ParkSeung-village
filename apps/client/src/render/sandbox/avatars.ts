@@ -36,6 +36,7 @@ import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
 import { createBlobShadow } from '../engine';
 import { createSeatMotion, type SeatActivity, type SeatMotion, type SeatPlace } from './seating';
+import { SWING_ROPE_X } from './swing';
 import {
   buildResidentGeometry,
   cloneRig,
@@ -53,6 +54,7 @@ export type ResidentClip =
   | 'holdWalk'
   | 'sit'
   | 'chair'
+  | 'swing'
   | 'lie'
   | 'cheer'
   | 'give'
@@ -79,7 +81,7 @@ const MAX_TIME_SCALE = 1.8;
 const ONCE_CLIPS: ReadonlySet<ResidentClip> = new Set(['give', 'pat', 'pet', 'wave', 'bitten']);
 // 반복 클립을 이모트로 쓸 때 유지 시간
 const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 };
-const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'chair', 'pat', 'pet']);
+const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'chair', 'swing', 'pat', 'pet']);
 const REST_CLIPS: Readonly<Record<RestKind, ResidentClip>> = { lapSit: 'sit', bellyNap: 'lie' };
 /** 움직이기 전까지 이어지는 자세 */
 const STILL_CLIPS: Readonly<Record<RestKind | SeatActivity, ResidentClip>> = {
@@ -87,9 +89,12 @@ const STILL_CLIPS: Readonly<Record<RestKind | SeatActivity, ResidentClip>> = {
   floorSeat: 'sit',
   chairSeat: 'chair',
   bedSeat: 'lie',
+  swingSeat: 'swing',
 };
 // 바닥에 뻗은 다리를 의자에서 늘어뜨리는 무릎 각도
 const CHAIR_KNEE = 1.4;
+// 그네에 탄 자세: 판에 얹은 엉덩이, 뒤로 젖힌 몸, 줄을 잡은 손(엉덩이 아래 앉는 면 기준)
+const SWING = { hipsZ: -0.04, lean: 0.22, knee: 1.15, handY: 0.82, foreArm: 0.22 } as const;
 // 누운 자세: 등이 땅에 닿는 높이, 몸 가운데가 서 있던 자리에 오는 거리, 배 위 씅질이를 보게 고개를 드는 각도
 const LIE = { height: 0.17, shift: 0.9, headTilt: 0.45 } as const;
 // 배 위 자리. 누우면 머리가 -Z 쪽이라 씅질이를 반대로 돌려 얼굴을 마주 보게 한다
@@ -195,10 +200,89 @@ export function composeChair(sit: AnimationClip): AnimationClip {
   return new AnimationClip('chair', sit.duration, tracks);
 }
 
+const ARM_REST = new Vector3(0, 1, 0);
+
+/** 어깨에서 손까지 닿게 위팔·아래팔을 굽힌다. 팔꿈치는 pole 쪽으로 나간다. 뼈는 자기 +y로 뻗는다 */
+function reachArm(shoulder: Vector3, hand: Vector3, pole: Vector3, upper: number, fore: number) {
+  const to = hand.clone().sub(shoulder);
+  const d = clamp(to.length(), Math.abs(upper - fore) + 0.01, upper + fore - 0.001);
+  to.normalize();
+  const along = (upper * upper - fore * fore + d * d) / (2 * d);
+  const side = pole.clone().addScaledVector(to, -pole.dot(to)).normalize();
+  const elbow = to
+    .clone()
+    .multiplyScalar(along)
+    .addScaledVector(side, Math.sqrt(Math.max(0, upper * upper - along * along)));
+  const armQ = new Quaternion().setFromUnitVectors(ARM_REST, elbow.clone().normalize());
+  const foreDir = to
+    .multiplyScalar(d)
+    .sub(elbow)
+    .normalize()
+    .applyQuaternion(armQ.clone().invert());
+  return { arm: armQ, foreArm: new Quaternion().setFromUnitVectors(ARM_REST, foreDir) };
+}
+
+/** 그네에 탄 클립: 앉은 몸을 뒤로 젖히고 두 손으로 줄을 잡는다 */
+export function composeSwing(sit: AnimationClip): AnimationClip {
+  const first = (name: string) => sit.tracks.find((t) => t.name === name)?.values ?? [];
+  const [, hipsY = 0] = first('B_Hips.position');
+  const [, spineY = 0] = first('B_Spine.position');
+  const [, upper = 0] = first('B_ForeArmL.position');
+  const tilt = (rad: number) => new Quaternion(Math.sin(rad / 2), 0, 0, Math.cos(rad / 2));
+  const spine = tilt(-SWING.lean);
+  const turns: Record<string, Quaternion> = { B_Spine: spine, B_Head: tilt(SWING.lean) };
+  for (const [side, sign] of [
+    ['L', 1],
+    ['R', -1],
+  ] as const) {
+    const [x = 0, y = 0, z = 0] = first(`B_Arm${side}.position`);
+    // 손이 닿을 곳을 몸통 뼈 기준으로 옮긴다
+    const hand = new Vector3(sign * SWING_ROPE_X, SWING.handY - hipsY - spineY, -SWING.hipsZ);
+    hand.applyQuaternion(spine.clone().invert());
+    const { arm, foreArm } = reachArm(
+      new Vector3(x, y, z),
+      hand,
+      new Vector3(sign * 0.5, -1, -0.2),
+      upper,
+      SWING.foreArm,
+    );
+    turns[`B_Arm${side}`] = arm;
+    turns[`B_ForeArm${side}`] = foreArm;
+    turns[`B_Shin${side}`] = tilt(SWING.knee);
+  }
+  const tracks = sit.tracks
+    .filter((t) => t.name !== 'B_Hips.position' && !(t.name.replace('.quaternion', '') in turns))
+    .map((t) => t.clone());
+  tracks.push(new VectorKeyframeTrack('B_Hips.position', [0], [0, hipsY, SWING.hipsZ]));
+  for (const [bone, q] of Object.entries(turns))
+    tracks.push(new QuaternionKeyframeTrack(`${bone}.quaternion`, [0], q.toArray()));
+  return new AnimationClip('swing', sit.duration, tracks);
+}
+
+/** 앉은 채 하는 동작: 다리·엉덩이는 앉은 자세로 굳히고 상체만 동작을 따른다 */
+export function composeSeatedGesture(seated: AnimationClip, gesture: AnimationClip): AnimationClip {
+  const upper = gesture.tracks
+    .filter((t) => !HOLD_WALK_LOWER_BONE.test(t.name))
+    .map((t) => t.clone());
+  const lower = seated.tracks
+    .filter((t) => HOLD_WALK_LOWER_BONE.test(t.name))
+    .map((t) => {
+      const pinned = t.clone();
+      pinned.times = new Float32Array([0]);
+      pinned.values = t.values.slice(0, t.getValueSize());
+      return pinned;
+    });
+  return new AnimationClip(`${seated.name}+${gesture.name}`, gesture.duration, [
+    ...lower,
+    ...upper,
+  ]);
+}
+
 // 합성 클립은 glb(걷기 클립 객체)마다 한 번만 만들어 모든 주민이 나눠 쓴다
 const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
 const lieCache = new WeakMap<AnimationClip, AnimationClip>();
 const chairCache = new WeakMap<AnimationClip, AnimationClip>();
+const swingCache = new WeakMap<AnimationClip, AnimationClip>();
 
 function holdWalkClip(walk: AnimationClip, hold: AnimationClip): AnimationClip {
   let clip = holdWalkCache.get(walk);
@@ -223,6 +307,15 @@ function chairClip(sit: AnimationClip): AnimationClip {
   if (!clip) {
     clip = composeChair(sit);
     chairCache.set(sit, clip);
+  }
+  return clip;
+}
+
+function swingClip(sit: AnimationClip): AnimationClip {
+  let clip = swingCache.get(sit);
+  if (!clip) {
+    clip = composeSwing(sit);
+    swingCache.set(sit, clip);
   }
   return clip;
 }
@@ -261,7 +354,7 @@ export interface ResidentView {
   setLocomotion(speed: number, activity?: ResidentActivity): void;
   /** 앉거나 누워 쉬는 중인지(움직이면 바로 false). 이때만 씅질이를 무릎·배에 붙인다 */
   readonly resting: boolean;
-  /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다. 쉬는 중에는 무시한다 */
+  /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다. 앉아 있으면 상체만 움직이고, 누워 있으면 무시한다 */
   play(clip: ResidentClip, opts?: PlayOptions): void;
   update(dtMs: number): void;
   /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥) */
@@ -285,7 +378,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   const idleClip = clips.get('idle');
   if (idleClip) clips.set('lie', lieClip(idleClip));
   const sitClip = clips.get('sit');
-  if (sitClip) clips.set('chair', chairClip(sitClip));
+  if (sitClip) clips.set('chair', chairClip(sitClip)).set('swing', swingClip(sitClip));
 
   const root = new Group();
   root.name = `Resident_${gender}`;
@@ -345,7 +438,8 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   let current: { clip: ResidentClip; action: AnimationAction } | null = null;
   let base: { clip: ResidentClip; timeScale: number } = { clip: 'idle', timeScale: 1 };
   let overlayMs = 0;
-  let overlay = false;
+  /** 하고 있는 한 번짜리 동작 */
+  let overlay: ResidentClip | null = null;
   let resting = false;
   let disposed = false;
 
@@ -354,8 +448,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     return FLOOR_CLIPS.has(a) || FLOOR_CLIPS.has(b) ? 0.3 : 0.18;
   };
 
-  const switchTo = (clip: ResidentClip, timeScale: number, once: boolean) => {
-    const next = action(clip);
+  const switchTo = (clip: ResidentClip, timeScale: number, once: boolean, next = action(clip)) => {
     if (!next) return;
     if (current?.action === next && !once) {
       next.timeScale = timeScale;
@@ -369,6 +462,27 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     if (current && current.action !== next)
       current.action.crossFadeTo(next, fadeFor(current.clip, clip), false);
     current = { clip, action: next };
+  };
+
+  /** 지금 앉은 자세에 상체 동작을 얹은 클립 */
+  const seatedAction = (gesture: ResidentClip) => {
+    const seated = clips.get(base.clip);
+    const move = clips.get(gesture);
+    if (!seated || !move) return undefined;
+    const name = `${base.clip}+${gesture}`;
+    let a = actions.get(name);
+    if (!a) {
+      a = mixer.clipAction(composeSeatedGesture(seated, move));
+      actions.set(name, a);
+    }
+    return a;
+  };
+
+  const startOverlay = (clip: ResidentClip, timeScale: number) => {
+    overlay = clip;
+    const next = resting ? seatedAction(clip) : action(clip);
+    if (current?.action === next) next?.reset();
+    switchTo(clip, timeScale, ONCE_CLIPS.has(clip), next);
   };
 
   switchTo('idle', 1, false);
@@ -387,27 +501,29 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     },
     setLocomotion(speed, activity = '') {
       const moving = speed >= MOVE_MIN_SPEED;
+      const was = resting ? base.clip : null;
       base = residentClipFor({ speed, activity });
       resting = !moving && isStill(activity);
-      if (resting || (moving && activity !== 'hold')) overlay = false;
+      if ((resting && was !== base.clip) || (moving && activity !== 'hold')) overlay = null;
+      // 앉은 채 물려 일어난 주민은 선 자세로 그 동작을 잇는다
+      else if (overlay && was && !resting) startOverlay(overlay, 1);
       if (!overlay) switchTo(base.clip, base.timeScale, false);
     },
     play(clip, opts = {}) {
-      if (resting) return;
+      // 앉아 있을 때 앉는 이모트나 누워서 하는 동작은 몸이 꼬인다
+      if (resting && (base.clip === 'lie' || clip === 'sit')) return;
       const clipLen = (clips.get(clip)?.duration ?? 1) * 1000;
       const ts = opts.timeScale ?? 1;
       const once = ONCE_CLIPS.has(clip);
-      overlay = true;
       overlayMs = opts.durationMs ?? (once ? clipLen / ts : (HOLD_MS[clip] ?? clipLen));
-      if (current?.clip === clip) current.action.reset();
-      switchTo(clip, ts, once);
+      startOverlay(clip, ts);
     },
     update(dtMs) {
       if (disposed) return;
       if (overlay) {
         overlayMs -= dtMs;
         if (overlayMs <= 0) {
-          overlay = false;
+          overlay = null;
           switchTo(base.clip, base.timeScale, false);
         }
       }
@@ -592,8 +708,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
     labelPosition(id, out) {
       const e = entries.get(id);
       if (!e?.view || blocked.has(id)) return false;
-      const { at } = e.motion;
-      out.set(at.x, at.y + e.motion.labelHeight(RESIDENT_LABEL_HEIGHT), at.z);
+      e.motion.labelAt(RESIDENT_LABEL_HEIGHT, out);
       return true;
     },
     update(dtMs, camera) {
@@ -647,7 +762,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
           e.pendingMs = 0;
         } else if (tier === 'none') e.pendingMs = Math.min(e.pendingMs, 1000);
 
-        p.set(at.x, at.y + 0.01, at.z);
+        p.set(at.x, e.motion.shadowY + 0.01, at.z);
         blobs.setMatrixAt(n++, m.compose(p, q, blobScale));
       }
       blobs.count = n;

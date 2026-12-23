@@ -31,6 +31,17 @@ describe('createFurnitureModel', () => {
     },
   );
 
+  it('숨숨집은 앞이 뚫려 있고 옆과 뒤는 막혀 있다', () => {
+    const model = createFurnitureModel('furn_cat_house');
+    const hit = (from: [number, number, number], to: [number, number, number]) =>
+      new Raycaster(new Vector3(...from), new Vector3(...to)).intersectObject(model, true)[0]
+        ?.point ?? new Vector3(9, 9, 9);
+    for (const x of [-0.28, 0, 0.28]) expect(hit([x, 0.4, 2], [0, 0, -1]).z).toBeLessThan(-0.3);
+    expect(hit([2, 0.4, 0], [-1, 0, 0]).x).toBeGreaterThan(0.4);
+    expect(hit([0, 0.4, -2], [0, 0, 1]).z).toBeLessThan(-0.4);
+    disposeObject(model);
+  });
+
   it('모르는 id면 빈 그룹', () => {
     expect(createFurnitureModel('furn_none').children).toHaveLength(0);
   });

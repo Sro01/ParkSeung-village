@@ -72,3 +72,22 @@ it('배웅했다가 다시 부르면 옛 자리에서 미끄러지지 않고 새
   expect(cat.clip).toBe('idle');
   cat.dispose();
 });
+
+it('긁기: 뒷발로 선 채 두 앞발을 번갈아 끌어내린다', async () => {
+  const cat = await createCatView();
+  cat.setPose({ x: 0, z: 0 }, 0, 0);
+  cat.setState('scratch');
+  for (let t = 0; t < 600; t += 10) cat.update(10);
+  const at = (name: string) => cat.root.getObjectByName(name)!.getWorldPosition(new Vector3());
+  const gap: number[] = [];
+  for (let t = 0; t < 1070; t += 10) {
+    cat.update(10);
+    cat.root.updateMatrixWorld(true);
+    gap.push(at('FrontPawL').y - at('FrontPawR').y);
+    expect(at('FrontPawL').y).toBeGreaterThan(at('HindFootL').y + 0.4);
+    expect(at('Head').y).toBeGreaterThan(at('Hips').y + 0.4);
+  }
+  expect(Math.max(...gap)).toBeGreaterThan(0.25);
+  expect(Math.min(...gap)).toBeLessThan(-0.25);
+  cat.dispose();
+});

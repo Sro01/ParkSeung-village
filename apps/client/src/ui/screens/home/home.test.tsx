@@ -179,6 +179,7 @@ describe('가구점', () => {
     useHomeStore.setState({ shopOpen: true });
     render(<FurnitureShop />);
     expect(row('긴 소파').getByText('3×1칸')).toBeTruthy();
+    expect(row('긴 소파').getByText('셋이 앉아요. 빈자리에 씅질이가 와서 쉬어요')).toBeTruthy();
     expect(row('긴 소파').getByRole('button', { name: '16 사기' })).toHaveProperty(
       'disabled',
       true,

@@ -21,6 +21,7 @@ vi.mock('../assets', () => ({
 
 const { createResidentView } = await import('./avatars');
 const { seatPlace } = await import('./seating');
+const { SWING_ROPE_X } = await import('./swing');
 const OUTFIT = { top: 'top_long_white', bottom: 'bottom_long_navy', hat: null };
 const HELD_IN_ROOT: Record<Gender, [number, number, number]> = {
   male: [0, 1.0, 0.37],
@@ -154,6 +155,78 @@ describe.each(['male', 'female'] as const)('앉기·눕기 (%s)', (gender) => {
       view.dispose();
     },
   );
+
+  it.each(['chairSeat', 'floorSeat', 'swingSeat'] as const)(
+    '%s: 앉은 채 손을 뻗으면 하체는 그대로 두고 팔만 움직였다가 되돌아온다',
+    async (seat) => {
+      const view = await createResidentView(gender, OUTFIT);
+      const hold = (ms: number, bone: string) => {
+        const from = worldOf(view, bone);
+        let most = 0;
+        for (let t = 0; t < ms; t += 50) {
+          view.setLocomotion(0, seat);
+          view.update(50);
+          most = Math.max(most, worldOf(view, bone).distanceTo(from));
+        }
+        return most;
+      };
+      view.setLocomotion(0, seat);
+      run(view, 1000);
+      const before = worldOf(view, 'B_ForeArmR');
+      for (const clip of ['pat', 'pet', 'give', 'bitten', 'wave'] as const) {
+        view.play(clip);
+        expect(hold(500, 'B_ForeArmR'), clip).toBeGreaterThan(0.05);
+        view.play(clip);
+        expect(hold(500, 'B_FootL'), clip).toBeLessThan(0.02);
+        expect(view.resting).toBe(true);
+        hold(4000, 'B_Hips');
+        expect(worldOf(view, 'B_ForeArmR').distanceTo(before), clip).toBeLessThan(0.02);
+      }
+      view.dispose();
+    },
+  );
+
+  it('앉은 채 물려 일어나면 선 자세로 물린 동작을 잇고, 누워 있으면 동작을 하지 않는다', async () => {
+    const view = await createResidentView(gender, OUTFIT);
+    view.setLocomotion(0, '');
+    run(view, 1000);
+    const standing = worldOf(view, 'B_Hips').y;
+    view.setLocomotion(0, 'chairSeat');
+    run(view, 1000);
+    view.play('bitten');
+    run(view, 100);
+    view.setLocomotion(0, '');
+    run(view, 600);
+    expect(worldOf(view, 'B_Hips').y).toBeGreaterThan(standing - 0.15);
+    view.setLocomotion(0, 'bedSeat');
+    run(view, 3000);
+    const hand = worldOf(view, 'B_ForeArmR');
+    view.play('pat');
+    run(view, 500);
+    expect(worldOf(view, 'B_ForeArmR').distanceTo(hand)).toBeLessThan(0.05);
+    view.dispose();
+  });
+
+  it('그네: 엉덩이가 판에 닿고 두 손이 줄을 잡는다', async () => {
+    const view = await createResidentView(gender, OUTFIT);
+    view.setLocomotion(0, 'swingSeat');
+    run(view, 1000);
+    // 앉는 면보다 0.04m 내려 그린다(seating의 sink)
+    const hips = worldOf(view, 'B_Hips').y - 0.04;
+    expect(hips).toBeGreaterThan(0.08);
+    expect(hips).toBeLessThan(0.13);
+    for (const [side, sign] of [
+      ['L', 1],
+      ['R', -1],
+    ] as const) {
+      const elbow = view.root.getObjectByName(`B_ForeArm${side}`)!;
+      view.root.updateMatrixWorld(true);
+      const hand = elbow.localToWorld(new Vector3(0, 0.22, 0));
+      expect(Math.hypot(hand.x - sign * SWING_ROPE_X, hand.z)).toBeLessThan(0.05);
+    }
+    expect(view.resting).toBe(true);
+    view.dispose();
+  });
 
   it('침대: 머리는 베개(가구 뒤쪽)에, 발은 앞쪽에 두고 눕는다', async () => {
     const { view, top, spot } = await seated('furn_bed');

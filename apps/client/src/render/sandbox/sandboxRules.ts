@@ -1,4 +1,4 @@
-import { homeSeats, nearSeats, nearSwitches, seatsBlockedByCat } from '@psv/game-core';
+import { nearSeats, nearSwitches, SEAT_REACH_M, seatByKey, type SeatSpot } from '@psv/game-core';
 import {
   furnitureCenter,
   PROP_FOOTPRINTS,
@@ -139,14 +139,8 @@ export interface SceneStatus {
   chased: boolean;
   exclusive: '' | ExclusiveInteractionId;
   mood: CatMood;
-  /** 마이룸 가구에 앉거나 누워 있다 */
+  /** 가구·벤치·그네에 앉거나 누워 있다 */
   seated: boolean;
-  /** 앉거나 누울 수 있는 가까운 자리(SeatSpot.key). 스위치가 더 가까우면 null */
-  seat: string | null;
-  seatPose: SeatPose;
-  /** 켜고 끌 수 있는 가까운 가전(가구 id). 자리가 더 가까우면 null */
-  light: string | null;
-  lightOn: boolean;
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -159,37 +153,87 @@ export const EMPTY_STATUS: SceneStatus = {
   exclusive: '',
   mood: 'normal',
   seated: false,
-  seat: null,
-  seatPose: 'sit',
-  light: null,
-  lightOn: true,
 };
 
+/** 물건 위에 떠 있는 버튼 하나와 그 자리(물건 위 월드 좌표) */
+export interface FloatSpot {
+  /** 물건마다 하나(SeatSpot.owner 또는 가구 id) */
+  key: string;
+  kind: SeatPose | 'switchOn' | 'switchOff';
+  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
+  target: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export const MAX_FLOATS = 2;
+// 걷는 동안 버튼이 깜빡이지 않게: 새 자리는 손이 닿는 거리보다 이만큼 안쪽에 와야 뜨고,
+// 떠 있던 것은 다른 것이 이만큼 더 가까워야 바뀐다
+const FLOAT_ENTER_M = 0.15;
+const FLOAT_KEEP_M = 0.3;
+// 앉는 면·바닥에서 버튼 아래 끝까지
+const SEAT_FLOAT_LIFT = 0.4;
+const SWITCH_FLOAT_Y = 1.3;
+
 /**
- * 손이 닿는 자리와 스위치 중 가운데가 더 가까운 쪽을 out에 쓴다.
- * taken = 다른 주민이 쓰는 자리, cat = 씅질이 위치(없으면 null), off = 꺼 둔 것
+ * 손이 닿는 자리와 스위치를 가까운 순으로 MAX_FLOATS개까지.
+ * taken = 앉을 수 없는 자리(남이 앉았거나 씅질이와 겹침), prev = 지금 떠 있는 것
  */
-export function furnitureNear(
+export function floatsNear(
+  seats: readonly SeatSpot[],
   layout: readonly PlacedFurniture[],
   me: Vec2,
   taken: ReadonlySet<string>,
-  cat: Vec2 | null,
   off: ReadonlySet<string>,
-): Pick<SceneStatus, 'seat' | 'seatPose' | 'light' | 'lightOn'> {
-  const full = cat ? new Set([...taken, ...seatsBlockedByCat(layout, cat)]) : taken;
-  const seat = nearSeats(homeSeats(layout), me, full)[0] ?? null;
-  const item = nearSwitches(layout, me)[0] ?? null;
-  const at = item && furnitureCenter(item);
-  const seatFirst =
-    seat !== null &&
-    (at === null ||
-      Math.hypot(seat.x - me.x, seat.z - me.z) <= Math.hypot(at.x - me.x, at.z - me.z));
-  return {
-    seat: seatFirst ? seat.key : null,
-    seatPose: seatFirst ? seat.pose : 'sit',
-    light: item && !seatFirst ? item.id : null,
-    lightOn: !item || seatFirst || !off.has(item.id),
-  };
+  prev: readonly FloatSpot[],
+): FloatSpot[] {
+  const dist = (p: Vec2) => Math.hypot(p.x - me.x, p.z - me.z);
+  const found: { float: FloatSpot; d: number; rank: number }[] = [];
+  const add = (float: FloatSpot, d: number, shown: boolean) =>
+    found.push({ float, d, rank: shown ? d - FLOAT_KEEP_M : d });
+
+  for (const nearest of nearSeats(seats, me, taken)) {
+    const shown = prev.find((f) => f.key === nearest.owner);
+    if (!shown && dist(nearest) > SEAT_REACH_M - FLOAT_ENTER_M) continue;
+    const held = shown && !taken.has(shown.target) ? seatByKey(seats, shown.target) : null;
+    const keep =
+      held !== null && dist(held) <= Math.min(SEAT_REACH_M, dist(nearest) + FLOAT_KEEP_M);
+    const { owner, pose, key, x, y, z } = keep ? held : nearest;
+    const float = { key: owner, kind: pose, target: key, x, y: y + SEAT_FLOAT_LIFT, z };
+    add(float, dist(float), shown !== undefined);
+  }
+  for (const item of nearSwitches(layout, me)) {
+    const kind = off.has(item.id) ? 'switchOn' : 'switchOff';
+    const float = {
+      key: item.id,
+      kind,
+      target: item.id,
+      ...furnitureCenter(item),
+      y: SWITCH_FLOAT_Y,
+    } as const;
+    add(
+      float,
+      dist(float),
+      prev.some((f) => f.key === item.id),
+    );
+  }
+  return found
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX_FLOATS)
+    .sort((a, b) => a.d - b.d)
+    .map(({ float }) => float);
+}
+
+/** 버튼 내용이 같은지(자리는 보지 않는다) */
+export function sameFloats(a: readonly FloatSpot[], b: readonly FloatSpot[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((f, i) => {
+      const g = b[i];
+      return f.key === g?.key && f.kind === g.kind && f.target === g.target;
+    })
+  );
 }
 
 /** 칸이 하나라도 다르면 false. 칸을 더해도 여기는 고칠 필요가 없다 */

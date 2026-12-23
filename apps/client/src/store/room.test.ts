@@ -49,6 +49,7 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
     code: opts.code ?? null,
     home: opts.home ?? null,
     sessionId: 's-me',
+    mySeat: '',
     state: {
       players: new Map(),
       cat: undefined,

@@ -436,6 +436,47 @@ describe('마이룸의 자리·불·벽지', () => {
   });
 });
 
+describe('내 자리(mySeat)', () => {
+  const sat = async (seat = 'furn_chair:0') => {
+    const { room, handle } = await joined();
+    room.patch((s) => s.players.set('s-me', Object.assign(fakePlayer('s-me', 3, 3), { seat })));
+    const seatIs = (next: string) =>
+      room.patch((s) => Object.assign(s.players.get('s-me')!, { seat: next }));
+    return { room, handle, seatIs };
+  };
+
+  test('일어나겠다고 하면 서버 답 전에도 서 있고, 같은 자리에 바로 다시 앉을 수 있다', async () => {
+    const { handle, seatIs } = await sat();
+    expect(handle.mySeat).toBe('furn_chair:0');
+    handle.send('seat', { seat: null });
+    seatIs('furn_chair:0');
+    expect(handle.mySeat).toBe('');
+    // 서버가 일어나기와 앉기를 한 번에 처리하면 상태는 비지 않는다
+    handle.send('seat', { seat: 'furn_chair:0' });
+    expect(handle.mySeat).toBe('furn_chair:0');
+    seatIs('');
+    expect(handle.mySeat).toBe('');
+  });
+
+  test('일어나기가 버려졌으면 잠시 뒤 서버 상태를 따른다', async () => {
+    const { handle } = await sat();
+    handle.send('seat', { seat: null });
+    now += 1600;
+    expect(handle.mySeat).toBe('furn_chair:0');
+  });
+
+  test('앉기 답이 오기 전에 걸으면 늦게 온 답이 앉히지 않는다', async () => {
+    const { handle, seatIs } = await sat('');
+    handle.setLocalPose({ x: 3, z: 3, ry: 0 }, now);
+    handle.send('seat', { seat: 'furn_chair:0' });
+    handle.setLocalPose({ x: 3.2, z: 3, ry: 0 }, now + 20);
+    seatIs('furn_chair:0');
+    expect(handle.mySeat).toBe('');
+    handle.send('seat', { seat: 'furn_chair:0' });
+    expect(handle.mySeat).toBe('furn_chair:0');
+  });
+});
+
 describe('이동 송신', () => {
   test('setLocalPose는 80ms마다, 바뀐 값만 move로 보낸다', async () => {
     const { room, handle } = await joined();

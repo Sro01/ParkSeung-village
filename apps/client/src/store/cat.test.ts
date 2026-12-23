@@ -5,14 +5,16 @@ import {
   bindCatFlow,
   chooseInteraction,
   finishPatMash,
+  pressActKey,
   pressSandboxAction,
+  setFloats,
   setSceneStatus,
   takeCatToasts,
   useCatStore,
 } from './cat';
 import { EMPTY_STATUS } from './catFlow';
 import { useHomeStore } from './home';
-import { useSandboxHud } from './hud';
+import { pressFloat, useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useSessionStore } from './session';
 
@@ -212,6 +214,36 @@ describe('씅질이 흐름 저장소', () => {
     expect(useSandboxHud.getState().action).toBeNull();
     useHomeStore.setState({ editing: false });
     expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal', map: 'myroom' });
+  });
+
+  test('떠 있는 버튼: 앉기는 답을 기다리는 동안 한 번만 보내고, 앉았다 일어나면 다시 보낸다', () => {
+    const at = { x: 0, y: 0, z: 0 };
+    setFloats([
+      { key: 'prop:1', kind: 'sit', target: 'prop:1:0', ...at },
+      { key: 'prop:2', kind: 'swing', target: 'prop:2:1', ...at },
+    ]);
+    expect(useSandboxHud.getState().floats.map((f) => f.label)).toEqual(['앉기', '그네 타기']);
+    pressFloat('prop:1');
+    pressFloat('prop:1');
+    pressFloat('prop:2');
+    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
+    setSceneStatus({ ...EMPTY_STATUS, seated: true });
+    setSceneStatus(EMPTY_STATUS);
+    pressFloat('prop:2');
+    expect(net.sent.at(-1)).toEqual(['seat', { seat: 'prop:2:1' }]);
+    unbind();
+    expect(useSandboxHud.getState().floats).toEqual([]);
+  });
+
+  test('E키: 큰 버튼이 있으면 그것을, 없으면 가장 가까운 떠 있는 버튼을 누른다', () => {
+    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+    setSceneStatus({ ...EMPTY_STATUS, nearCat: true });
+    pressActKey();
+    expect(useCatStore.getState().menuOpen).toBe(true);
+    expect(net.sent).toEqual([]);
+    setSceneStatus(EMPTY_STATUS);
+    pressActKey();
+    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
   });
 
   test('석상: 연타해도 하루 한 번만 +5, 곁에 선 채 서울 자정이 지나면 다시 받는다', () => {

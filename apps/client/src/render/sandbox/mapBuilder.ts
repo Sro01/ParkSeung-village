@@ -48,16 +48,9 @@ import {
   type PropFader,
 } from './propFader';
 import { createSignTexture, isSignFaceNode, signSpec, type SignFaceNode } from './signs';
+import { createSwings, type SwingSeatPose } from './swing';
 
-/** 지금 흔들린 그네 좌석 */
-export interface SwingSeatPose {
-  /** 앉는 면 가운데의 맵 좌표 */
-  x: number;
-  y: number;
-  z: number;
-  /** 그네 로컬 x축 회전(three.js rotation.x, 순서 YXZ). 양수면 좌석이 뒤(로컬 -z)로 올라간 것 */
-  tilt: number;
-}
+export type { SwingSeatPose };
 
 export interface MapView {
   /** 맵 전체(지면·소품·표시). 원점 = 맵 격자 북서 모서리라 맵 좌표 그대로 놓인다 */
@@ -499,6 +492,9 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
   for (const b of batches.instanced)
     root.add(...instanceBodies(gltf, map, b.kind, b.props, propMat, fadeParts));
 
+  const swings = createSwings(map, gltf, propMat);
+  root.add(swings.root);
+
   const faces = faceMaterials(anisotropy, photo);
   const faceGroup = new Group();
   faceGroup.name = 'Faces';
@@ -587,9 +583,10 @@ export async function buildMap(engine: Engine, map: MapDef): Promise<MapView> {
     setPortalVisible(visible) {
       portalGroup.visible = visible;
     },
-    setSwingRiders: () => undefined,
-    swingSeat: () => false,
+    setSwingRiders: (keys) => swings.setRiders(keys),
+    swingSeat: (key, out) => swings.seat(key, out),
     update(dtMs) {
+      swings.update(dtMs);
       clock += dtMs;
       const k = 0.8 + 0.2 * Math.sin(clock / 400);
       entranceMat.opacity = k;

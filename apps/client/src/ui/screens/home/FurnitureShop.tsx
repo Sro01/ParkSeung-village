@@ -120,6 +120,7 @@ function FurnitureRow({
     <ShopRow
       name={def.name}
       detail={`${def.w}×${def.d}칸`}
+      note={def.note}
       thumb={<FurnitureThumb def={def} className="size-11" />}
     >
       {canPlace ? (

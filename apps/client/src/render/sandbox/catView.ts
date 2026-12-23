@@ -16,10 +16,11 @@ import type { CatStateName, Vec2 } from '@psv/shared';
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
 import { createBlobShadow } from '../engine';
+import { createGuestMotion, type CatPose } from './guestMotion';
 
 export const CAT_URL = '/models/seungjil.glb';
 
-/** 씅질이 glb의 클립 22개 */
+/** 씅질이 glb의 클립 26개 */
 export const CAT_CLIPS = [
   'idle',
   'walk',
@@ -43,6 +44,10 @@ export const CAT_CLIPS = [
   'hide',
   'lickNose',
   'bellyUp',
+  'scratch',
+  'peek',
+  'lie',
+  'curl',
 ] as const;
 export type CatClip = (typeof CAT_CLIPS)[number];
 
@@ -69,10 +74,9 @@ export const CAT_STATE_CLIPS: Readonly<Record<CatStateName, { clip: CatClip; loo
   bite: { clip: 'bite', loop: false },
   lickNose: { clip: 'lickNose', loop: false },
   bellyUp: { clip: 'bellyUp', loop: true },
-  // 고개를 든 식빵 자세라야 누운 주민의 얼굴을 마주 본다
-  bellyNap: { clip: 'loaf', loop: true },
-  // 긁는 클립이 생기기 전까지
-  scratch: { clip: 'groom', loop: true },
+  // 엎드려 고개를 들어야 누운 주민의 얼굴을 마주 본다
+  bellyNap: { clip: 'lie', loop: true },
+  scratch: { clip: 'scratch', loop: true },
 };
 
 /** 게임 안 씅질이 배율. 원본(등 높이 0.45m)은 주민(1.8m) 옆에서 너무 작아 화면에서 찾기 어렵다 */
@@ -106,6 +110,10 @@ const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set([
   'lapSit',
   'lickNose',
   'bellyUp',
+  'scratch',
+  'peek',
+  'lie',
+  'curl',
 ]);
 /** 한 번 재생 클립이 끝난 뒤 이어 둘 자세(기본 idle). 코 핥기는 앉은 자세로 끝난다 */
 const AFTER_ONCE: Partial<Record<CatClip, CatClip>> = { lickNose: 'sit' };
@@ -268,7 +276,8 @@ export async function createCatView(): Promise<CatView> {
   let afterOnce: CatClip | null = null;
   const listeners = new Set<(next: CatStateName, prev: CatStateName) => void>();
 
-  const cur = { x: 0, y: 0, z: 0, facing: 0 };
+  const guest = createGuestMotion();
+  const cur: CatPose = { x: 0, y: 0, z: 0, facing: 0, scale: CAT_VIEW_SCALE };
   const target = { x: 0, y: 0, z: 0, facing: 0 };
   let hasPose = false;
   let clock = 0;
@@ -301,15 +310,22 @@ export async function createCatView(): Promise<CatView> {
     current = { clip, action: next, loop };
   };
 
-  const applyPose = () => {
-    body.position.set(cur.x, cur.y, cur.z);
-    body.rotation.y = cur.facing;
-    blob.position.set(cur.x, cur.y + 0.01, cur.z);
+  const applyPose = (dtMs: number) => {
+    const at = guest.update(cur, state, dtMs);
+    body.position.set(at.x, at.y, at.z);
+    body.rotation.y = at.facing;
+    body.scale.setScalar(at.scale);
+    blob.position.set(at.x, at.y + 0.01, at.z);
   };
 
   const refreshClip = () => {
+    const posed = guest.clip(state);
+    if (posed) {
+      play(posed, true, 1);
+      return;
+    }
     if (afterOnce) {
-      play(afterOnce, true, 1);
+      play((afterOnce === 'idle' && guest.clip('idle')) || afterOnce, true, 1);
       return;
     }
     const pick = catClipFor(state, forcedSpeed ?? speed, current?.clip);
@@ -350,11 +366,12 @@ export async function createCatView(): Promise<CatView> {
       }
       Object.assign(target, { x: pos.x, y, z: pos.z, facing });
       if (Math.hypot(target.x - cur.x, target.z - cur.z) > SNAP_DIST) Object.assign(cur, target);
-      if (!attached) applyPose();
+      if (!attached) applyPose(0);
     },
     resetPose() {
       hasPose = false;
       speed = 0;
+      guest.reset();
     },
     attachTo(anchor) {
       if (anchor === attached) return;
@@ -371,12 +388,12 @@ export async function createCatView(): Promise<CatView> {
         body.getWorldDirection(worldDir);
         Object.assign(cur, worldPos, { facing: Math.atan2(worldDir.x, worldDir.z) });
         root.add(body);
-        body.scale.setScalar(CAT_VIEW_SCALE);
         blob.visible = true;
-        applyPose();
+        guest.resume({ ...cur, scale: CAT_HELD_SCALE });
+        applyPose(0);
       }
     },
-    setGuestSpot: () => undefined,
+    setGuestSpot: (spot) => guest.set(spot),
     onStateChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);
@@ -391,7 +408,7 @@ export async function createCatView(): Promise<CatView> {
         cur.y += (target.y - cur.y) * k;
         cur.z += (target.z - cur.z) * k;
         cur.facing = smoothAngle(cur.facing, target.facing, 1 - Math.exp(-dtMs / FACING_TAU_MS));
-        applyPose();
+        applyPose(dtMs);
       }
       if (current && !current.loop && !afterOnce) {
         const len = current.action.getClip().duration;

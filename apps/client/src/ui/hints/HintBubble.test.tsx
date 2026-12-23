@@ -31,6 +31,7 @@ describe('처음 안내 말풍선', () => {
       menuOpen: false,
       chatOpen: false,
       villageOpen: false,
+      floats: [],
     });
     useRoomStore.setState({ status: 'connected', kind: 'public' });
     useHomeStore.setState({ room: null });
@@ -203,8 +204,17 @@ describe('처음 안내 말풍선', () => {
     act(() => useHomeStore.setState({ room: { mine: true, ownerName: '나', catHere: false } }));
     expect(shown()).toBe(textOf('homeEdit'));
     tap();
-    status({ seat: 'furn_chair:0' });
+    const chair = {
+      key: 'furn_chair',
+      kind: 'sit',
+      label: '앉기',
+      target: 'furn_chair:0',
+    } as const;
+    act(() => useSandboxHud.setState({ floats: [chair] }));
     expect(shown()).toBe(textOf('homeSeat'));
+    // 앉으면 떠 있던 안내를 밀어내고 일어나는 법을 알려 준다
+    status({ seated: true });
+    expect(shown()).toBe(textOf('seated'));
   });
 
   test('설정의 도움말 탭에 안내가 모두 보인다', () => {

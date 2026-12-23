@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createSeatMotion, seatPlace } from './seating';
+import { createSeatMotion, followSwing, seatPlace } from './seating';
 
 const place = seatPlace({
   key: 'furn_chair:0',
@@ -40,5 +40,27 @@ it('이미 앉아 있던 주민은 처음부터 자리에 있다', () => {
   const m = createSeatMotion();
   m.update(place, { x: 2.8, y: 0, z: 4, ry: 0, tilt: 0 }, 0);
   expect(m.at.x).toBeCloseTo(place.x);
-  expect(m.labelHeight(2.2)).toBeCloseTo(place.labelHeight);
+  const label = { x: 0, y: 0, z: 0 };
+  m.labelAt(2.2, label);
+  expect(label.y).toBeCloseTo(place.y + place.labelHeight);
+});
+
+it('그네: 몸과 이름표는 판을 따라 기울고, 카메라가 볼 자리와 그림자는 흔들리지 않는다', () => {
+  const spot = { key: '', owner: '', pose: 'swing', x: 8, z: 23, y: 0.5, ry: 0 } as const;
+  const swing = seatPlace(spot);
+  const m = createSeatMotion();
+  const stand = { x: 8, y: 0, z: 24, ry: 0, tilt: 0 };
+  m.update(swing, stand, 16);
+  const calm = { ...m.focus };
+  followSwing(swing, { x: 8, y: 0.7, z: 22.3, tilt: 0.4 });
+  m.update(swing, stand, 16);
+  expect(m.at.tilt).toBeCloseTo(0.4);
+  expect(m.at.z).toBeCloseTo(22.3, 1);
+  expect(m.focus).toEqual(calm);
+  expect(m.shadowY).toBe(0);
+  const label = { x: 0, y: 0, z: 0 };
+  m.labelAt(2.2, label);
+  // 좌석이 뒤로 올라가면 머리는 앞(+z)으로 온다
+  expect(label.z).toBeGreaterThan(m.at.z + 0.3);
+  expect(label.y).toBeGreaterThan(m.at.y + 1);
 });

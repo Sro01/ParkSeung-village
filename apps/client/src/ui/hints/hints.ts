@@ -6,6 +6,8 @@ export interface HintContext {
   status: SceneStatus;
   /** 마이룸 안이면 내 집인지, 밖이면 null */
   home: boolean | null;
+  /** 앉기·눕기 버튼이 물건 위에 떠 있다 */
+  sittable: boolean;
 }
 
 export interface Hint {
@@ -68,8 +70,14 @@ export const HINTS: readonly Hint[] = [
     when: ({ home }) => home === true,
   },
   {
+    id: 'seated',
+    text: '움직이면 일어나요',
+    when: ({ status }) => status.seated,
+    urgent: true,
+  },
+  {
     id: 'homeSeat',
-    text: '의자나 침대 곁에서 큰 버튼을 누르면 앉거나 누울 수 있어요. 움직이면 일어나요',
-    when: ({ status }) => status.seat !== null,
+    text: '의자나 침대 위에 뜨는 버튼을 누르면 앉거나 누울 수 있어요',
+    when: ({ home, sittable }) => home !== null && sittable,
   },
 ];

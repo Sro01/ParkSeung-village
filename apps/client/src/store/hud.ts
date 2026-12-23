@@ -1,6 +1,7 @@
 import type { MapId } from '@psv/shared';
 import { create } from 'zustand';
 import type { RevealPhase } from '@/render/sandbox/revealCutscene';
+import type { FloatSpot } from '@/render/sandbox/sandboxRules';
 import type { SandboxAction } from './catFlow';
 
 /**
@@ -120,13 +121,13 @@ export type { SandboxAction } from './catFlow';
  */
 export interface FloatAction {
   key: string;
-  kind: 'sit' | 'lie' | 'swing' | 'switchOn' | 'switchOff';
+  kind: FloatSpot['kind'];
   label: string;
   /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
   target: string;
 }
 
-export const MAX_FLOATS = 2;
+export { MAX_FLOATS } from '@/render/sandbox/sandboxRules';
 
 export interface SandboxHudState {
   chatOpen: boolean;

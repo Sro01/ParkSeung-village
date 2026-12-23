@@ -7,11 +7,14 @@ import { SHOP_ACTION } from './homeText';
 export function ShopRow({
   name,
   detail,
+  note,
   thumb,
   children,
 }: {
   name: string;
   detail?: string;
+  /** 이름 아래 설명 한 줄. 좁으면 여러 줄로 접힌다 */
+  note?: string;
   thumb: ReactNode;
   children: ReactNode;
 }) {
@@ -22,8 +25,13 @@ export function ShopRow({
     >
       {thumb}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-body font-semibold break-keep">{name}</span>
+        <span className="text-body font-semibold break-keep wrap-anywhere">{name}</span>
         {detail && <span className="text-caption text-fg-dim">{detail}</span>}
+        {note && (
+          <span className="text-caption font-medium break-keep wrap-anywhere text-fg-dim">
+            {note}
+          </span>
+        )}
       </span>
       {children}
     </li>

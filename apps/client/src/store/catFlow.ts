@@ -5,7 +5,7 @@ import {
   BUGEO_PRICE,
   levelForPoints,
 } from '@psv/game-core';
-import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
+import { EMPTY_STATUS, type FloatSpot, type SceneStatus } from '@/render/sandbox/sandboxRules';
 import { josaIGa } from '@/text/josa';
 import {
   AFFINITY_LEVELS,
@@ -128,16 +128,21 @@ export type SandboxAction =
       hint: string | null;
     }
   | { kind: 'portal'; map: MapId; label: string; disabled: boolean; hint: string | null }
-  /** 마이룸 가구에 앉기·눕기(seat = SeatSpot.key) */
-  | { kind: 'seat'; seat: string; label: string; disabled: boolean; hint: string | null }
-  /** 스탠드·텔레비전 켜고 끄기 */
-  | { kind: 'light'; id: string; label: string; disabled: boolean; hint: string | null }
   | {
-      kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue' | 'stand';
+      kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
       label: string;
       disabled: boolean;
       hint: string | null;
     };
+
+/** 물건 위에 떠 있는 버튼의 글자 */
+export const FLOAT_LABELS: Readonly<Record<FloatSpot['kind'], string>> = {
+  sit: '앉기',
+  lie: '눕기',
+  swing: '그네 타기',
+  switchOn: '켜기',
+  switchOff: '끄기',
+};
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
 const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
@@ -179,13 +184,14 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 일어나기 > 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 앉기·켜고 끄기(마이룸) > 석상 > 미니게임 입구
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 석상 > 미니게임 입구
  * (포털·석상·입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
+ * 앉아 있는 동안에는 씅질이 것만 남긴다(다른 것은 일어나서 한다).
  * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
-  s: SceneStatus,
+  now: SceneStatus,
   ctx: {
     bugeo: number;
     coin: number;
@@ -194,7 +200,7 @@ export function decideAction(
     kind: RoomKind;
   },
 ): SandboxAction | null {
-  if (s.seated) return { kind: 'stand', label: '일어나기', disabled: false, hint: null };
+  const s = now.seated ? { ...now, portal: null, statue: false, entrance: null } : now;
   // 북어도 씅코인도 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서는 받기를 먼저 내준다
   const giveOrClaim = () =>
     ctx.bugeo <= 0 && ctx.coin < BUGEO_PRICE && s.statue && ctx.statueReady
@@ -219,14 +225,6 @@ export function decideAction(
   if (!s.chased && s.nearCat) {
     return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
-  if (s.seat) {
-    const label = s.seatPose === 'lie' ? '눕기' : '앉기';
-    return { kind: 'seat', seat: s.seat, label, disabled: false, hint: null };
-  }
-  if (s.light) {
-    const label = s.lightOn ? '끄기' : '켜기';
-    return { kind: 'light', id: s.light, label, disabled: false, hint: null };
-  }
   if (s.statue) return statueAction(ctx.statueReady);
   if (!s.entrance) return null;
   return {
@@ -247,9 +245,7 @@ export function sameAction(a: SandboxAction | null, b: SandboxAction | null): bo
     a.disabled === b.disabled &&
     a.hint === b.hint &&
     (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame)) &&
-    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map)) &&
-    (a.kind !== 'seat' || (b.kind === 'seat' && a.seat === b.seat)) &&
-    (a.kind !== 'light' || (b.kind === 'light' && a.id === b.id))
+    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map))
   );
 }
 

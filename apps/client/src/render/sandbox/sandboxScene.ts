@@ -1,4 +1,13 @@
-import { createHomeMaps, homeSeats, perchHeight, seatByKey } from '@psv/game-core';
+import {
+  createHomeMaps,
+  guestSpotByKey,
+  homeSeats,
+  mapSeats,
+  perchHeight,
+  seatByKey,
+  seatsBlockedByCat,
+  type GuestSpot,
+} from '@psv/game-core';
 import {
   CHASE_SPEED_FACTOR,
   EMOTES,
@@ -37,19 +46,27 @@ import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
 import { CAT_URL, createCatView } from './catView';
 import { createDecorationAppear, createDecorationTracker } from './decorations';
 import { createHomeEditor, type HomeEditHooks } from './homeEditor';
+import { createFloatLayer } from './floatLayer';
 import { createLabelLayer } from './labels';
-import { buildApartment, buildMap, propsUrl, type Landmark } from './mapBuilder';
+import {
+  buildApartment,
+  buildMap,
+  propsUrl,
+  type Landmark,
+  type SwingSeatPose,
+} from './mapBuilder';
 import { createPerchHop } from './perchHop';
-import { createSeatMotion, seatPlace, type SeatPlace } from './seating';
+import { createSeatMotion, followSwing, seatPlace, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   createCameraOccluder,
   entranceNear,
-  furnitureNear,
+  floatsNear,
   portalNear,
   portalOpen,
+  sameFloats,
   sameStatus,
   statueNear,
   stepPlayer,
@@ -57,6 +74,7 @@ import {
   wrapAngle,
   yawToCat,
   wailIntervalMs,
+  type FloatSpot,
   type SceneStatus,
 } from './sandboxRules';
 
@@ -71,6 +89,10 @@ export interface SandboxHooks extends HomeEditHooks {
   isActive(): boolean;
   /** 내 주변 상태(입구·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
   setStatus(status: SceneStatus): void;
+  /** 가까운 물건 위에 띄울 버튼(가까운 순). 내용이 바뀔 때만 불린다 */
+  setFloats(floats: readonly FloatSpot[]): void;
+  /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
+  floatEl(key: string): HTMLElement | undefined;
   /** 행동 키(E·Space) */
   pressAction(): void;
   /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
@@ -142,7 +164,8 @@ const HOME_MAX_DISTANCE = 7;
 // 현관문은 포털 북쪽 화단에 등을 붙여 세운다
 const ROOM_DOOR_OFFSET_Z = -2;
 // 가까운 자리·스위치는 매 프레임 찾을 만큼 빨리 바뀌지 않는다
-const FURNITURE_CHECK_MS = 100;
+const FLOAT_CHECK_MS = 100;
+const NO_FLOATS: readonly FloatSpot[] = [];
 
 /** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
 export async function preloadSandbox(mapId: MapId): Promise<void> {
@@ -200,9 +223,9 @@ export async function createSandbox(
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
   const lights = createDefaultLights();
   const avatars = createAvatarManager(map);
-  me.root.add(createBlobShadow(0.4));
+  const myShadow = createBlobShadow(0.4);
   const marks = createBiteMarkLayer();
-  scene.add(lights, mapView.root, avatars.root, me.root, cat.root);
+  scene.add(lights, mapView.root, avatars.root, me.root, myShadow, cat.root);
   for (const portal of map.portals) {
     if (portal.to !== 'myroom') continue;
     const door = createRoomDoor();
@@ -213,6 +236,7 @@ export async function createSandbox(
   scene.fog = mapView.fog;
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
+  const floatLayer = createFloatLayer(camera, hooks.floatEl);
   const occluder = createCameraOccluder(map);
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
@@ -228,13 +252,15 @@ export async function createSandbox(
   let homeLayout: readonly PlacedFurniture[] = [];
   let homeStyle: HomeStyle | null = null;
   let lightsOff: ReadonlySet<string> = new Set();
+  let seats = mapSeats(map);
+  const swingKeys = seats.filter((s) => s.pose === 'swing').map((s) => s.key);
   // 자리 key → 그릴 곳. 배치가 바뀌면 비운다
   const places = new Map<string, SeatPlace | null>();
   const placeOf = (key: string | undefined): SeatPlace | null => {
     if (!key) return null;
     let place = places.get(key);
     if (place === undefined) {
-      const spot = seatByKey(homeSeats(homeLayout), key);
+      const spot = seatByKey(seats, key);
       place = spot && seatPlace(spot);
       places.set(key, place);
     }
@@ -281,10 +307,12 @@ export async function createSandbox(
   let speed = 0;
   const myMotion = createSeatMotion();
   const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
-  // 움직여 일어난 자리. 서버 상태에서 비워질 때까지 다시 앉은 것으로 보지 않는다
-  let leftSeat = '';
-  let furnitureClock = FURNITURE_CHECK_MS;
+  let floats = NO_FLOATS;
+  let floatClock = FLOAT_CHECK_MS;
   const takenSeats = new Set<string>();
+  let swingRiders: ReadonlySet<string> = new Set();
+  const swingPose: SwingSeatPose = { x: 0, y: 0, z: 0, tilt: 0 };
+  let guestSpot: GuestSpot | null = null;
   let selfId: string | null = null;
   let snapPending = true;
   let outfitKey = '';
@@ -312,7 +340,21 @@ export async function createSandbox(
 
   const ground = (p: Vec2) => groundHeight(map, p);
   const showLabels = () => labels.setVisible(onTop && !cutscene && !home?.editor.active);
-  const near = (d: number) => Math.hypot(catPos.x - pos.x, catPos.z - pos.z) <= d;
+  /** 씅질이가 보이는 곳. 집 안이나 기둥 앞에 자리를 잡으면 서버 위치와 다르다 */
+  const catShown = (): Vec2 => guestSpot?.place ?? catPos;
+  // 서버와 같이 잰다: 앉아 있으면 자리에서, 씅질이는 보이는 곳과 서버 위치 가운데 가까운 쪽까지
+  let here: Vec2 = pos;
+  const near = (d: number) =>
+    [catPos, catShown()].some((c) => Math.hypot(c.x - here.x, c.z - here.z) <= d);
+
+  const refreshGuestSpot = () => {
+    const key = (catHere && handle.state.cat?.spot) || '';
+    const spot = home && key ? guestSpotByKey(homeLayout, key) : null;
+    // 배치를 다시 받아도 놓인 곳이 같으면 자세를 처음부터 하지 않는다
+    if (JSON.stringify(spot) === JSON.stringify(guestSpot)) return;
+    guestSpot = spot;
+    cat.setGuestSpot(spot);
+  };
 
   const applySelf = (p: PlayerView) => {
     const key = `${p.outfitTop}|${p.outfitBottom}|${p.outfitHat}`;
@@ -385,7 +427,6 @@ export async function createSandbox(
     scene.remove(me.root);
     me.dispose();
     me = view;
-    me.root.add(createBlobShadow(0.4));
     scene.add(me.root);
     outfitKey = key;
   };
@@ -435,7 +476,7 @@ export async function createSandbox(
       scene.add(apt.root);
       const from = {
         pos: camera.position.clone(),
-        look: new Vector3(pos.x, ground(pos) + rig.height, pos.z),
+        look: new Vector3(focus.x, focus.y + rig.height, focus.z),
       };
       labels.setVisible(false);
       await new Promise<void>((resolve) => {
@@ -492,6 +533,7 @@ export async function createSandbox(
     handle.on('catHere', (here) => {
       catHere = here;
       cat.root.visible = here;
+      refreshGuestSpot();
       if (here) {
         cat.resetPose();
         const at = handle.state.cat;
@@ -502,11 +544,11 @@ export async function createSandbox(
       // 다시 초대하면 떠날 때 있던 가구 높이가 아니라 새 자리의 높이에서 시작한다
       if (home) home.hop = createPerchHop();
     }),
+    handle.on('cat', refreshGuestSpot),
     handle.onEvent('position', (p) => {
       pos.x = p.x;
       pos.z = p.z;
       ry = p.ry;
-      leftSeat = '';
     }),
     handle.onEvent('phrase', (m) => {
       const phrase = PRESET_PHRASES.find((x) => x.id === m.id);
@@ -515,7 +557,7 @@ export async function createSandbox(
     handle.onEvent('chat', (m) => labels.say(m.from, m.text, 'chat')),
     handle.onEvent('catEvent', (e) => {
       if (e.type === 'meow') {
-        if (onTop && catHere) meow('welcome', catPos);
+        if (onTop && catHere) meow('welcome', catShown());
       } else if (e.type === 'bite') onBite(e.playerId, e.part);
     }),
     handle.onEvent('interactResult', (r) => {
@@ -525,7 +567,7 @@ export async function createSandbox(
       if (r.ok || r.reason === 'bitten' || r.reason === 'hissed') facingCat = true;
     }),
     cat.onStateChange((state) => {
-      if (state === 'demand') meow('demand', catPos);
+      if (state === 'demand') meow('demand', catShown());
       else if (state === 'chase') {
         chaseStartedAt = clock;
         nextWailAt = clock;
@@ -546,8 +588,7 @@ export async function createSandbox(
 
   const labelPosition = (id: string, out: Vector3): boolean => {
     if (id === selfId) {
-      const { at } = myMotion;
-      out.set(at.x, at.y + myMotion.labelHeight(RESIDENT_LABEL_HEIGHT), at.z);
+      myMotion.labelAt(RESIDENT_LABEL_HEIGHT, out);
       return true;
     }
     return avatars.labelPosition(id, out);
@@ -584,22 +625,48 @@ export async function createSandbox(
     remote.push(snap);
   };
 
-  /** 마이룸에서 가까운 자리·스위치를 sample에 쓴다 */
-  const sampleFurniture = (dt: number, seated: boolean, busy: boolean) => {
-    sample.seated = seated;
-    furnitureClock += dt;
-    if (!home || furnitureClock < FURNITURE_CHECK_MS) return;
-    furnitureClock = 0;
-    takenSeats.clear();
-    handle.state.players.forEach((p, id) => {
-      if (id !== selfId && p.seat) takenSeats.add(p.seat);
-    });
-    Object.assign(
-      sample,
-      furnitureNear(homeLayout, pos, takenSeats, catHere ? catPos : null, lightsOff),
-    );
-    // 씅질이를 안거나 산책하는 동안에는 앉을 수 없다
-    if (busy) sample.seat = null;
+  /** 가까운 자리·스위치를 찾아 버튼을 띄운다. idle = 버튼을 띄울 수 있는 때 */
+  const sampleFloats = (dt: number, idle: boolean, canSit: boolean) => {
+    floatClock += dt;
+    let next = floats;
+    if (!idle) {
+      next = NO_FLOATS;
+      floatClock = FLOAT_CHECK_MS;
+    } else if (floatClock >= FLOAT_CHECK_MS) {
+      floatClock = 0;
+      takenSeats.clear();
+      handle.state.players.forEach((p, id) => {
+        if (id !== selfId && p.seat) takenSeats.add(p.seat);
+      });
+      if (home && catHere)
+        for (const key of seatsBlockedByCat(homeLayout, catPos)) takenSeats.add(key);
+      next = floatsNear(canSit ? seats : [], homeLayout, pos, takenSeats, lightsOff, floats);
+    }
+    if (next === floats) return;
+    const same = sameFloats(floats, next);
+    floats = next;
+    floatLayer.set(floats);
+    if (!same) hooks.setFloats(floats);
+  };
+
+  /** 그네를 흔들고, 탄 주민의 자리를 지금 앉는 면에 맞춘다 */
+  const updateSwings = (dt: number) => {
+    if (swingKeys.length > 0) {
+      const riders = new Set<string>();
+      handle.state.players.forEach((p, id) => {
+        const seat = id === selfId ? handle.mySeat : p.seat;
+        if (swingKeys.includes(seat)) riders.add(seat);
+      });
+      if (riders.size !== swingRiders.size || [...riders].some((k) => !swingRiders.has(k))) {
+        swingRiders = riders;
+        mapView.setSwingRiders(riders);
+      }
+    }
+    mapView.update(dt);
+    for (const key of swingKeys) {
+      const place = placeOf(key);
+      if (place && mapView.swingSeat(key, swingPose)) followSwing(place, swingPose);
+    }
   };
 
   const tick = (dt: number) => {
@@ -617,9 +684,9 @@ export async function createSandbox(
       rig.snap(focus);
     }
     const chased = self?.chased ?? false;
-    const seatKey = self?.seat ?? '';
-    if (seatKey !== leftSeat) leftSeat = '';
-    let place = seatKey === leftSeat ? null : placeOf(seatKey);
+    updateSwings(dt);
+    // 안기·산책이 시작되면 서버가 일으킨 것이 오기 전이라도 선다
+    let place = self?.exclusive ? null : placeOf(handle.mySeat);
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
@@ -628,7 +695,6 @@ export async function createSandbox(
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
       if (place && (move.x !== 0 || move.z !== 0)) {
-        leftSeat = seatKey;
         place = null;
         handle.send('seat', { seat: null });
       }
@@ -648,7 +714,7 @@ export async function createSandbox(
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
       } else if (facingCat) {
-        const yaw = yawToCat(pos, catPos);
+        const yaw = yawToCat(pos, catShown());
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingCat = false;
       }
@@ -664,19 +730,19 @@ export async function createSandbox(
     const { at } = myMotion;
     if (place) me.setLocomotion(0, place.activity);
     else me.setLocomotion(speed, restOf(selfId) ?? exclusiveOf(self?.exclusive));
+    here = place?.still ?? pos;
     me.root.position.set(at.x, at.y, at.z);
     me.root.rotation.set(at.tilt, at.ry, 0);
+    myShadow.position.set(at.x, myMotion.shadowY + 0.01, at.z);
     me.update(dt);
     pose.x = pos.x;
     pose.z = pos.z;
     pose.ry = ry;
     // 앉아 있는 동안 move를 보내면 서버가 일으킨다
     if (!place) handle.setLocalPose(pose, now);
-    setListener(pos);
+    setListener(here);
 
-    focus.x = at.x;
-    focus.y = at.y;
-    focus.z = at.z;
+    Object.assign(focus, myMotion.focus);
     // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
     zoom.update(cutscene ? 1 : zoomFactor, dt);
     rig.height = zoom.height;
@@ -685,9 +751,9 @@ export async function createSandbox(
     back.x = Math.sin(rig.yaw) * flat;
     back.y = Math.sin(rig.pitch);
     back.z = Math.cos(rig.yaw) * flat;
-    eye.x = at.x;
-    eye.y = at.y + rig.height;
-    eye.z = at.z;
+    eye.x = focus.x;
+    eye.y = focus.y + rig.height;
+    eye.z = focus.z;
     const clear = occluder.clearDistance(eye, back, Math.min(zoom.distance, maxDistance));
     cameraDistance =
       clear < cameraDistance
@@ -731,14 +797,14 @@ export async function createSandbox(
         target && spot && (spot === 'held' || target.resting) ? target.anchor(spot) : null,
       );
       if (info.state === 'chase' && clock >= nextWailAt) {
-        meow('wail', catPos);
+        meow('wail', catShown());
         nextWailAt = clock + wailIntervalMs(clock - chaseStartedAt, Math.random);
       }
     }
     cat.update(dt);
-    mapView.update(dt);
     decoAppear.update(dt);
     labels.update(labelPosition, now, undefined, selfId);
+    floatLayer.update(engine.size);
 
     // 자국 데칼(같은 목록이면 아무것도 하지 않는다)
     marks.sync(me, myMarks);
@@ -752,8 +818,13 @@ export async function createSandbox(
     sample.chased = chased;
     sample.exclusive = exclusiveOf(self?.exclusive);
     sample.mood = info?.mood ?? 'normal';
-    sampleFurniture(dt, place !== null, sample.exclusive !== '');
+    sample.seated = place !== null;
     reportStatus(sample);
+    sampleFloats(
+      dt,
+      place === null && !patting && !cutscene && !home?.editor.active,
+      !chased && sample.exclusive === '',
+    );
 
     minimapClock += dt;
     if (minimapClock >= MINIMAP_INTERVAL_MS) {
@@ -767,16 +838,24 @@ export async function createSandbox(
 
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
-    ? exposeForE2e(pose, minimapFrame, handle, zoom, cat, mapView.fader, () =>
-        home
-          ? {
-              layout: homeLayout,
-              catHere,
-              style: homeStyle,
-              lightsOff: [...lightsOff],
-              seat: (selfId && handle.state.players.get(selfId)?.seat) || null,
-            }
-          : null,
+    ? exposeForE2e(
+        pose,
+        minimapFrame,
+        handle,
+        zoom,
+        cat,
+        mapView.fader,
+        () => floats,
+        () =>
+          home
+            ? {
+                layout: homeLayout,
+                catHere,
+                style: homeStyle,
+                lightsOff: [...lightsOff],
+                seat: serverSeat(handle),
+              }
+            : null,
       )
     : null;
   offs.push(stage.onFrame(tick));
@@ -810,7 +889,9 @@ export async function createSandbox(
     setHomeLayout(layout) {
       if (!home) return;
       homeLayout = layout;
+      seats = homeSeats(layout);
       places.clear();
+      refreshGuestSpot();
       home.maps.setLayout(layout);
       home.view.setLayout(layout);
     },
@@ -837,6 +918,7 @@ export async function createSandbox(
       zoom.flush();
       endCutscene();
       hooks.setStatus(EMPTY_STATUS);
+      hooks.setFloats(NO_FLOATS);
       labels.dispose();
       avatars.dispose();
       me.dispose();
@@ -852,7 +934,11 @@ interface SandboxProbe {
   x: number;
   z: number;
   ry: number;
-  cat: (Vec2 & { state: string; clip: string }) | null;
+  /** spot = 자리를 잡은 가구 자리(GuestSpot.key), 아니면 '' */
+  cat: (Vec2 & { state: string; clip: string; spot: string }) | null;
+  /** 서버가 아는 내 자리(SeatSpot.key) */
+  seat: string | null;
+  floats: readonly FloatSpot[];
   /** 핀치·휠로 고른 카메라 거리(가림 보정 전) */
   cameraDistance: number;
   /** 지금 반투명한 소품 수 */
@@ -863,10 +949,12 @@ interface SandboxProbe {
     catHere: boolean;
     style: HomeStyle | null;
     lightsOff: readonly string[];
-    /** 서버가 아는 내 자리(SeatSpot.key) */
     seat: string | null;
   } | null;
 }
+
+const serverSeat = (handle: RoomHandle): string | null =>
+  handle.state.players.get(handle.sessionId)?.seat || null;
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
 function exposeForE2e(
@@ -876,6 +964,7 @@ function exposeForE2e(
   zoom: { readonly distance: number },
   cat: { readonly clip: string },
   fader: { readonly ghostCount: number },
+  floats: () => readonly FloatSpot[],
   home: () => SandboxProbe['home'],
 ): () => void {
   const w = window as Window & { __psvSandbox?: () => SandboxProbe };
@@ -883,8 +972,16 @@ function exposeForE2e(
     ...pose,
     cat:
       frame.cat && handle.state.cat
-        ? { x: frame.cat.x, z: frame.cat.z, state: handle.state.cat.state, clip: cat.clip }
+        ? {
+            x: frame.cat.x,
+            z: frame.cat.z,
+            state: handle.state.cat.state,
+            clip: cat.clip,
+            spot: handle.state.cat.spot ?? '',
+          }
         : null,
+    seat: serverSeat(handle),
+    floats: floats(),
     cameraDistance: zoom.distance,
     ghosts: fader.ghostCount,
     home: home(),
