@@ -165,9 +165,15 @@ describe('스위치·벽지', () => {
   });
 
   test('모르거나 가지지 않은 벽지·바닥은 기본으로 바꾼다', () => {
-    const style = { wall: 'wall_paw', floor: 'floor_check' };
+    const style = { wall: 'wall_paw', floor: 'floor_check', frame: 'frame_seungjil' };
     expect(sanitizeStyle(style)).toEqual(style);
-    expect(sanitizeStyle(style, ['wall_paw'])).toEqual({ wall: 'wall_paw', floor: 'floor_wood' });
-    expect(sanitizeStyle({ wall: 'floor_check', floor: 'x' })).toEqual(DEFAULT_HOME_STYLE);
+    expect(sanitizeStyle(style, ['wall_paw'])).toEqual({
+      wall: 'wall_paw',
+      floor: 'floor_wood',
+      frame: 'frame_none',
+    });
+    expect(sanitizeStyle({ wall: 'floor_check', floor: 'x', frame: 'wall_paw' })).toEqual(
+      DEFAULT_HOME_STYLE,
+    );
   });
 });

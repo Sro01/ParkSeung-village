@@ -78,3 +78,12 @@ test('산 집이 든 저장을 그대로 읽는다', () => {
   const owner = { ...p, ownedItems: [...p.ownedItems, HOUSE_ITEM_ID] };
   expect(playerProgressSchema.parse(owner)).toEqual(owner);
 });
+
+test('액자를 팔기 전의 저장은 벽지·바닥을 지키고 액자는 없는 것으로 읽는다', () => {
+  const p = createProgress('p', '주민', 'male', 0);
+  const homeStyle = { wall: 'wall_mint', floor: 'floor_dark' };
+  expect(playerProgressSchema.parse({ ...p, homeStyle }).homeStyle).toEqual({
+    ...homeStyle,
+    frame: 'frame_none',
+  });
+});

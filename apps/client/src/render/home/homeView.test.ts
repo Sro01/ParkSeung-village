@@ -1,7 +1,7 @@
 import type { Mesh, MeshLambertMaterial } from 'three';
 import { AmbientLight, Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAPS, type PlacedFurniture } from '@psv/shared';
+import { DEFAULT_HOME_STYLE, MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';
 import { buildHome, dimLights, type HomeView } from './homeView';
 
@@ -46,6 +46,17 @@ describe('buildHome', () => {
     expect(model(bare, 'HomeShell')).toBeDefined();
     expect(model(bare, 'HomePortrait')).toBeUndefined();
     bare.dispose();
+  });
+
+  it('액자는 걸었을 때만 보인다', async () => {
+    const v = await build();
+    const picture = model(v, 'HomePicture');
+    expect(picture?.visible).toBe(false);
+    v.setStyle({ ...DEFAULT_HOME_STYLE, frame: 'frame_seungjil' });
+    expect(picture?.visible).toBe(true);
+    v.setStyle(DEFAULT_HOME_STYLE);
+    expect(picture?.visible).toBe(false);
+    v.dispose();
   });
 
   it('전광판에 누끼 사진이 붙고, 끌거나 뺐다 다시 놓아도 사진이 남는다', async () => {
@@ -127,10 +138,10 @@ describe('buildHome', () => {
     const floor = geo('HomeFlooring');
     let freed = 0;
     wall.addEventListener('dispose', () => freed++);
-    v.setStyle({ wall: 'wall_none', floor: 'wall_paw' });
+    v.setStyle({ wall: 'wall_none', floor: 'wall_paw', frame: 'x' });
     expect(geo('HomeWallpaper')).toBe(wall);
     expect(geo('HomeFlooring')).toBe(floor);
-    v.setStyle({ wall: 'wall_paw', floor: 'floor_wood' });
+    v.setStyle({ wall: 'wall_paw', floor: 'floor_wood', frame: 'frame_none' });
     expect(freed).toBe(1);
     expect(geo('HomeWallpaper')).not.toBe(wall);
     expect(geo('HomeFlooring')).toBe(floor);

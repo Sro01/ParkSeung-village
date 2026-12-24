@@ -708,7 +708,7 @@ describe('씅코인을 모르는 옛 클라이언트', () => {
   });
 
   const homeLayout: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
-  const homeStyle = { wall: 'wall_mint', floor: 'floor_dark' };
+  const homeStyle = { wall: 'wall_mint', floor: 'floor_dark', frame: 'frame_seungjil' };
 
   test('나중에 백업해도 서버의 간식 북어와 가구 배치를 덮지 않는다', async () => {
     const stored = progress('p1', { coin: 20, bugeo: 7, homeLayout, homeStyle });

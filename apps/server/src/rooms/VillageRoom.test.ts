@@ -762,20 +762,31 @@ describe('마이룸', () => {
     expect(o.z).toBe(3.5);
   });
 
-  test('벽지·바닥: 저장된 것은 가진 것만, 주인이 보낸 것은 아는 것만', async () => {
+  test('벽지·바닥·액자: 저장된 것은 가진 것만, 주인이 보낸 것은 아는 것만', async () => {
     const code = settledVillage('home-owner-6');
     putPlayerProgress(db, {
       ...createProgress('home-owner-6', '집주인', 'female', 1000),
       ownedItems: ['wall_mint'],
-      homeStyle: { wall: 'wall_mint', floor: 'floor_dark' },
+      homeStyle: { wall: 'wall_mint', floor: 'floor_dark', frame: 'frame_seungjil' },
     });
     const guest = await enter(code, 'home-guest-6', { home: homeIdOf('home-owner-6') });
     const room = serverRoom(guest);
-    expect(room.state).toMatchObject({ homeWall: 'wall_mint', homeFloor: 'floor_wood' });
+    expect(room.state).toMatchObject({
+      homeWall: 'wall_mint',
+      homeFloor: 'floor_wood',
+      homeFrame: 'frame_none',
+    });
     const owner = await enter(code, 'home-owner-6');
-    owner.send('homeLayout', { layout: [], style: { wall: 'floor_dark', floor: 'floor_grass' } });
+    owner.send('homeLayout', {
+      layout: [],
+      style: { wall: 'floor_dark', floor: 'floor_grass', frame: 'frame_seungjil' },
+    });
     await room.waitForMessage('homeLayout');
-    expect(room.state).toMatchObject({ homeWall: 'wall_pink', homeFloor: 'floor_grass' });
+    expect(room.state).toMatchObject({
+      homeWall: 'wall_pink',
+      homeFloor: 'floor_grass',
+      homeFrame: 'frame_seungjil',
+    });
   });
 
   test('앉기: 한 자리에 한 명, 손이 닿아야 하고, 움직이거나 가구가 바뀌거나 끊기면 일어난다', async () => {

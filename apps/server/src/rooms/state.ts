@@ -75,6 +75,7 @@ export const RoomState = schema(
     homeLayout: t.string().default('[]'),
     homeWall: t.string().default(''),
     homeFloor: t.string().default(''),
+    homeFrame: t.string().default(''),
     /** 마이룸에서 꺼 둔 불·가전 id(ROOM_LIGHT_ID 또는 가구 id) */
     lightsOff: t.array('string'),
     /** 마이룸은 초대 전 false: 씅질이가 없다 */

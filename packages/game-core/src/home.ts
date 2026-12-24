@@ -9,6 +9,7 @@ import {
   MYROOM_DOORWAY,
   type FurnitureRot,
   type HomeStyle,
+  type HomeStyleSlot,
   type MapDef,
   type PlacedFurniture,
   type PlayerProgress,
@@ -119,7 +120,7 @@ function buyOnce(p: PlayerProgress, id: string, price: number): Bought<BuyHouseE
   };
 }
 
-/** 가구·벽지·바닥을 산다 */
+/** 가구·벽지·바닥·액자를 산다 */
 export function buyFurniture(p: PlayerProgress, id: string): Bought<BuyFurnitureError> {
   const def = furnitureDef(id) ?? homeStyleDef(id);
   return def ? buyOnce(p, id, def.price) : { ok: false, error: 'UNKNOWN_ITEM' };
@@ -142,14 +143,14 @@ export function perchHeight(layout: Layout, at: Vec2): number {
   return h;
 }
 
-/** 모르거나 가지지 않은 벽지·바닥은 기본으로 바꾼다(owned를 안 주면 소유는 보지 않는다) */
+/** 모르거나 가지지 않은 벽지·바닥·액자는 기본으로 바꾼다(owned를 안 주면 소유는 보지 않는다) */
 export function sanitizeStyle(style: HomeStyle, owned?: readonly string[]): HomeStyle {
-  const pick = (slot: 'wall' | 'floor') => {
+  const pick = (slot: HomeStyleSlot) => {
     const def = homeStyleDef(style[slot]);
     const ok = def?.slot === slot && (def.price === 0 || !owned || owned.includes(def.id));
     return ok ? def.id : DEFAULT_HOME_STYLE[slot];
   };
-  return { wall: pick('wall'), floor: pick('floor') };
+  return { wall: pick('wall'), floor: pick('floor'), frame: pick('frame') };
 }
 
 // 가구 가장자리에서 이 거리(m) 안이면 스위치를 누를 수 있다

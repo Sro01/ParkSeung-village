@@ -468,9 +468,10 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     return this.#home !== null && member.playerId === this.#home.ownerId;
   }
 
-  private setHomeStyle({ wall, floor }: HomeStyle): void {
+  private setHomeStyle({ wall, floor, frame }: HomeStyle): void {
     this.state.homeWall = wall;
     this.state.homeFloor = floor;
+    this.state.homeFrame = frame;
   }
 
   /** 손이 닿는 빈자리이고 씅질이와 겹치지 않는지. 안거나 산책하거나 쫓기는 중에는 못 앉는다 */

@@ -5,6 +5,7 @@ import {
   type HomeStyleId,
   type HomeStyleSlot,
 } from '@psv/shared';
+import { loadPortrait } from './furnitureModels';
 import { ShapeKit } from './shapeKit';
 
 /** 벽은 x·y, 바닥은 x·z 범위 */
@@ -263,6 +264,9 @@ export function addFloor(k: ShapeKit, id: string, area: Area): void {
   FLOORS[styleIdFor('floor', id) as FloorId](k, area);
 }
 
+/** 벽에 거는 액자의 색(방과 가구점 그림이 함께 쓴다) */
+export const FRAME_COLORS = { wood: '#a86a3d', mat: '#fff6dd', back: '#aeddcf' } as const;
+
 // ---------- 가구점 미리보기 ----------
 
 const SWATCH_PX = 96;
@@ -294,7 +298,7 @@ export function styleSwatch(id: string): string {
   const made = swatches.get(id);
   if (made !== undefined) return made;
   const def = homeStyleDef(id);
-  if (!def) return '';
+  if (!def || def.slot === 'frame') return '';
   const big = document.createElement('canvas');
   const small = document.createElement('canvas');
   big.width = big.height = PAINT_PX;
@@ -314,5 +318,41 @@ export function styleSwatch(id: string): string {
   out.drawImage(big, 0, 0, SWATCH_PX, SWATCH_PX);
   const url = small.toDataURL('image/png');
   swatches.set(id, url);
+  return url;
+}
+
+/** 가구점에 보일 액자 그림(data URL). 캔버스를 못 쓰면 '' */
+export async function frameSwatch(): Promise<string> {
+  const made = swatches.get('frame_seungjil');
+  if (made !== undefined) return made;
+  const texture = await loadPortrait();
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SWATCH_PX;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+  const square = (color: string, inset: number) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(inset, inset, SWATCH_PX - inset * 2, SWATCH_PX - inset * 2);
+  };
+  square(FRAME_COLORS.wood, 2);
+  square(FRAME_COLORS.mat, 8);
+  square(FRAME_COLORS.back, 13);
+  // 얼굴은 사진의 오른쪽 정사각형에 있다
+  const { image } = texture;
+  const side = SWATCH_PX - 26;
+  ctx.drawImage(
+    image,
+    image.width - image.height,
+    0,
+    image.height,
+    image.height,
+    13,
+    13,
+    side,
+    side,
+  );
+  texture.dispose();
+  const url = canvas.toDataURL('image/png');
+  swatches.set('frame_seungjil', url);
   return url;
 }

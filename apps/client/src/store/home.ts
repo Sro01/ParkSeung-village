@@ -163,7 +163,7 @@ export function purchase(id: string): BuyFurnitureError | null {
   return null;
 }
 
-/** 가진(또는 기본) 벽지·바닥을 바른다. 벽지·바닥이 아니거나 가지지 않았으면 false */
+/** 가진(또는 기본) 벽지·바닥을 바르거나 액자를 건다. 그런 것이 아니거나 가지지 않았으면 false */
 export function applyStyle(id: string): boolean {
   const p = useProgressStore.getState().progress;
   const def = homeStyleDef(id);
@@ -284,7 +284,7 @@ function bindRoom(h: RoomHandle): (() => void)[] {
   ];
 }
 
-/** 내 가구 배치나 벽지·바닥이 바뀔 때 */
+/** 내 가구 배치나 벽지·바닥·액자가 바뀔 때 */
 function onMyHomeChange(cb: () => void): () => void {
   return useProgressStore.subscribe((now, prev) => {
     const a = now.progress;
@@ -299,7 +299,7 @@ function onMyHomeChange(cb: () => void): () => void {
  */
 export function driveHomeScene(h: RoomHandle, scene: SandboxScene): () => void {
   let remote: Layout = [];
-  const style = { wall: '', floor: '' };
+  const style = { wall: '', floor: '', frame: '' };
   const show = () => {
     scene.setHomeLayout(isMine() ? myLayout() : remote);
     scene.setHomeStyle(isMine() ? myStyle() : sanitizeStyle(style));
@@ -319,6 +319,10 @@ export function driveHomeScene(h: RoomHandle, scene: SandboxScene): () => void {
     }),
     h.on('homeFloor', (floor) => {
       style.floor = floor;
+      if (!isMine()) show();
+    }),
+    h.on('homeFrame', (frame) => {
+      style.frame = frame;
       if (!isMine()) show();
     }),
     h.on('lightsOff', (off) => scene.setLightsOff(off)),

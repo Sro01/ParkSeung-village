@@ -345,7 +345,7 @@ describe('씅코인·가구 배치 병합', () => {
     expect(m.coin).toBe(30);
     expect(m.homeLayout).toEqual(layout(1));
 
-    const night = { wall: 'wall_night', floor: 'floor_wood' };
+    const night = { wall: 'wall_night', floor: 'floor_wood', frame: 'frame_none' };
     const styled = base({ homeLayout: [], homeStyle: night, updatedAt: 1_000 });
     expect(mergeProgress(newer, styled)).toMatchObject({ homeLayout: [], homeStyle: night });
     const empty = base({ homeLayout: [], updatedAt: 3_000 });

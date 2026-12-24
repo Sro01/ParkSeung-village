@@ -41,7 +41,7 @@ const storedProgressSchema = z.object({
   bestScores: z.partialRecord(z.enum(MINIGAME_IDS), z.number()),
   /** 마이룸 가구 배치(가진 가구는 ownedItems) */
   homeLayout: homeLayoutSchema.default([]),
-  /** 마이룸 벽지·바닥(산 것은 ownedItems) */
+  /** 마이룸 벽지·바닥·액자(산 것은 ownedItems) */
   homeStyle: homeStyleSchema.default(DEFAULT_HOME_STYLE),
   updatedAt: z.number(),
 });

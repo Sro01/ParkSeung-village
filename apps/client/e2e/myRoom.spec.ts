@@ -707,6 +707,7 @@ type HomeExtra = { style: HomeStyle; lightsOff: string[]; catHere: boolean };
 
 const homeOf = async (page: Page) => (await probe(page))?.home as HomeExtra | null | undefined;
 const wallOf = async (page: Page) => (await homeOf(page))?.style.wall;
+const frameOf = async (page: Page) => (await homeOf(page))?.style.frame;
 const lightsOffOf = async (page: Page) => (await homeOf(page))?.lightsOff ?? [];
 
 /** 가구·소품 위에 떠 있는 버튼 */
@@ -739,21 +740,30 @@ test('마이룸 2차: 벽지 사기, 앉기·눕기, 불 끄기, 씅질이 다�
   await enterFromDoor(a.page, 1, ENTER_MY_HOME, '꾸민이');
   await expect.poll(async () => (await layoutOf(a.page)).length).toBe(3);
 
-  // 가구점의 벽지·바닥 탭에서 사면 바로 발린다
+  // 가구점의 벽·바닥 탭에서 사면 바로 발린다
   const homeBar = a.page.getByRole('group', { name: '내 집' });
   await homeBar.getByRole('button', { name: '가구점' }).tap();
   const shop = a.page.getByRole('dialog', { name: '가구점' });
-  await shop.getByRole('tab', { name: '벽지·바닥' }).tap();
+  await shop.getByRole('tab', { name: '벽·바닥' }).tap();
   const paw = shop.getByRole('listitem', { name: '발바닥 벽지' });
   await paw.getByRole('button', { name: /사기/ }).tap();
   await expect(paw.getByRole('button', { name: '사용 중' })).toBeVisible();
   await expect(shop.getByRole('group', { name: '씅코인 28개' })).toBeVisible();
   expect((await savedProgress(a.page)).coin).toBe(28);
   await shotV2(a.page, 'shop-style');
+  const frame = shop.getByRole('listitem', { name: '씅질이 액자' });
+  await frame.scrollIntoViewIfNeeded();
+  await shotV2(a.page, 'shop-frame');
+  expect(await frameOf(a.page)).toBe('frame_none');
+  await frame.getByRole('button', { name: /사기/ }).tap();
+  await expect(frame.getByRole('button', { name: '사용 중' })).toBeVisible();
+  await expect(shop.getByRole('group', { name: '씅코인 18개' })).toBeVisible();
   await shop.getByRole('button', { name: '닫기' }).tap();
   await expect.poll(() => wallOf(a.page)).toBe('wall_paw');
+  await shotV2(a.page, 'frame');
 
   await enterFromDoor(b.page, 1, '꾸민이네 놀러 가기 · 1명', '꾸민이');
+  await expect.poll(() => frameOf(b.page)).toBe('frame_seungjil');
   await expect.poll(() => wallOf(b.page)).toBe('wall_paw');
 
   // 소파에 앉기. 이웃 화면에서 앉은 모습은 탐침에 없어 스크린샷으로 본다

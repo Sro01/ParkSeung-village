@@ -63,7 +63,7 @@ function Shelves() {
             </TabsTrigger>
           ))}
           <TabsTrigger value="style" className={TAB}>
-            벽지·바닥
+            벽·바닥
           </TabsTrigger>
         </TabsList>
         {FURNITURE_CATEGORIES.map((c) => (
@@ -92,7 +92,7 @@ function Shelves() {
   );
 }
 
-// 여섯 탭의 글자 수가 달라 글자 폭에 맞춰 나눈다(똑같이 나누면 좁은 폰에서 '벽지·바닥'이 넘친다)
+// 여섯 탭의 글자 수가 달라 글자 폭에 맞춰 나눈다(똑같이 나누면 좁은 폰에서 '벽·바닥'이 넘친다)
 const TAB = 'flex-auto px-1 whitespace-nowrap';
 const LIST = 'min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain';
 

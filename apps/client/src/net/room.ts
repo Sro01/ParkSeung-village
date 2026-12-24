@@ -85,6 +85,7 @@ export interface RoomStateView {
   homeLayout?: string;
   homeWall?: string;
   homeFloor?: string;
+  homeFrame?: string;
   /** 꺼 둔 불·가전 id */
   lightsOff?: Iterable<string>;
   /** 씅질이가 이 방에 있다(마이룸은 초대 전 false) */
@@ -112,6 +113,7 @@ export interface RoomStateEvents {
   homeLayout: readonly PlacedFurniture[];
   homeWall: string;
   homeFloor: string;
+  homeFrame: string;
   lightsOff: readonly string[];
   catHere: boolean;
   residents: readonly HouseResident[];
@@ -361,6 +363,7 @@ type ScalarName =
   | 'homeOwnerName'
   | 'homeWall'
   | 'homeFloor'
+  | 'homeFrame'
   | 'catHere'
   | 'homeId'
   | 'myHomeId';
@@ -490,6 +493,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     syncScalar('homeOwnerName', s.homeOwnerName ?? '', firstState);
     syncScalar('homeWall', s.homeWall ?? '', firstState);
     syncScalar('homeFloor', s.homeFloor ?? '', firstState);
+    syncScalar('homeFrame', s.homeFrame ?? '', firstState);
     syncScalar('catHere', s.catHere ?? true, firstState);
     syncScalar('homeId', s.homeId ?? '', firstState);
     syncScalar('myHomeId', s.players.get(room.sessionId)?.homeId ?? '', firstState);

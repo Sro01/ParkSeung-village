@@ -278,7 +278,7 @@ describe('마이룸', () => {
     net.sent = [];
     expect(applyStyle('wall_mint')).toBe(false);
     expect(purchase('wall_mint')).toBeNull();
-    const style = { wall: 'wall_mint', floor: 'floor_wood' };
+    const style = { wall: 'wall_mint', floor: 'floor_wood', frame: 'frame_none' };
     expect(useProgressStore.getState().progress).toMatchObject({ coin: 0, homeStyle: style });
     await vi.waitFor(() => expect(layouts()).toEqual([{ layout: [], style }]));
     expect(applyStyle('wall_pink')).toBe(true);

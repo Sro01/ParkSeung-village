@@ -592,7 +592,7 @@ const PORTRAIT_URL = '/images/seungjil-portrait.webp';
 /** 누끼 사진의 가로/세로. 얼굴은 오른쪽 정사각형에 들어 있다 */
 export const PORTRAIT_ASPECT = 476 / 384;
 
-export async function loadPortrait(): Promise<Texture> {
+export async function loadPortrait(): Promise<Texture<HTMLImageElement>> {
   const texture = await new TextureLoader().loadAsync(PORTRAIT_URL);
   texture.colorSpace = SRGBColorSpace;
   return texture;

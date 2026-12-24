@@ -1,5 +1,6 @@
 import {
   createProgress,
+  DEFAULT_HOME_STYLE,
   HOUSE_ITEM_ID,
   MAPS,
   type HouseResident,
@@ -42,7 +43,10 @@ vi.mock('@/render/home/furnitureModels', () => ({
   furnitureThumbnails: () => Promise.resolve(new Map()),
 }));
 
-vi.mock('@/render/home/homeStyles', () => ({ styleSwatch: () => 'data:,' }));
+vi.mock('@/render/home/homeStyles', () => ({
+  styleSwatch: () => 'data:,',
+  frameSwatch: () => 'data:,',
+}));
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock('@/ui/components/Toast', () => ({ toast }));
@@ -260,16 +264,16 @@ describe('가구점', () => {
     expect(calls.setShopOpen).toHaveBeenCalledWith(false);
   });
 
-  test('벽지·바닥: 기본은 처음부터 가졌고, 산 것은 바르고, 안 산 것은 산다', async () => {
+  test('벽·바닥: 기본은 처음부터 가졌고, 산 것은 바르고, 안 산 것은 산다', async () => {
     const user = userEvent.setup();
     progress({
       coin: 7,
       ownedItems: ['wall_cream'],
-      homeStyle: { wall: 'wall_cream', floor: 'floor_wood' },
+      homeStyle: { wall: 'wall_cream', floor: 'floor_wood', frame: 'frame_none' },
     });
     useHomeStore.setState({ shopOpen: true });
     render(<FurnitureShop />);
-    await user.click(screen.getByRole('tab', { name: '벽지·바닥' }));
+    await user.click(screen.getByRole('tab', { name: '벽·바닥' }));
     for (const name of ['크림색 벽지', '나무 바닥'])
       expect(row(name).getByRole('button', { name: '사용 중' })).toHaveProperty('disabled', true);
     await user.click(row('분홍 줄무늬 벽지').getByRole('button', { name: '바르기' }));
@@ -281,6 +285,29 @@ describe('가구점', () => {
     await user.click(row('진한 나무 바닥').getByRole('button', { name: '6 사기' }));
     expect(calls.purchase).toHaveBeenCalledWith('floor_dark');
     expect(toast.success).toHaveBeenCalledWith('진한 나무 바닥 구매 완료! 바로 발랐어요');
+  });
+
+  test('액자는 사야 걸리고, 산 뒤에는 떼고 다시 건다', async () => {
+    const user = userEvent.setup();
+    progress({ coin: 10 });
+    useHomeStore.setState({ shopOpen: true });
+    render(<FurnitureShop />);
+    await user.click(screen.getByRole('tab', { name: '벽·바닥' }));
+    await user.click(row('씅질이 액자').getByRole('button', { name: '10 사기' }));
+    expect(calls.purchase).toHaveBeenCalledWith('frame_seungjil');
+    expect(toast.success).toHaveBeenCalledWith('씅질이 액자 구매 완료! 바로 걸었어요');
+
+    act(() =>
+      progress({
+        ownedItems: ['frame_seungjil'],
+        homeStyle: { ...DEFAULT_HOME_STYLE, frame: 'frame_seungjil' },
+      }),
+    );
+    await user.click(row('액자 없음').getByRole('button', { name: '떼기' }));
+    expect(calls.applyStyle).toHaveBeenCalledWith('frame_none');
+    act(() => progress({ ownedItems: ['frame_seungjil'] }));
+    await user.click(row('씅질이 액자').getByRole('button', { name: '걸기' }));
+    expect(calls.applyStyle).toHaveBeenCalledWith('frame_seungjil');
   });
 });
 

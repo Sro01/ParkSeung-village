@@ -44,7 +44,7 @@ import {
   loadPortrait,
   PORTRAIT_ASPECT,
 } from './furnitureModels';
-import { addFloor, addWallpaper, styleIdFor } from './homeStyles';
+import { addFloor, addWallpaper, FRAME_COLORS, styleIdFor } from './homeStyles';
 import { ShapeKit } from './shapeKit';
 
 export interface HomeView extends MapView {
@@ -58,7 +58,7 @@ export interface HomeView extends MapView {
   setGrid(visible: boolean): void;
   /** 맞은 가구 id. 놓는 가구가 러그보다 먼저 */
   pick(ray: Raycaster): string | null;
-  /** 벽지·바닥을 바꾼다. 모르는 id는 기본으로 본다 */
+  /** 벽지·바닥·액자를 바꾼다. 모르는 id는 기본으로 본다 */
   setStyle(style: HomeStyle): void;
   /** 꺼진 불의 id(ROOM_LIGHT_ID, 켜고 끄는 가구) */
   setLightsOff(off: ReadonlySet<string>): void;
@@ -205,9 +205,11 @@ function addPicture(k: ShapeKit): void {
   const { x, y, size } = PORTRAIT;
   const panel = (color: string, w: number, z: number, r = 0) =>
     k.box(color, [w, w, 0.02], [x, y - w / 2, z], { r });
-  k.box('#a86a3d', [size + 0.22, size + 0.22, 0.05], [x, y - size / 2 - 0.11, 0.025], { r: 0.02 });
-  panel('#fff6dd', size + 0.1, 0.045);
-  panel('#aeddcf', size, 0.05);
+  k.box(FRAME_COLORS.wood, [size + 0.22, size + 0.22, 0.05], [x, y - size / 2 - 0.11, 0.025], {
+    r: 0.02,
+  });
+  panel(FRAME_COLORS.mat, size + 0.1, 0.045);
+  panel(FRAME_COLORS.back, size, 0.05);
 }
 
 /** 액자 안의 씅질이 얼굴(누끼 사진의 오른쪽 정사각형) */
@@ -325,7 +327,6 @@ function shellGeometry(room: Room): BufferGeometry {
     wallGeometry(north, (k) => {
       wallBase(k, north.length);
       addWindow(k);
-      addPicture(k);
     }),
     wallGeometry(south, (k) => {
       wallBase(k, south.length);
@@ -604,6 +605,11 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     wallGeometry(wallSides(room).north, (k) => addSky(k, true), true),
   );
   night.visible = false;
+  const picture = new Group();
+  picture.name = 'HomePicture';
+  picture.visible = false;
+  picture.add(new Mesh(wallGeometry(wallSides(room).north, addPicture), roomMaterial));
+  root.add(picture);
   const board = createBoardLook();
   loadPortrait().then(
     (texture) => {
@@ -612,9 +618,9 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
         return;
       }
       texture.anisotropy = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
-      const picture = new Mesh(portraitGeometry(room), shellMaterial(shellLight, texture));
-      picture.name = 'HomePortrait';
-      root.add(picture);
+      const portrait = new Mesh(portraitGeometry(room), shellMaterial(shellLight, texture));
+      portrait.name = 'HomePortrait';
+      picture.add(portrait);
       board.setPhoto(texture);
     },
     () => undefined,
@@ -816,7 +822,9 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
         flooring.geometry.dispose();
         flooring.geometry = flooringGeometry(room, floor);
       }
-      style = { wall, floor };
+      const frame = styleIdFor('frame', next.frame);
+      picture.visible = frame === 'frame_seungjil';
+      style = { wall, floor, frame };
     },
     setLightsOff(off) {
       if (disposed) return;

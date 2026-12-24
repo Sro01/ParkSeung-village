@@ -1,4 +1,4 @@
-import { DEFAULT_HOME_STYLE, MINIGAME_IDS, MINIGAMES } from '@psv/shared';
+import { DEFAULT_HOME_STYLE, HOME_STYLE_SLOTS, MINIGAME_IDS, MINIGAMES } from '@psv/shared';
 import type { PlayerProgress } from '@psv/shared';
 
 type PerInteraction = PlayerProgress['affinityDay']['perInteraction'];
@@ -68,8 +68,7 @@ function mergeCollected(a: PlayerProgress, b: PlayerProgress): Collected {
 
 const isDecorated = ({ homeLayout, homeStyle }: PlayerProgress) =>
   homeLayout.length > 0 ||
-  homeStyle.wall !== DEFAULT_HOME_STYLE.wall ||
-  homeStyle.floor !== DEFAULT_HOME_STYLE.floor;
+  HOME_STYLE_SLOTS.some((slot) => homeStyle[slot] !== DEFAULT_HOME_STYLE[slot]);
 
 // 이전 코드로 다른 기기 진행을 가져올 때 덮어쓰지 않고 합친다. 이후 플레이어 ID는 remote로 통일한다.
 export function mergeProgress(local: PlayerProgress, remote: PlayerProgress): PlayerProgress {
@@ -165,8 +164,7 @@ function sameLastWrite(a: PlayerProgress, b: PlayerProgress): boolean {
     a.affinityDay.gained === b.affinityDay.gained &&
     sameCounts(a.affinityDay.perInteraction, b.affinityDay.perInteraction) &&
     sameLayout(a.homeLayout, b.homeLayout) &&
-    a.homeStyle.wall === b.homeStyle.wall &&
-    a.homeStyle.floor === b.homeStyle.floor
+    HOME_STYLE_SLOTS.every((slot) => a.homeStyle[slot] === b.homeStyle[slot])
   );
 }
 

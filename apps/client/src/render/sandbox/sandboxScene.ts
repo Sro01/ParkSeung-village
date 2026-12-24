@@ -138,7 +138,7 @@ export interface SandboxScene {
   skipReveal(): void;
   /** 마이룸의 가구 배치(다른 맵에서는 아무 일도 하지 않는다) */
   setHomeLayout(layout: readonly PlacedFurniture[]): void;
-  /** 마이룸 벽지·바닥 */
+  /** 마이룸 벽지·바닥·액자 */
   setHomeStyle(style: HomeStyle): void;
   /** 마이룸에서 꺼 둔 불·가전 id */
   setLightsOff(ids: readonly string[]): void;

@@ -148,7 +148,7 @@ export const clientMessageSchemas = {
   endExclusive: noBody,
   /** 요구("북어!")를 무시하기로 함 → 추격 시작 */
   ignoreDemand: noBody,
-  /** 마이룸 주인만: 가구 배치 전체와 벽지·바닥. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
+  /** 마이룸 주인만: 가구 배치 전체와 벽지·바닥·액자. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
   homeLayout: z.object({ layout: homeLayoutSchema, style: homeStyleSchema }),
   /** 앉거나 눕거나 그네를 타는 자리(game-core SeatSpot.key). null이면 일어난다 */
   seat: z.object({ seat: z.string().max(40).nullable() }),
