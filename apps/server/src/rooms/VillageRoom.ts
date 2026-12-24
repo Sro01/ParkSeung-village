@@ -671,8 +671,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       state: this.state,
       playerIdOf: (publicId: string) => this.members.get(publicId)?.playerId,
       bodyOf: (player: PlayerState) => this.seatOf(player) ?? player,
-      standUp: (player: PlayerState, keep?: SeatPose) => {
-        if (this.seatOf(player)?.pose !== keep) this.setSeat(player, '');
+      standUp: (player: PlayerState, keep: readonly SeatPose[] = []) => {
+        const seat = this.seatOf(player);
+        if (seat && !keep.includes(seat.pose)) this.setSeat(player, '');
       },
       send: <K extends keyof ServerMessages>(
         publicId: string,

@@ -187,7 +187,7 @@ async function settleCat(page: Page) {
 interface Probe {
   x: number;
   z: number;
-  cat: (Vec2 & { spot: string }) | null;
+  cat: (Vec2 & { spot: string; state: string }) | null;
   /** 보이는 문패 수. null = 집을 분양하지 않는 곳 */
   housePlates: number | null;
   /** 서버가 아는 내 자리(SeatSpot.key). 모든 맵 */
@@ -865,6 +865,14 @@ test('마이룸 3차: 씅질이가 침대 한쪽에 있어도 같은 침대의 �
   }
   expect(lain).toBe(true);
   await shotV2(a.page, 'lie-with-cat');
+
+  // 누운 채 무릎에 앉히면 침대에서 내려오지 않는다
+  const lying = await mySeat(a.page);
+  await a.page.getByRole('button', { name: '씅질이', exact: true }).tap();
+  await a.page.getByRole('button', { name: /무릎에 앉히기/ }).tap();
+  await expect.poll(async () => (await probe(a.page))?.cat?.state).toBe('lapSit');
+  await shotV2(a.page, 'lap-on-bed');
+  expect(await mySeat(a.page)).toBe(lying);
 
   expect(a.errors).toEqual([]);
   await a.page.context().close();

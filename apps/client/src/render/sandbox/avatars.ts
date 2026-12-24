@@ -35,7 +35,13 @@ import {
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
 import { createBlobShadow } from '../engine';
-import { createSeatMotion, type SeatActivity, type SeatMotion, type SeatPlace } from './seating';
+import {
+  createSeatMotion,
+  type LabelLie,
+  type SeatActivity,
+  type SeatMotion,
+  type SeatPlace,
+} from './seating';
 import { SWING_ROPE_X } from './swing';
 import {
   buildResidentGeometry,
@@ -89,6 +95,7 @@ const STILL_CLIPS: Readonly<Record<RestKind | SeatActivity, ResidentClip>> = {
   floorSeat: 'sit',
   chairSeat: 'chair',
   bedSeat: 'lie',
+  bedSitUp: 'sit',
   swingSeat: 'swing',
 };
 // 바닥에 뻗은 다리를 의자에서 늘어뜨리는 무릎 각도
@@ -366,6 +373,8 @@ export interface ResidentView {
   setLocomotion(speed: number, activity?: ResidentActivity): void;
   /** 앉거나 누워 쉬는 중인지(움직이면 바로 false). 이때만 씅질이를 무릎·배에 붙인다 */
   readonly resting: boolean;
+  /** 누워 있는지 */
+  readonly lying: boolean;
   /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다. 앉아 있으면 상체만 움직이고, 누워 있으면 무시한다 */
   play(clip: ResidentClip, opts?: PlayOptions): void;
   update(dtMs: number): void;
@@ -511,6 +520,9 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     get resting() {
       return resting;
     },
+    get lying() {
+      return resting && base.clip === 'lie';
+    },
     setLocomotion(speed, activity = '') {
       const moving = speed >= MOVE_MIN_SPEED;
       const was = resting ? base.clip : null;
@@ -584,7 +596,7 @@ export interface AvatarManager {
   setBlocked(ids: Iterable<string>): void;
   get(id: string): ResidentView | undefined;
   /** 이름표 자리(머리 위). 숨겼거나 아직 모델이 없으면 false */
-  labelPosition(id: string, out: Vector3): boolean;
+  labelPosition(id: string, out: Vector3, lie: LabelLie): boolean;
   update(dtMs: number, camera: Camera): void;
   dispose(): void;
 }
@@ -717,10 +729,10 @@ export function createAvatarManager(map: MapDef): AvatarManager {
       blocked = new Set(ids);
     },
     get: (id) => entries.get(id)?.view ?? undefined,
-    labelPosition(id, out) {
+    labelPosition(id, out, lie) {
       const e = entries.get(id);
       if (!e?.view || blocked.has(id)) return false;
-      e.motion.labelAt(RESIDENT_LABEL_HEIGHT, out);
+      e.motion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
       return true;
     },
     update(dtMs, camera) {
@@ -749,7 +761,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         stand.y = groundHeight(map, s);
         stand.z = s.z;
         stand.ry = s.ry;
-        e.motion.update(s.place, stand, dtMs);
+        e.motion.update(s.place, stand, dtMs, view.lying);
         const { at } = e.motion;
         view.root.position.set(at.x, at.y, at.z);
         view.root.rotation.set(at.tilt, at.ry, 0);

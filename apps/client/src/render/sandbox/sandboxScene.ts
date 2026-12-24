@@ -39,6 +39,7 @@ import {
   exclusiveOf,
   residentUrl,
   restKindOf,
+  type RestKind,
   type ResidentSnapshot,
 } from './avatars';
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
@@ -55,7 +56,7 @@ import {
   type SwingSeatPose,
 } from './mapBuilder';
 import { createPerchHop } from './perchHop';
-import { createSeatMotion, followSwing, seatPlace, type SeatPlace } from './seating';
+import { createSeatMotion, followSwing, seatPlace, type LabelLie, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   EMPTY_STATUS,
@@ -248,13 +249,17 @@ export async function createSandbox(
   const swingKeys = seats.filter((s) => s.pose === 'swing').map((s) => s.key);
   // 자리 key → 그릴 곳. 배치가 바뀌면 비운다
   const places = new Map<string, SeatPlace | null>();
-  const placeOf = (key: string | undefined): SeatPlace | null => {
+  const sitUps = new Map<string, SeatPlace | null>();
+  const placeOf = (key: string | undefined, rest: RestKind | null = null): SeatPlace | null => {
     if (!key) return null;
-    let place = places.get(key);
+    // 누운 채 씅질이를 무릎에 올리면 침대에서 상체를 세운다. 그네는 흔들린 자리를 고쳐 쓰므로 따로 두지 않는다
+    const sitUp = rest === 'lapSit' && !swingKeys.includes(key);
+    const cache = sitUp ? sitUps : places;
+    let place = cache.get(key);
     if (place === undefined) {
       const spot = seatByKey(seats, key);
-      place = spot && seatPlace(spot);
-      places.set(key, place);
+      place = spot && seatPlace(spot, sitUp);
+      cache.set(key, place);
     }
     return place;
   };
@@ -577,12 +582,12 @@ export async function createSandbox(
     }),
   );
 
-  const labelPosition = (id: string, out: Vector3): boolean => {
+  const labelPosition = (id: string, out: Vector3, lie: LabelLie): boolean => {
     if (id === selfId) {
-      myMotion.labelAt(RESIDENT_LABEL_HEIGHT, out);
+      myMotion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
       return true;
     }
-    return avatars.labelPosition(id, out);
+    return avatars.labelPosition(id, out, lie);
   };
 
   // 프레임마다 클로저를 새로 만들지 않게 밖에 둔다
@@ -612,7 +617,7 @@ export async function createSandbox(
     snap.z = p.z;
     snap.ry = p.ry;
     snap.rest = restOf(id);
-    snap.place = placeOf(handle.state.players.get(id)?.seat);
+    snap.place = placeOf(handle.state.players.get(id)?.seat, snap.rest);
     remote.push(snap);
   };
 
@@ -684,7 +689,7 @@ export async function createSandbox(
     const chased = self?.chased ?? false;
     updateSwings(dt);
     // 안기·산책이 시작되면 서버가 일으킨 것이 오기 전이라도 선다
-    let place = self?.exclusive ? null : placeOf(handle.mySeat);
+    let place = self?.exclusive ? null : placeOf(handle.mySeat, restOf(selfId));
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
@@ -724,7 +729,7 @@ export async function createSandbox(
     stand.y = ground(pos);
     stand.z = pos.z;
     stand.ry = ry;
-    myMotion.update(place, stand, dt);
+    myMotion.update(place, stand, dt, me.lying);
     const { at } = myMotion;
     if (place) me.setLocomotion(0, place.activity);
     else me.setLocomotion(speed, restOf(selfId) ?? exclusiveOf(self?.exclusive));
@@ -877,6 +882,7 @@ export async function createSandbox(
       homeLayout = layout;
       seats = homeSeats(layout);
       places.clear();
+      sitUps.clear();
       refreshGuestSpot();
       home.maps.setLayout(layout);
       home.view.setLayout(layout);

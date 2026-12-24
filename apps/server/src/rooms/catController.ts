@@ -36,8 +36,8 @@ export interface CatRoomPort {
   playerIdOf(publicId: string): string | undefined;
   /** 주민의 몸이 있는 곳(앉아 있으면 그 자리) */
   bodyOf(player: PlayerState): Vec2;
-  /** 앉아 있으면 일으킨다. keep 자세의 자리면 그대로 둔다 */
-  standUp(player: PlayerState, keep?: SeatPose): void;
+  /** 앉아 있으면 일으킨다. keep에 든 자세의 자리면 그대로 둔다 */
+  standUp(player: PlayerState, keep?: readonly SeatPose[]): void;
   send<K extends keyof ServerMessages>(publicId: string, type: K, message: ServerMessages[K]): void;
   broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
 }
@@ -45,9 +45,10 @@ export interface CatRoomPort {
 type InteractResult = { ok: true } | { ok: false; reason: InteractRejectReason };
 
 /** 앉은 채 할 수 있는 무릎·배 위 자세와 자리. 나머지 자리에서 하면 일어나 바닥에서 한다 */
-const SEAT_POSES: Partial<Readonly<Record<InteractionId, SeatPose>>> = {
-  lapSit: 'sit',
-  napTogether: 'lie',
+const SEAT_POSES: Partial<Readonly<Record<InteractionId, readonly SeatPose[]>>> = {
+  // 누워 있었으면 침대에서 몸만 일으켜 앉는다
+  lapSit: ['sit', 'lie'],
+  napTogether: ['lie'],
 };
 
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -199,8 +200,8 @@ export class CatController {
     if (mine?.type === 'bite') return { ok: false, reason: 'bitten' };
     if (mine?.type === 'hiss') return { ok: false, reason: 'hissed' };
     if (!accepted) return { ok: false, reason: 'busy' };
-    const pose = SEAT_POSES[kind];
-    if (pose) this.#port.standUp(player, pose);
+    const poses = SEAT_POSES[kind];
+    if (poses) this.#port.standUp(player, poses);
     // 하루 횟수를 넘겨도 상호작용은 받아 주고 친밀도만 더 주지 않는다
     if (!player.chased && this.used(playerId, kind) < def.dailyLimit) {
       this.grant(publicId, playerId, kind);

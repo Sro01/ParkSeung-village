@@ -992,6 +992,23 @@ describe('마이룸 가구를 함께 쓰기', () => {
     expect(room.state.cat).toMatchObject({ state: 'bellyNap', x: 8.5, z: 3 });
   });
 
+  test('침대에 누운 채 무릎에 앉히고 낮잠을 자도 침대에서 내려오지 않는다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(bed);
+    Object.assign(g, { x: 3.5, z: 2.5 });
+    await sit(guest, 'furn_bed:1');
+    catTo('furn_bed:0');
+    clock.tick();
+    for (const [kind, state] of [
+      ['lapSit', 'lapSit'],
+      ['napTogether', 'bellyNap'],
+    ] as const) {
+      expect(await interact(guest, room, kind)).toMatchObject({ ok: true });
+      for (let i = 0; i < 100; i++) clock.tick();
+      expect(g.seat).toBe('furn_bed:1');
+      expect(room.state.cat).toMatchObject({ state, targetId: guest.id });
+    }
+  });
+
   test('앉은 채 안기를 신청해 뽑히면 일어나고, 안고 있는 동안에는 못 앉는다', async () => {
     const { guest, room, clock, g, sit, catTo } = await home(sofa);
     catTo('furn_sofa:1');

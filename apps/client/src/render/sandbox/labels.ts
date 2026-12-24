@@ -1,6 +1,7 @@
 import { Matrix4, Vector3, Vector4, type Camera } from 'three';
 import { AFFINITY_LEVELS } from '@psv/shared';
 import { UI_ATTR } from '@/input/actions';
+import type { LabelLie } from './seating';
 
 export type BubbleKind = 'emote' | 'phrase' | 'chat';
 
@@ -19,10 +20,11 @@ export interface LabelLayer {
   say(id: string, text: string, kind: BubbleKind, nowMs?: number): void;
   /**
    * 매 프레임: positionOf(id, out)가 머리 위 월드 좌표를 out에 넣고 true를 돌려주면 그 자리에 표시, false면 숨김.
+   * 누운 주민이면 lie를 채워 이름표가 몸을 덮지 않고 머리 바깥쪽으로 붙게 한다.
    * React 없이 DOM transform만 바꾼다(바뀐 것만)
    */
   update(
-    positionOf: (id: string, out: Vector3) => boolean,
+    positionOf: (id: string, out: Vector3, lie: LabelLie) => boolean,
     nowMs?: number,
     size?: { width: number; height: number },
     /** 내 id: 머리가 화면 위로 벗어나도 이름표·말풍선을 화면 위쪽에 붙여 계속 보여 준다 */
@@ -148,6 +150,8 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
   const camPos = new Vector3();
   const world = new Vector3();
   const screen = { x: 0, y: 0, distance: 0 };
+  const lie = { amount: 0, from: new Vector3() };
+  const chest = { x: 0, y: 0, distance: 0 };
 
   const onClick = (e: Event) => {
     const tag = (e.target as Element | null)?.closest?.('[data-label-id]');
@@ -234,7 +238,8 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
       camera.getWorldPosition(camPos);
       for (const [id, l] of labels) {
         const self = id === selfId;
-        let visible = positionOf(id, world);
+        lie.amount = 0;
+        let visible = positionOf(id, world, lie);
         const pinned = visible && (self || world.distanceTo(camPos) <= PIN_DIST);
         visible &&=
           projectToScreen(world, viewProj, camPos, width, height, screen) ||
@@ -251,9 +256,21 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
           l.bubbleShown = bubbleOn;
         }
         if (!visible) continue;
-        const y = `${Math.round(screen.y)}px - 100%`;
+        // 이름표에서 앵커에 닿는 점(%). 서 있으면 아래 가운데, 누우면 머리 쪽의 반대편 가장자리
+        let ax = -50;
+        let ay = -100;
+        if (lie.amount > 0 && projectToScreen(lie.from, viewProj, camPos, width, height, chest)) {
+          const dx = screen.x - chest.x;
+          const dy = screen.y - chest.y;
+          const len = Math.hypot(dx, dy);
+          if (len > 1) {
+            ax += (dx / len) * 50 * lie.amount;
+            ay += (1 + dy / len) * 50 * lie.amount;
+          }
+        }
+        const y = `${Math.round(screen.y)}px + ${ay.toFixed(0)}%`;
         const top = pinned ? `max(${PIN_TOP_PX}px, ${y})` : `calc(${y})`;
-        const transform = `translate3d(${Math.round(screen.x)}px,0,0) translate(-50%,${top}) scale(${scale.toFixed(2)})`;
+        const transform = `translate3d(${Math.round(screen.x)}px,0,0) translate(${ax.toFixed(0)}%,${top}) scale(${scale.toFixed(2)})`;
         if (transform !== l.transform) {
           l.el.style.transform = transform;
           l.transform = transform;
