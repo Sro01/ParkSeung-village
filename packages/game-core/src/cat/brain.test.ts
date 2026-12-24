@@ -46,8 +46,16 @@ function pv(id: string, pos: Vec2, extra: Partial<CatPlayerView> = {}): CatPlaye
 }
 
 function beside(brain: CatBrain, d = 1.5): Vec2 {
-  const p = { x: brain.pos.x + d, z: brain.pos.z };
-  return isWalkable(map, p) ? p : { x: brain.pos.x - d, z: brain.pos.z };
+  const { x, z } = brain.pos;
+  const around = [
+    { x: x + d, z },
+    { x: x - d, z },
+    { x, z: z + d },
+    { x, z: z - d },
+  ];
+  const free = around.find((p) => isWalkable(map, p));
+  if (!free) throw new Error('씅질이 곁에 설 곳이 없다');
+  return free;
 }
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -267,7 +275,7 @@ describe('산책·덜 가만히 있기', () => {
 
   test('(e) 산책 중 곁의 주민에게 요구가 끼어들면 요구가 먼저이고, 끝나면 집으로', () => {
     const home = map.catSpots.streetMid ?? { x: 0, z: 0 };
-    const sim = new Sim(new CatBrain(map, normalStreetDay, createRng(2)), () => []);
+    const sim = new Sim(new CatBrain(map, normalStreetDay, createRng(3)), () => []);
     toPatrol(sim, home);
     // 걸어가는 씅질이 곁에 붙어 다닌다
     sim.players = () => [pv('a', beside(sim.brain, 1))];

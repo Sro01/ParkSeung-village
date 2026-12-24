@@ -100,8 +100,8 @@ describe('planPropBatches', () => {
     const instanced = new Map(plan.instanced.map((b) => [b.kind, b.props.length]));
     expect(instanced.get('fence')).toBe(136);
     expect(instanced.get('tree')).toBe(27);
-    expect(instanced.get('lamp')).toBe(17);
-    expect(instanced.get('flowerbed')).toBe(11);
+    expect(instanced.get('lamp')).toBe(15);
+    expect(instanced.get('flowerbed')).toBe(15);
     for (const [kind, n] of instanced)
       if (!PROP_FADES[kind]) expect(n).toBeGreaterThanOrEqual(INSTANCE_MIN_COUNT);
     expect(new Set(plan.merged.map((p) => p.kind))).toEqual(new Set(['bench']));

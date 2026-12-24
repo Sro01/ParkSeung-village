@@ -45,7 +45,7 @@ const HOUSE_PROPS: readonly MapProp[] = [
   ...HOUSE_XS.map((x, i) => prop(SOUTH_HOUSES[i] ?? 'house_a', x, SOUTH_HOUSE_Z, NORTH)),
 ];
 
-// 문 앞은 집과 화단 사이 두 칸의 가운데, 문패는 문 위 차양과 처마 사이의 벽에 붙는다(벽은 처마 끝에서 0.3m 안쪽)
+// 문 앞은 집 앞면에서 1m, 문패는 문 위 차양과 처마 사이의 벽에 붙는다(벽은 처마 끝에서 0.3m 안쪽)
 const DOOR_GAP = 1;
 const SIGN_GAP = -0.22;
 const SIGN_Y = 3.05;
@@ -63,25 +63,16 @@ const props: MapProp[] = [
   ...borderFences(SIZE, (at) => at.x < 1 && at.z > 16 && at.z < 24),
   prop('gate_arch', 5.5, 20, WEST),
   ...HOUSE_PROPS,
-  // 집 앞 나무 두 그루씩
-  ...HOUSE_XS.flatMap((x) => [
-    prop('tree', x - 2, 13.5),
-    prop('tree', x + 2, 13.5),
-    prop('tree', x - 2, 26.5),
-    prop('tree', x + 2, 26.5),
-  ]),
-  // 집 앞 화단(번갈아)
-  ...[0, 2, 4].map((i) => prop('flowerbed', HOUSE_XS[i] ?? 0, 13.5)),
-  ...[1, 3, 5].map((i) => prop('flowerbed', HOUSE_XS[i] ?? 0, 26.5)),
-  // 인도 바깥 줄 가로등 10m 간격
-  ...[10.5, 20.5, 30.5, 40.5, 50.5, 60.5, 70.5].flatMap((x) => [
-    prop('lamp', x, 15.5),
-    prop('lamp', x, 24.5),
-  ]),
-  prop('bench', 42, 13.5, SOUTH),
-  prop('bench', 64, 26.5, NORTH),
-  prop('flowerbed', 9.5, 13.5),
-  prop('flowerbed', 9.5, 26.5),
+  // 인도에 붙은 한 줄: 문 양옆에 나무, 집 사이마다 화단이나 벤치. 문 정면은 비우고 서로 겹치지 않게 둔다
+  ...HOUSE_XS.flatMap((x) =>
+    [x - 2.5, x + 2.5].flatMap((tx) => [prop('tree', tx, 14.5), prop('tree', tx, 25.5)]),
+  ),
+  ...[9, 20, 31, 53, 64, 75].map((x) => prop('flowerbed', x, 14.5)),
+  ...[9, 20, 31, 42, 53, 75].map((x) => prop('flowerbed', x, 25.5)),
+  prop('bench', 42, 14.5, SOUTH),
+  prop('bench', 64, 25.5, NORTH),
+  // 가로등은 차도 쪽 인도 끝에, 집마다 서쪽 나무와 나란히
+  ...HOUSE_XS.flatMap((x) => [prop('lamp', x - 2.5, 16.5), prop('lamp', x - 2.5, 23.5)]),
   // 미니게임 입구(통과형 아치): 광장 남동쪽에 나란히. minigameEntrances와 같은 순서·좌표
   prop('minigame_gate', 85, 33.5, NORTH),
   prop('minigame_gate', 90, 33.5, NORTH),
@@ -123,14 +114,14 @@ export const PARKSEUNG_MAP: MapDef = {
   catSpots: {
     gate: { x: 9.5, z: 18.5 },
     streetMid: { x: 47.5, z: 21.5 },
-    benchNorth: { x: 42.5, z: 14.5 },
+    benchNorth: { x: 42.5, z: 15.5 },
     plaza: { x: 86.5, z: 20.5 },
     billboard: { x: 91.5, z: 20.5 },
     signBugeo: { x: 86.5, z: 11.5 },
     flowerbed: { x: 83.5, z: 6.5 },
     westSidewalk: { x: 20.5, z: 16.5 },
     northAlley: { x: 31, z: 12 },
-    southBench: { x: 64.5, z: 25.5 },
+    southBench: { x: 64.5, z: 24.5 },
   },
   // 찾기 시작점(FIND_START)에서 곧장 17m 안은 비운다(서버 2초 하한). 서로 8m 이상, 입구 4m·포털 2m 밖
   hideSpots: [
@@ -149,7 +140,7 @@ export const PARKSEUNG_MAP: MapDef = {
     { x: 89, z: 27 }, // 광장 남쪽 벤치 곁
     { x: 98.5, z: 29.5 }, // 동쪽 끝 나무 뒤
     { x: 77.5, z: 35.5 }, // 광장 남서쪽 화단 뒤
-    { x: 73.5, z: 27.5 }, // 남쪽 마지막 집 옆 나무 뒤
+    { x: 73.5, z: 27.5 }, // 남쪽 마지막 집 옆 화단 뒤
     { x: 64, z: 31 }, // 남쪽 다섯·여섯 번째 집 사이 골목
     { x: 53, z: 31 }, // 남쪽 네·다섯 번째 집 사이 골목
     { x: 58.5, z: 37.5 }, // 남쪽 다섯 번째 집 뒤
@@ -160,7 +151,7 @@ export const PARKSEUNG_MAP: MapDef = {
   // 인덱스 = VILLAGE_DECORATIONS slot
   decorationSlots: [
     { x: 8.5, z: 12.5 }, // 0 화단: 입구 옆
-    { x: 40.5, z: 15.5 }, // 1 가로등 점등: 도로 가운데 가로등
+    { x: 45, z: 16.5 }, // 1 가로등 점등: 도로 가운데 가로등
     { x: 60, z: 20 }, // 2 현수막: 도로 위를 가로지름
     { x: 80.5, z: 6.5 }, // 3 깃발: 광장 북서 모퉁이
     { x: 86.5, z: 24.5 }, // 4 꽃가루: 광장 가운데

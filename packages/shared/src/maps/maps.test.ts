@@ -271,6 +271,27 @@ describe('박승마을', () => {
     }
   });
 
+  test('문 정면(좌우 1.25m)에는 도로까지 소품이 없고, 나무 잎도 걸치지 않는다', () => {
+    const CANOPY = 1.25;
+    for (const { door, rotY } of map.houses) {
+      const [near, far] = rotY === 0 ? [door.z, 17] : [23, door.z];
+      for (const prop of map.props) {
+        const { min, max } = propRect(prop);
+        if (max.z <= near || min.z >= far) continue;
+        const half = prop.kind === 'tree' ? CANOPY : (max.x - min.x) / 2;
+        expect(
+          Math.abs(prop.at.x - door.x) - half,
+          `${prop.kind} ${JSON.stringify(prop.at)}`,
+        ).toBeGreaterThanOrEqual(1.25);
+      }
+    }
+  });
+
+  test('가로등 점등 장식은 가로등 자리에 있다', () => {
+    const lamps = map.props.filter((p) => p.kind === 'lamp').map((p) => p.at);
+    expect(lamps).toContainEqual(map.decorationSlots[1]);
+  });
+
   test('집 버튼 범위는 입구·포털·석상 범위와도, 집끼리도 겹치지 않는다', () => {
     const others = [
       ...map.minigameEntrances.map((e) => ({ at: e.at, r: ENTRANCE_RADIUS })),

@@ -20,7 +20,7 @@ import { createSignTexture, redrawSign, type SignSpec } from './signs';
 const FACE = { w: 2.6, h: 0.5 };
 const FRAME = 0.05;
 const BOARD_DEPTH = 0.1;
-// 문 앞 표시가 집 계단과 화단 사이 두 칸에 들어가게 줄인다
+// 문 앞 표시가 집 계단에 걸리지 않게 줄인다
 const MARKER_SCALE = 0.75;
 const SOLO_NAME_MAX = 6;
 const SHARED_NAME_MAX = 4;

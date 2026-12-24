@@ -134,8 +134,8 @@ test('샌드박스(친구 마을): 서로의 이름표가 보이고, 이모티�
   await expect(nameTag(b.page, '고양이집사')).toBeVisible();
   await b.page.waitForTimeout(500);
   const before = await center(b.page, '고양이집사');
-  // B의 시선(동쪽)과 직각으로(남쪽) 걸어야 화면에서 크게 움직인다
-  await walk(a.page, 'KeyD', 1000);
+  // B의 시선(동쪽)과 직각으로 걸어야 화면에서 크게 움직인다. 시작 자리가 도로 남쪽이라 북쪽이 트여 있다
+  await walk(a.page, 'KeyA', 1000);
   await expect
     .poll(async () => {
       const now = await center(b.page, '고양이집사');
