@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=esm --sourcemap --outfile=dist/index.js --external:better-sqlite3 --external:colyseus --external:@colyseus/* --external:express --external:zod",
-    "start": "node --enable-source-maps dist/index.js",
+    "start": "node --max-semi-space-size=2 --enable-source-maps dist/index.js",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit -p ."
   },
