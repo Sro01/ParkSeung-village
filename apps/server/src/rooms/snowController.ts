@@ -29,10 +29,12 @@ import {
 import {
   groundHeight,
   ROLL_MIN_RADIUS,
+  SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
   SNOWMEN_MAX,
   type MapDef,
   type ServerMessages,
+  type SnowDropRejectReason,
   type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
@@ -61,6 +63,7 @@ export interface SnowRoomPort {
   settled(player: PlayerState): boolean;
   /** 던지거나 굴리거나 얼어서 손에 든 것을 놓을 때 */
   handsTaken(publicId: string): void;
+  send<K extends keyof ServerMessages>(publicId: string, type: K, message: ServerMessages[K]): void;
   broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
 }
 
@@ -258,7 +261,7 @@ export class SnowController {
     if (body) this.setBody(publicId, dryBody(body), this.#port.now());
   }
 
-  /** 앞에 놓거나 곁의 눈사람에 쌓는다. 놓을 곳이 없으면 계속 굴린다 */
+  /** 앞에 놓거나 곁의 눈사람에 쌓는다. 놓지 못하면 까닭을 알리고 계속 굴린다 */
   drop(publicId: string, player: PlayerState): void {
     const member = this.#port.members.get(publicId);
     if (!member || player.roll === 0) return;
@@ -272,8 +275,18 @@ export class SnowController {
       this.#makers.set(below.id, makers);
       this.showMakers(below);
     } else {
+      const reject = (reason: SnowDropRejectReason) =>
+        this.#port.send(publicId, 'dropRejected', { reason });
+      if (player.roll < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
+      // 쌓은 눈사람은 저절로 녹지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
+      const melting =
+        snowmen.size < SNOWMEN_MAX
+          ? null
+          : [...snowmen.values()].find(({ balls }) => balls.length === 1);
+      if (melting === undefined) return reject('FULL');
       const spot = dropSpot(this.#map, player, player.ry, player.roll, snowmen.values());
-      if (!spot) return;
+      if (!spot) return reject('NO_SPOT');
+      if (melting) this.melt(melting.id);
       const snowman = new SnowmanState();
       snowman.id = randomBytes(8).toString('hex');
       snowman.x = spot.x;
@@ -284,8 +297,6 @@ export class SnowController {
       this.#makers.set(snowman.id, [maker]);
       this.showMakers(snowman);
       snowmen.set(snowman.id, snowman);
-      for (const id of [...snowmen.keys()].slice(0, Math.max(0, snowmen.size - SNOWMEN_MAX)))
-        this.melt(id);
     }
     player.roll = 0;
     this.saveSoon();

@@ -10,7 +10,7 @@ import type { ExclusiveInteractionId } from './interactions';
 import { homeLayoutSchema } from './furniture';
 import { homeStyleSchema } from './homeStyle';
 import { MAPS } from './maps';
-import { snowmanLookSchema } from './snow';
+import { snowmanLookSchema, type SnowDropRejectReason } from './snow';
 import { TREAT_KINDS, type TreatKind } from './treats';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
@@ -251,6 +251,8 @@ export interface ServerMessages {
   };
   /** 눈덩이가 터졌다. target = 맞은 주민의 공개 id(사람이 아니면 ''), froze = 이 한 방으로 눈사람이 됐다 */
   snowHit: { id: number; x: number; y: number; z: number; target: string; froze: boolean };
+  /** 보낸 주민에게만: dropSnow가 덩이를 놓지 못했다. 덩이는 계속 굴린다 */
+  dropRejected: { reason: SnowDropRejectReason };
   /** 누가 한 입 먹었다. level = 먹기 직전의 `PlayerState.treatLevel` */
   treatEaten: { from: string; kind: TreatKind; level: number };
   /** 이벤트가 끝났다: 클라이언트는 박승마을로 돌아간다. 남은 연결은 곧 ROOM_CLOSE_EVENT_ENDED로 닫힌다 */

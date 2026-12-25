@@ -14,6 +14,7 @@ import {
   SNOW_FREEZE_MS,
   SNOW_HIT_WINDOW_MS,
   SNOW_IMMUNE_MS,
+  SNOWMAN_MIN_RADIUS,
   SNOWMEN_MAX,
   VILLAGE_ROOM,
   XMAS_ENDS_AT,
@@ -29,7 +30,7 @@ import { claimHouse, villageHouses } from '../db/houses';
 import { createVillage, getVillage, saveVillageProgress } from '../db/villages';
 import { EVENT_CLOSE_MS } from './eventClock';
 import { SNOW_TICK_MS } from './snowController';
-import type { PlayerState, RoomState } from './state';
+import { SnowmanState, type PlayerState, type RoomState } from './state';
 import {
   defineVillageRoom,
   notifyPlayerMerged,
@@ -70,6 +71,7 @@ interface Joined {
   hits: ServerMessages['snowHit'][];
   positions: ServerMessages['position'][];
   ended: unknown[];
+  rejected: string[];
 }
 
 const map = MAPS.xmas;
@@ -88,15 +90,17 @@ const options = (patch: Partial<JoinOptions> = {}): JoinOptions => ({
 
 async function join(patch: Partial<JoinOptions> = {}): Promise<Joined> {
   const client = (await colyseus.sdk.joinOrCreate(VILLAGE_ROOM, options(patch))) as Client;
-  const lists = { thrown: [], hits: [], positions: [], ended: [] } as Pick<
+  const lists = { thrown: [], hits: [], positions: [], ended: [], rejected: [] } as Pick<
     Joined,
-    'thrown' | 'hits' | 'positions' | 'ended'
+    'thrown' | 'hits' | 'positions' | 'ended' | 'rejected'
   >;
   client.onMessage('*', (type: string | number, message: never) => {
     if (type === 'snowThrown') lists.thrown.push(message);
     if (type === 'snowHit') lists.hits.push(message);
     if (type === 'position') lists.positions.push(message);
     if (type === 'eventEnded') lists.ended.push(message);
+    if (type === 'dropRejected')
+      lists.rejected.push((message as ServerMessages['dropRejected']).reason);
   });
   await client.waitForInitialState();
   const room = colyseus.getRoomById(client.roomId) as unknown as VillageRoom;
@@ -572,24 +576,92 @@ describe('눈사람', () => {
     await send(a, clock, 'dropSnow');
     expect(a.me.roll).toBe(0.3);
     expect(a.room.state.snowmen.size).toBe(0);
+    await vi.waitFor(() => expect(a.rejected).toEqual(['NO_SPOT']));
   });
 
-  test('16개를 넘으면 가장 오래된 것부터 녹는다', async () => {
+  /** 서로 겹치지 않는 자리에 눈사람을 채운다 */
+  function fill(room: VillageRoom, tiers: readonly number[]): string[] {
+    const spots = openFields(1);
+    return tiers.map((tier, i) => {
+      const snowman = new SnowmanState();
+      Object.assign(snowman, { id: `old${i}`, ...spots[i]! });
+      snowman.balls.push(...[0.5, 0.4, 0.3].slice(0, tier));
+      room.state.snowmen.set(snowman.id, snowman);
+      return snowman.id;
+    });
+  }
+  /** 다른 눈사람에 손이 닿지 않는 빈 곳 */
+  const awayFrom = (room: VillageRoom) =>
+    openFields(1).find((p) =>
+      [...room.state.snowmen.values()].every((s) => Math.hypot(s.x - p.x, s.z - p.z) > 4),
+    )!;
+
+  test('가득 차면 한 단짜리 가운데 가장 오래된 것부터 녹고, 쌓은 눈사람은 녹지 않는다', async () => {
     const a = await join();
     const clock = handClock(a.room);
     const { snowmen } = a.room.state;
-    const ids: string[] = [];
-    // 서로 겹치지 않게 작은 덩이를 줄지어 놓고, 쌓이지 않게 이미 놓은 것은 3단으로 만든다
-    for (let i = 0; i < SNOWMEN_MAX + 2; i++) {
-      place(a.me, { x: FIELD.x - 2 + (i % 5), z: FIELD.z - 3 + Math.floor(i / 5) * 1.5 });
-      a.me.roll = 0.25;
+    const tiers = Array.from({ length: SNOWMEN_MAX }, (_, i) => (i === 3 || i === 7 ? 1 : 2));
+    const old = fill(a.room, tiers);
+    const drop = async () => {
+      place(a.me, awayFrom(a.room));
+      a.me.roll = 0.5;
       await send(a, clock, 'dropSnow');
-      const last = [...snowmen.values()].at(-1)!;
-      last.balls.push(0.2, 0.15);
-      ids.push(last.id);
+    };
+    await drop();
+    expect(snowmen.size).toBe(SNOWMEN_MAX);
+    expect(old.filter((id) => !snowmen.has(id))).toEqual(['old3']);
+    await drop();
+    expect(old.filter((id) => !snowmen.has(id))).toEqual(['old3', 'old7']);
+    expect(a.rejected).toEqual([]);
+
+    // 방금 놓은 둘도 쌓으면 더 녹일 것이 없다: 굴리던 것을 그대로 두고 까닭을 알린다
+    for (const s of snowmen.values()) if (s.balls.length === 1) s.balls.push(0.3);
+    const full = [...snowmen.keys()];
+    await drop();
+    expect(a.me.roll).toBe(0.5);
+    expect([...snowmen.keys()]).toEqual(full);
+    await vi.waitFor(() => expect(a.rejected).toEqual(['FULL']));
+    // 가득 차도 곁의 것에는 쌓는다
+    place(a.me, south(snowmen.get('old0')!, 1));
+    await send(a, clock, 'dropSnow');
+    expect([a.me.roll, snowmen.get('old0')!.balls.length]).toEqual([0, 3]);
+  });
+
+  test('한 사람이 작은 덩이를 계속 놓아도 친구들의 눈사람은 녹지 않고 DB에도 남는다', async () => {
+    const code = createVillage(db, 'friend', Date.now(), Math.random);
+    const spots = openFields(1);
+    const saved = Array.from({ length: SNOWMEN_MAX }, (_, i) => ({
+      ...{ id: `old${i}`, ...spots[i]!, ry: 0, balls: [0.5, 0.4, 0.3] },
+      ...{ face: 'cat', hat: '', scarf: '', arms: '' },
+      makers: [{ playerId: 'friend', nickname: '친구' }],
+    }));
+    saveVillageSnowmen(db, code, saved);
+    const a = await join({ kind: 'friend', code });
+    const clock = handClock(a.room);
+    for (let i = 0; i < 20; i++) {
+      place(a.me, spots[(i * 3 + SNOWMEN_MAX) % spots.length]!);
+      await send(a, clock, 'rollSnow');
+      await send(a, clock, 'dropSnow');
     }
-    expect(new Set(ids).size).toBe(SNOWMEN_MAX + 2);
-    expect([...snowmen.keys()]).toEqual(ids.slice(2));
+    await a.room.disconnect();
+    expect(villageSnowmen(db, code).map((s) => s.id)).toEqual(saved.map((s) => s.id));
+  });
+
+  test('너무 작은 덩이로는 새로 세우지 못하지만 쌓을 수는 있다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    const { snowmen } = a.room.state;
+    place(a.me, FIELD);
+    await send(a, clock, 'rollSnow');
+    await send(a, clock, 'dropSnow');
+    expect([a.me.roll, snowmen.size]).toEqual([ROLL_MIN_RADIUS, 0]);
+    await vi.waitFor(() => expect(a.rejected).toEqual(['TOO_SMALL']));
+    a.me.roll = SNOWMAN_MIN_RADIUS;
+    await send(a, clock, 'dropSnow');
+    expect([a.me.roll, snowmen.size]).toEqual([0, 1]);
+    await send(a, clock, 'rollSnow');
+    await send(a, clock, 'dropSnow');
+    expect([...snowmen.values()][0]!.balls).toHaveLength(2);
   });
 
   test('친구 마을은 방이 닫혀도 남고, 막힌 자리의 것은 버리고, 이름과 임자를 따라간다', async () => {
