@@ -173,6 +173,35 @@ describe('크리스마스 마을', () => {
     ]);
   });
 
+  test('옷장을 보는 중에 끝나면 옷장은 그대로 두고 방만 바꾼다. 닫으면 박승마을이 나온다', async () => {
+    await enterRoom({ kind: 'friend', map: 'xmas', code: 'ABC234' });
+    await vi.waitFor(() => expect(net.createSandbox).toHaveBeenCalled());
+    useSessionStore.getState().openWardrobe();
+    net.createSandbox.mockClear();
+    eventListeners.get('eventEnded')?.({} as never);
+    await vi.waitFor(() => expect(useRoomStore.getState().mapId).toBe('parkseung'));
+    expect(useSessionStore.getState()).toMatchObject({
+      screen: 'wardrobe',
+      room: { mapId: 'parkseung', villageCode: 'ABC234' },
+    });
+    await Promise.resolve();
+    expect(net.createSandbox).not.toHaveBeenCalled();
+    useSessionStore.getState().closeWardrobe();
+    expect(useSessionStore.getState().screen).toBe('sandbox');
+    await vi.waitFor(() => expect(net.createSandbox).toHaveBeenCalledTimes(1));
+    expect(takeCatToasts()).toHaveLength(1);
+  });
+
+  test('박승마을이 꽉 차서 못 돌아가면 로비가 연결 끊김이 아니라 이벤트가 끝났다고 안내한다', async () => {
+    await enterRoom({ kind: 'friend', map: 'xmas', code: 'ABC234' });
+    net.joinVillage.mockRejectedValue(new Error('full'));
+    net.failure = 'VILLAGE_FULL';
+    eventListeners.get('eventEnded')?.({} as never);
+    await vi.waitFor(() => expect(useSessionStore.getState().screen).toBe('lobby'));
+    expect(useRoomStore.getState().closeReason).toBe('eventEnded');
+    net.failure = 'NETWORK';
+  });
+
   test('돌아가기 전에 방이 닫히면 로비가 이벤트가 끝났다고 안내한다', async () => {
     await enterRoom({ kind: 'public', map: 'xmas' });
     for (const cb of [...statusListeners]) cb('closed', 'eventEnded');

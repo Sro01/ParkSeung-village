@@ -259,6 +259,7 @@ export function decideAction(
     claiming: boolean;
   },
 ): SandboxAction | null {
+  if (now.frozen) return null;
   const s = now.seated ? { ...now, portal: null, house: null, statue: false, entrance: null } : now;
   // 북어도 씅코인도 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서는 받기를 먼저 내준다
   const giveOrClaim = () =>

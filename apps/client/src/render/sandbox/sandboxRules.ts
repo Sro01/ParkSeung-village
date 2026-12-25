@@ -163,6 +163,8 @@ export interface SceneStatus {
   mood: CatMood;
   /** 가구·벤치·그네에 앉거나 누워 있다 */
   seated: boolean;
+  /** 눈덩이를 맞고 얼어 있다. 녹을 때까지 아무것도 못 한다(서버도 거절한다) */
+  frozen: boolean;
   /** 손이 닿는 꾸밀 수 있는 눈사람의 id */
   snowman: string | null;
   /** 여기서 받을 수 있는 간식(모닥불 곁·핫초코 가판대 앞) */
@@ -182,6 +184,7 @@ export const EMPTY_STATUS: SceneStatus = {
   exclusive: '',
   mood: 'normal',
   seated: false,
+  frozen: false,
   snowman: null,
   treatSpot: null,
   treat: '',

@@ -915,10 +915,10 @@ export async function createSandbox(
     sample.exclusive = exclusiveOf(self?.exclusive);
     sample.mood = info?.mood ?? 'normal';
     sample.seated = place !== null;
+    sample.frozen = snow?.frozen ?? false;
     sample.snowman = snow?.snowman ?? null;
-    // 얼었거나 눈덩이를 굴리는 동안에는 서버가 간식을 주지 않는다
-    const handsFree = !snow?.frozen && !snow?.rolling;
-    sample.treatSpot = map.treats && handsFree ? treatNear(map.treats, here) : null;
+    // 눈덩이를 굴리는 동안에는 서버가 간식을 주지 않는다
+    sample.treatSpot = map.treats && !snow?.rolling ? treatNear(map.treats, here) : null;
     const treat = (self?.treat ?? '') as '' | TreatKind;
     if (treat === 'marshmallow' && sample.treat !== treat) facingFire = true;
     sample.treat = treat;
@@ -926,7 +926,12 @@ export async function createSandbox(
     sampleFloats(
       dt,
       // 의자의 "앉기"가 불 쪽으로 뻗은 마시멜로를 가린다
-      place === null && !patting && !cutscene && !home?.editor.active && treat !== 'marshmallow',
+      place === null &&
+        !patting &&
+        !cutscene &&
+        !sample.frozen &&
+        !home?.editor.active &&
+        treat !== 'marshmallow',
       !chased && sample.exclusive === '',
     );
 

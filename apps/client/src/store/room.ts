@@ -359,7 +359,11 @@ function rejoinAsNewPlayer(): void {
  * 지금 방을 떠나 `there`에 들어가고, 안 되면 `back`에 들어간다. 서버는 같은 주민의 다른 방 자리를 4100으로 정리하고
  * 그때 재접속 토큰도 지워지므로, 먼저 동의 퇴장한 뒤 들어간다
  */
-async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> {
+async function changeRoom(
+  there: RoomRequest,
+  back: RoomRequest,
+  onLost: CloseReason = 'lost',
+): Promise<void> {
   const { map } = there;
   const old = handle;
   // 옮기는 동안에는 handle이 비어 있어 두 번 옮기지 않는다
@@ -379,6 +383,7 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
 
   const net = await import('@/net/room').catch(() => null);
   let failure: JoinFailure | null = net ? null : 'NETWORK';
+  let lost = onLost;
   let h: RoomHandle | null = null;
   for (const req of net ? [there, back] : []) {
     // 그새 나갔거나 다른 방에 들어가는 중이다
@@ -387,7 +392,10 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
       h = await joinAsMe(net!, req);
       break;
     } catch (e) {
-      failure ??= net!.joinFailureOf(e);
+      const why = net!.joinFailureOf(e);
+      failure ??= why;
+      // 돌아올 이벤트 맵도 그새 닫혔다
+      if (why === 'EVENT_ENDED') lost = 'eventEnded';
     }
   }
   if (seq !== joinSeq) {
@@ -395,7 +403,7 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
     return;
   }
   if (!h) {
-    teardown('lost');
+    teardown(lost);
     return;
   }
   useRoomStore.setState({
@@ -405,8 +413,16 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
     mapId: h.map,
     code: h.code,
   });
-  bind(h);
-  useSessionStore.getState().enterSandbox({ kind: h.kind, mapId: h.map, villageCode: h.code });
+  const room = { kind: h.kind, mapId: h.map, villageCode: h.code };
+  const session = useSessionStore.getState();
+  if (session.screen === 'sandbox') {
+    bind(h);
+    session.enterSandbox(room);
+  } else {
+    // 옷장·랭킹을 보던 사람은 그 화면에 둔다. 닫으면 새 마을이 나온다
+    useSessionStore.setState({ room });
+    bind(h, waitForSandbox);
+  }
   // bind가 씅질이 흐름을 비우면서 안내도 지우므로 그 뒤에 띄운다
   if (h.map !== map) {
     showToast(
@@ -420,7 +436,7 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
 /** 이벤트가 끝났다: 같은 마을의 박승마을로 돌아간다 */
 async function leaveEvent(h: RoomHandle): Promise<void> {
   const village: RoomRequest = { ...villageOf(h), map: 'parkseung' };
-  await changeRoom(village, village);
+  await changeRoom(village, village, 'eventEnded');
   if (handle?.map === 'parkseung') showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요');
 }
 
@@ -479,10 +495,22 @@ function teardown(reason: CloseReason): void {
   useSessionStore.getState().leaveSandbox();
 }
 
-function bind(h: RoomHandle): void {
+/** 옷장 등이 3D 무대를 쓰는 동안에는 새 씬이 그 위를 덮으므로, 샌드박스로 돌아올 때 씬을 만든다 */
+function waitForSandbox(h: RoomHandle): () => void {
+  closeSandbox();
+  const off = useSessionStore.subscribe(({ screen }) => {
+    if (screen !== 'sandbox') return;
+    off();
+    openSandbox(h);
+  });
+  return off;
+}
+
+function bind(h: RoomHandle, open: (h: RoomHandle) => (() => void) | void = openSandbox): void {
   handle = h;
-  openSandbox(h);
+  const offOpen = open(h);
   unbind = [
+    () => offOpen?.(),
     bindCatFlow(h, (map) => void travelTo({ map })),
     bindHome(h, travelTo),
     bindHouse(h, showToast),

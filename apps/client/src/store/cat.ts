@@ -131,8 +131,8 @@ export function setSceneStatus(status: SceneStatus): void {
     patch.chasePatReady = false;
     if (prev.patMash?.reason === 'chase') patch.patMash = null;
   }
-  // 씅질이가 멀어지거나 북어를 요구하시면 메뉴를 닫는다(버튼이 "북어 드리기"로 바뀐다)
-  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased))
+  // 씅질이가 멀어지거나 북어를 요구하시거나(버튼이 "북어 드리기"로 바뀐다) 내가 얼면 메뉴를 닫는다
+  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased || status.frozen))
     patch.menuOpen = false;
   // 문 앞을 떠났거나 씅질이부터 달래야 하면 집 목록·확인 창도 닫는다
   if (status.house !== prev.status.house || status.demandedMe || status.chased) closeHouseWindows();

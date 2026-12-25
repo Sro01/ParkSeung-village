@@ -179,6 +179,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   exclusive: '',
   mood: 'normal',
   seated: false,
+  frozen: false,
   snowman: null,
   treatSpot: null,
   treat: '',
@@ -215,6 +216,12 @@ describe('decideAction', () => {
       kind: 'catMenu',
       label: '씅질이',
     });
+  });
+
+  it('얼어 있으면 무엇이 곁에 있어도 버튼이 없다', () => {
+    const near = { nearCat: true, portal: 'parkseung', treatSpot: 'cocoa' } as const;
+    expect(decideAction(status({ ...near, frozen: true }), ctx)).toBeNull();
+    expect(decideAction(status({ demandedMe: true, nearCat: true, frozen: true }), ctx)).toBeNull();
   });
 
   it('눈사람 꾸미기는 씅질이·손에 든 간식 다음, 간식 받기보다 먼저다', () => {
