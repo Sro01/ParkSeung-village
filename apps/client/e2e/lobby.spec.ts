@@ -199,3 +199,50 @@ test('없는 마을 코드는 "없는 마을이에요"를 보여 주고 마을�
   expect(res.status()).toBe(404);
   await a.context().close();
 });
+
+test('다른 기기에서 꾸민 집: 최신 기록을 다 받기 전에는 시작하지 않고, 화면을 가렸다 와도 덮지 않는다', async ({
+  browser,
+  page,
+}) => {
+  const old = { ...progressFor('두기기'), updatedAt: 1_000 };
+  const homeLayout = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
+  const phone = await browser.newPage();
+  await phone.addInitScript((p) => localStorage.setItem('psv.progress.v1', JSON.stringify(p)), {
+    ...old,
+    coin: 50,
+    ownedItems: [...old.ownedItems, 'furn_plant'],
+    homeLayout,
+    updatedAt: 2_000,
+  });
+  const stored = phone.waitForResponse((r) => r.url().endsWith('/api/players') && r.ok());
+  await phone.goto(`${test.info().project.use.baseURL ?? ''}/?mute=1`);
+  await stored;
+  await phone.close();
+
+  let release = () => undefined as void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/players', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.addInitScript((p) => {
+    localStorage.setItem('psv.pwaHintSeen', '1');
+    localStorage.setItem('psv.progress.v1', JSON.stringify(p));
+  }, old);
+  await page.goto('/?mute=1');
+  await expect(page.getByText('최신 기록을 불러오는 중…')).toBeVisible();
+  await expect(page.getByText('두기기님, 어서 와요!')).toBeHidden();
+  await shot(page, 'first-sync');
+  await page.evaluate(() => {
+    for (const state of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+  release();
+  await expect(page.getByText('두기기님, 어서 와요!')).toBeVisible();
+  const mine = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('psv.progress.v1') ?? '{}') as unknown,
+  );
+  expect(mine).toMatchObject({ coin: 50, homeLayout });
+});

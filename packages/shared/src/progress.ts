@@ -43,6 +43,8 @@ const storedProgressSchema = z.object({
   homeLayout: homeLayoutSchema.default([]),
   /** 마이룸 벽지·바닥·액자(산 것은 ownedItems) */
   homeStyle: homeStyleSchema.default(DEFAULT_HOME_STYLE),
+  /** 배치나 벽지·바닥·액자를 마지막으로 바꾼 시각. 다른 값만 바꾼 기기의 옛 집이 새 집을 덮지 않게 따로 센다. 0 = 이 값이 없던 때의 저장 */
+  homeUpdatedAt: z.number().default(0),
   updatedAt: z.number(),
 });
 
@@ -83,6 +85,7 @@ export function createProgress(
     bestScores: {},
     homeLayout: [],
     homeStyle: { ...DEFAULT_HOME_STYLE },
+    homeUpdatedAt: 0,
     updatedAt: nowMs,
   };
 }

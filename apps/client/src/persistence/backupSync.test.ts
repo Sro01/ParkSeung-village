@@ -5,9 +5,8 @@ import type * as ProgressStore from '@/store/progress';
 
 type BackupResult =
   { ok: true; data: { ok: true; progress: PlayerProgress } } | { ok: false; error: 'NETWORK' };
-const backupProgress = vi.fn<(p: PlayerProgress) => Promise<BackupResult>>();
-const sendBackupKeepalive = vi.fn<(p: PlayerProgress) => void>();
-vi.mock('@/net/api', () => ({ api: { backupProgress, sendBackupKeepalive } }));
+const backupProgress = vi.fn<(p: PlayerProgress, keepalive?: boolean) => Promise<BackupResult>>();
+vi.mock('@/net/api', () => ({ api: { backupProgress } }));
 
 const progress = (bugeo: number): PlayerProgress => ({
   ...createProgress('id-1', '고양이집사', 'male', 1000),
@@ -26,7 +25,6 @@ describe('서버 백업 디바운스', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     backupProgress.mockReset();
-    sendBackupKeepalive.mockReset();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -75,7 +73,6 @@ describe('서버 백업 디바운스', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     window.dispatchEvent(new Event('pagehide'));
     expect(backupProgress).toHaveBeenCalledTimes(1);
-    expect(sendBackupKeepalive).not.toHaveBeenCalled();
     uninstall();
   });
 
@@ -87,17 +84,16 @@ describe('서버 백업 디바운스', () => {
     expect(backupProgress).toHaveBeenCalledTimes(1);
   });
 
-  test('탭이 가려지면 밀린 백업을 한 번 보낸다', async () => {
-    backupProgress.mockResolvedValue(failed);
+  test('탭이 가려지면 밀린 백업을 기다리지 않고 한 번 보낸다', async () => {
+    backupProgress.mockImplementation((p) => Promise.resolve(saved(p)));
     const { scheduleBackup, installBackupOnHide } = await loadModule();
     const uninstall = installBackupOnHide();
     scheduleBackup(progress(1));
     window.dispatchEvent(new Event('pagehide'));
-    expect(sendBackupKeepalive).toHaveBeenCalledTimes(1);
+    expect(backupProgress).toHaveBeenCalledExactlyOnceWith(progress(1), true);
     window.dispatchEvent(new Event('pagehide'));
-    expect(sendBackupKeepalive).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(backupProgress).not.toHaveBeenCalled();
+    expect(backupProgress).toHaveBeenCalledTimes(1);
     uninstall();
   });
 
@@ -105,7 +101,7 @@ describe('서버 백업 디바운스', () => {
     const { installBackupOnHide } = await loadModule();
     const uninstall = installBackupOnHide();
     window.dispatchEvent(new Event('pagehide'));
-    expect(sendBackupKeepalive).not.toHaveBeenCalled();
+    expect(backupProgress).not.toHaveBeenCalled();
     uninstall();
   });
 });
@@ -274,5 +270,97 @@ describe('백업 응답 반영(진행 저장소)', () => {
     expect(backupProgress).toHaveBeenCalledTimes(1);
     expect(store.useProgressStore.getState().progress).toBe(before);
     stop();
+  });
+
+  describe('다른 기기에서 꾸민 집을 옛 화면이 덮지 않는다', () => {
+    const decorated: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
+    let server: PlayerProgress;
+    const show = (state: 'hidden' | 'visible') => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const open = async () => {
+      const old = createProgress('id-1', '고양이집사', 'male', 1_000);
+      server = { ...old, coin: 50, homeLayout: decorated, homeUpdatedAt: 2_000, updatedAt: 2_000 };
+      backupProgress.mockImplementation((p) => {
+        server = mergeBackup(server, p);
+        return Promise.resolve(saved(server));
+      });
+      localStorage.setItem('psv.progress.v1', JSON.stringify(old));
+      vi.resetModules();
+      const store = await import('@/store/progress');
+      return { store, stop: store.startProgressSync() };
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    test('켜자마자 화면을 가렸다가 돌아와 진행이 바뀌어도 집과 씅코인을 받아 둔다', async () => {
+      const { store, stop } = await open();
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(100);
+      show('visible');
+      await vi.advanceTimersByTimeAsync(4_000);
+      store.useProgressStore.getState().update((p) => ({ ...p, churu: 1 }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(server).toMatchObject({ homeLayout: decorated, coin: 50, churu: 1 });
+      expect(store.useProgressStore.getState().progress?.homeLayout).toEqual(decorated);
+      stop();
+    });
+
+    test('켠 뒤 화면을 가려도 최신 진행을 받은 다음에야 시작할 수 있다', async () => {
+      const { store, stop } = await open();
+      show('hidden');
+      expect(store.useProgressStore.getState().ready).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.useProgressStore.getState()).toMatchObject({
+        ready: true,
+        progress: { homeLayout: decorated, coin: 50 },
+      });
+      stop();
+    });
+
+    test('서버에 못 닿으면 이 기기의 진행으로 시작한다', async () => {
+      const { store, stop } = await open();
+      stop();
+      backupProgress.mockResolvedValue(failed);
+      vi.resetModules();
+      const offline = await import('@/store/progress');
+      const stopOffline = offline.startProgressSync();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(offline.useProgressStore.getState()).toMatchObject({
+        ready: true,
+        progress: { coin: store.useProgressStore.getState().progress?.coin },
+      });
+      stopOffline();
+    });
+
+    test('첫 동기화 응답 전에 진행이 바뀌어도 집은 남는다', async () => {
+      const { store, stop } = await open();
+      store.useProgressStore.getState().update((p) => ({ ...p, churu: 1 }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(server.homeLayout).toEqual(decorated);
+      expect(store.useProgressStore.getState().progress?.homeLayout).toEqual(decorated);
+      stop();
+    });
+
+    test('켜 둔 화면으로 돌아오면 그사이 다른 기기에서 꾸민 집을 받는다', async () => {
+      const { store, stop } = await open();
+      await vi.advanceTimersByTimeAsync(5_000);
+      show('hidden');
+      const moved: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 5, z: 3, rot: 1 }];
+      server = { ...server, homeLayout: moved, homeUpdatedAt: 9_000, updatedAt: 9_000 };
+      show('visible');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(store.useProgressStore.getState().progress?.homeLayout).toEqual(moved);
+      stop();
+    });
+
+    test('이 기기에서 집을 바꾸면 그 배치가 올라간다', async () => {
+      const { store, stop } = await open();
+      await vi.advanceTimersByTimeAsync(5_000);
+      store.useProgressStore.getState().update((p) => ({ ...p, homeLayout: [] }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(server.homeLayout).toEqual([]);
+      stop();
+    });
   });
 });

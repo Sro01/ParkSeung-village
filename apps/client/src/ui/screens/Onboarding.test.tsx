@@ -9,7 +9,6 @@ import { Onboarding } from './Onboarding';
 vi.mock('@/net/api', () => ({
   api: {
     backupProgress: vi.fn(() => Promise.resolve({ ok: true, data: true })),
-    sendBackupKeepalive: vi.fn(),
   },
 }));
 

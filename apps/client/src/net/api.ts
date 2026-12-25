@@ -47,7 +47,7 @@ function errorFor(status: number, body: unknown): ApiError {
 async function request<T>(
   path: string,
   schema: z.ZodType<T>,
-  init?: { method: 'POST'; body: unknown },
+  init?: { method: 'POST'; body: unknown; keepalive?: boolean },
 ): Promise<ApiResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -57,6 +57,7 @@ async function request<T>(
       headers: init ? { 'Content-Type': 'application/json' } : undefined,
       body: init ? JSON.stringify(init.body) : undefined,
       signal: controller.signal,
+      keepalive: init?.keepalive ?? false,
     });
     const body: unknown = await res.json().catch(() => null);
     if (!res.ok) return { ok: false, error: errorFor(res.status, body) };
@@ -73,23 +74,16 @@ const post = <T>(path: string, schema: z.ZodType<T>, body: unknown) =>
   request(path, schema, { method: 'POST', body });
 
 export const api = {
-  /** 성공하면 서버에 저장된 것과 병합한 진행(`{ok: true, progress}`)을 돌려준다 */
-  backupProgress: (progress: PlayerProgress) =>
-    post('/api/players', backupResponseSchema, { playerId: progress.playerId, progress }),
-
-  // 탭이 닫히는 순간에도 요청이 끝까지 가도록 keepalive로 보내고 결과는 기다리지 않는다
-  sendBackupKeepalive(progress: PlayerProgress): void {
-    try {
-      void fetch(`${serverUrl()}/api/players`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId: progress.playerId, progress }),
-        keepalive: true,
-      }).catch(() => undefined);
-    } catch {
-      // keepalive 본문 한도(64KB)를 넘거나 막힌 경우 다음 실행 때 다시 백업한다
-    }
-  },
+  /**
+   * 성공하면 서버에 저장된 것과 병합한 진행(`{ok: true, progress}`)을 돌려준다.
+   * keepalive면 탭이 닫히는 순간에도 요청이 끝까지 간다(본문이 64KB를 넘으면 실패)
+   */
+  backupProgress: (progress: PlayerProgress, keepalive = false) =>
+    request('/api/players', backupResponseSchema, {
+      method: 'POST',
+      body: { playerId: progress.playerId, progress },
+      keepalive,
+    }),
 
   issueTransferCode: (playerId: string) =>
     post(`/api/players/${encodeURIComponent(playerId)}/transfer-code`, codeResponseSchema, {}),

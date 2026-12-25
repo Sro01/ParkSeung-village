@@ -17,13 +17,14 @@ export function onBackupSaved(fn: (server: PlayerProgress) => void): () => void 
   };
 }
 
-async function flush(): Promise<void> {
+async function flush(keepalive = false): Promise<void> {
+  if (timer !== null) clearTimeout(timer);
   timer = null;
   const p = pending;
   if (!p) return;
   pending = null;
   const before = discards;
-  const res = await api.backupProgress(p).catch(() => null);
+  const res = await api.backupProgress(p, keepalive).catch(() => null);
   if (res?.ok) {
     onSaved?.(res.data.progress);
     return;
@@ -39,6 +40,12 @@ export function scheduleBackup(p: PlayerProgress): void {
   timer ??= setTimeout(() => void flush(), BACKUP_DELAY_MS);
 }
 
+/** 기다리지 않고 보내 다른 기기의 저장을 바로 받는다(앱을 켤 때, 화면으로 돌아올 때). 응답을 반영했거나 실패하면 끝난다 */
+export function backupNow(p: PlayerProgress): Promise<void> {
+  pending = p;
+  return flush();
+}
+
 export function cancelPendingBackup(): void {
   discards++;
   pending = null;
@@ -46,12 +53,8 @@ export function cancelPendingBackup(): void {
   timer = null;
 }
 
-function flushOnHide(): void {
-  const p = pending;
-  if (!p) return;
-  cancelPendingBackup();
-  api.sendBackupKeepalive(p);
-}
+// 가려졌다가 돌아오는 화면도 많다. 응답을 버리면 다른 기기의 저장을 못 받은 채 이어서 놀게 된다
+const flushOnHide = () => void flush(true);
 
 export function installBackupOnHide(): () => void {
   const onVisibility = () => {

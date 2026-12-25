@@ -18,7 +18,6 @@ vi.mock('@/net/room', () => ({
 vi.mock('@/net/api', () => ({
   api: {
     backupProgress: vi.fn(() => Promise.resolve({ ok: true, data: { ok: true } })),
-    sendBackupKeepalive: vi.fn(),
     createVillage: vi.fn(() => Promise.resolve({ ok: true, data: { code: 'NEW234' } })),
   },
 }));

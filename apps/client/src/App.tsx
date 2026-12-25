@@ -33,6 +33,7 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const size = useVisualViewportSize();
   const screen = useSessionStore((s) => s.screen);
+  const ready = useProgressStore((s) => s.ready);
   useDevMinigameLink();
 
   // 포털로 body에 붙는 대화상자도 같은 크기를 쓰도록 문서 루트에 변수로 둔다
@@ -58,10 +59,13 @@ export function App() {
   useEffect(() => {
     // 첫 입력 전에는 오디오 모듈이 기억만 해 두었다가 첫 탭에 튼다
     playBgm();
-    // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다
-    resumeRoom();
     return startProgressSync();
   }, []);
+
+  useEffect(() => {
+    // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다
+    if (ready) resumeRoom();
+  }, [ready]);
 
   return (
     <>
@@ -84,8 +88,16 @@ export function App() {
             (screen === 'minigame' || screen === 'sandbox') && 'pointer-events-none',
           )}
         >
+          {!ready && (
+            <p
+              role="status"
+              className="flex h-full items-center justify-center text-body font-medium text-fg-dim"
+            >
+              최신 기록을 불러오는 중…
+            </p>
+          )}
           {screen === 'onboarding' && <Onboarding />}
-          {screen === 'lobby' && <Lobby />}
+          {ready && screen === 'lobby' && <Lobby />}
           {screen === 'sandbox' && <SandboxHud />}
           {screen === 'minigame' && <MinigameHud />}
           {screen === 'minigameResult' && <MinigameResult />}
@@ -118,7 +130,7 @@ let devLinkUsed = false;
 
 /** 개발 서버에서 `?minigame=<id>`로 열면 온보딩이 끝난 뒤 곧바로 그 미니게임을 시작한다(운영 빌드는 무시) */
 function useDevMinigameLink() {
-  const hasProgress = useProgressStore((s) => s.progress !== null);
+  const hasProgress = useProgressStore((s) => s.ready && s.progress !== null);
   useEffect(() => {
     if (!import.meta.env.DEV || devLinkUsed || !hasProgress) return;
     const id = new URLSearchParams(window.location.search).get('minigame');

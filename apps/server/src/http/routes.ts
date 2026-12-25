@@ -156,8 +156,12 @@ export function createApp({
     }
     const now = Date.now();
     const sent = body.data.progress;
-    const incoming: PlayerProgress =
-      sent.updatedAt > now + FUTURE_SLACK_MS ? { ...sent, updatedAt: now } : sent;
+    const notFuture = (at: number) => (at > now + FUTURE_SLACK_MS ? now : at);
+    const incoming: PlayerProgress = {
+      ...sent,
+      updatedAt: notFuture(sent.updatedAt),
+      homeUpdatedAt: notFuture(sent.homeUpdatedAt),
+    };
     const stored = getPlayerProgress(db, incoming.playerId);
     const progress = stored
       ? mergeBackup(stored, fromOldClient(req.body.progress, incoming, stored))

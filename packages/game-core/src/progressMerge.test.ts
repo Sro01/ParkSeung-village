@@ -361,6 +361,36 @@ describe('씅코인·가구 배치 병합', () => {
   });
 });
 
+describe('집은 마지막 저장이 아니라 더 나중에 꾸민 쪽', () => {
+  const plant: PlayerProgress['homeLayout'] = [{ id: 'furn_plant', x: 2, z: 2, rot: 0 }];
+  const decorated = base({ coin: 9, homeLayout: plant, homeUpdatedAt: 2_000, updatedAt: 2_000 });
+  const stale = base({ coin: 4, homeUpdatedAt: 1_000, updatedAt: 3_000 });
+
+  test('다른 값만 나중에 바꾼 기기는 집을 덮지 않는다', () => {
+    for (const m of [mergeBackup(decorated, stale), mergeBackup(stale, decorated)])
+      expect(m).toMatchObject({ coin: 4, homeLayout: plant, homeUpdatedAt: 2_000 });
+    expect(absorbServerProgress(stale, decorated)).toMatchObject({
+      coin: 4,
+      homeLayout: plant,
+      updatedAt: 3_000,
+    });
+  });
+
+  test('나중에 비운 집은 되살아나지 않는다', () => {
+    const cleared = base({ homeLayout: [], homeUpdatedAt: 4_000, updatedAt: 4_000 });
+    expect(mergeBackup(decorated, cleared).homeLayout).toEqual([]);
+    expect(absorbServerProgress(decorated, cleared).homeLayout).toEqual([]);
+  });
+
+  test('시각이 없던 저장끼리는 빈 집이 꾸민 집을 이기지 못한다', () => {
+    const phone = base({ homeLayout: plant, updatedAt: 1_000 });
+    const wiped = base({ updatedAt: 9_000 });
+    const server = mergeBackup(wiped, phone);
+    expect(server.homeLayout).toEqual(plant);
+    expect(absorbServerProgress(phone, server).homeLayout).toEqual(plant);
+  });
+});
+
 test('산 집은 병합·백업·흡수에서 남고 겹쳐 쌓이지 않는다', () => {
   const house = (p: PlayerProgress) => p.ownedItems.filter((id) => id === HOUSE_ITEM_ID).length;
   const owner = base({ ownedItems: ['top_basic', 'bottom_basic', HOUSE_ITEM_ID], updatedAt: 1 });
