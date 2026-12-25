@@ -39,6 +39,7 @@ import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
 import { useSessionStore } from './session';
+import { bindTreats, drawRoast } from './treats';
 
 export type { CloseReason, JoinFailure } from '@/net/room';
 export { useRoomStore, type ChatEntry, type RoomSummary } from './roomState';
@@ -135,6 +136,7 @@ function openSandbox(h: RoomHandle): void {
         pressAction: pressActKey,
         isPatting: () => useCatStore.getState().patMash !== null,
         drawMinimap: drawSandboxMinimap,
+        drawRoast,
         toggleMinimap: () => {
           const hud = useSandboxHud.getState();
           hud.setMinimapExpanded(!hud.minimapExpanded);
@@ -457,6 +459,7 @@ function bind(h: RoomHandle): void {
     bindCatFlow(h, (map) => void travelTo({ map })),
     bindHome(h, travelTo),
     bindHouse(h, showToast),
+    bindTreats(h, showToast),
     useProgressStore.subscribe((now, prev) => {
       if (now.progress && now.progress.playerId !== prev.progress?.playerId) rejoinAsNewPlayer();
     }),

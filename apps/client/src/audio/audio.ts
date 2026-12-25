@@ -272,18 +272,56 @@ export function coinChime(): void {
   }
 }
 
-/** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
-export function hiss(): void {
-  const c = readyCtx();
-  if (!c || !master) return;
+function noise(c: AudioContext): AudioBuffer {
   if (!noiseBuffer) {
     noiseBuffer = c.createBuffer(1, c.sampleRate, c.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
+  return noiseBuffer;
+}
+
+/** 걸러 낸 잡음 한 번: 필터 주파수를 from에서 to로 옮기며 짧게 사그라든다 */
+function noiseBurst(
+  type: BiquadFilterType,
+  from: number,
+  to: number,
+  gain: number,
+  sec: number,
+  at?: Vec,
+): void {
+  const c = readyCtx();
+  const spatial = spatialGain(at);
+  if (!c || !master || spatial <= 0) return;
   const t0 = c.currentTime;
   const src = c.createBufferSource();
-  src.buffer = noiseBuffer;
+  src.buffer = noise(c);
+  const filter = c.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(from, t0);
+  filter.frequency.exponentialRampToValueAtTime(to, t0 + sec);
+  const env = c.createGain();
+  env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(gain * spatial, t0 + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.001, t0 + sec);
+  src.connect(filter).connect(env).connect(master);
+  src.start(t0, Math.random() * 0.5);
+  src.stop(t0 + sec);
+}
+
+/** 눈덩이 던지기: 휙 하고 올라가는 바람 소리 */
+export const snowThrow = (at?: Vec): void => noiseBurst('bandpass', 700, 2200, 0.35, 0.18, at);
+
+/** 눈덩이 터짐: 퍽 하고 가라앉는 낮은 소리 */
+export const snowSplat = (at?: Vec): void => noiseBurst('lowpass', 2600, 260, 0.8, 0.22, at);
+
+/** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
+export function hiss(): void {
+  const c = readyCtx();
+  if (!c || !master) return;
+  const t0 = c.currentTime;
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
   const band = c.createBiquadFilter();
   band.type = 'bandpass';
   band.frequency.value = 5500;
@@ -295,4 +333,58 @@ export function hiss(): void {
   src.connect(band).connect(env).connect(master);
   src.start(t0);
   src.stop(t0 + 0.75);
+}
+
+// ---- 모닥불과 간식 ----
+
+/** 짧게 끊어지는 잡음 한 톨. 마시멜로 껍질과 장작 소리가 함께 쓴다 */
+function snap(hz: number, gain: number, sec: number, delaySec: number, at: Vec): void {
+  const c = readyCtx();
+  const spatial = spatialGain(at);
+  if (!c || !master || spatial <= 0) return;
+  const t0 = c.currentTime + delaySec;
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
+  const band = c.createBiquadFilter();
+  band.type = 'bandpass';
+  band.frequency.value = hz;
+  band.Q.value = 1.4;
+  const env = c.createGain();
+  env.gain.setValueAtTime(gain * spatial, t0);
+  env.gain.exponentialRampToValueAtTime(0.001, t0 + sec);
+  src.connect(band).connect(env).connect(master);
+  src.start(t0, Math.random() * 0.9);
+  src.stop(t0 + sec);
+}
+
+/** 모닥불의 타닥 한 번. 부르는 쪽이 사이를 띄워 되풀이한다 */
+export function fireCrackle(at: Vec): void {
+  const loud = Math.random();
+  snap(900 + Math.random() * 2600, 0.12 + 0.3 * loud * loud, 0.02 + 0.05 * loud, 0, at);
+}
+
+/** 마시멜로 한 입: 구워질수록 껍질이 바삭하다(level 0~100) */
+export function crunch(level: number, at: Vec): void {
+  const crisp = Math.min(1, level / 60);
+  snap(420, 0.5, 0.12, 0, at);
+  for (const delay of [0.02, 0.07, 0.13]) snap(1800 + 1400 * crisp, 0.6 * crisp, 0.045, delay, at);
+}
+
+/** 핫초코 한 모금: 호로록 올라가다가 꿀꺽 */
+export function sip(at: Vec): void {
+  for (let i = 0; i < 6; i++) snap(700 + i * 170, 0.22, 0.07, 0.12 + i * 0.045, at);
+  const c = readyCtx();
+  const spatial = spatialGain(at);
+  if (!c || !master || spatial <= 0) return;
+  const t0 = c.currentTime + 0.55;
+  const osc = c.createOscillator();
+  osc.frequency.setValueAtTime(260, t0);
+  osc.frequency.exponentialRampToValueAtTime(110, t0 + 0.11);
+  const env = c.createGain();
+  env.gain.setValueAtTime(0.001, t0);
+  env.gain.linearRampToValueAtTime(0.35 * spatial, t0 + 0.02);
+  env.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
+  osc.connect(env).connect(master);
+  osc.start(t0);
+  osc.stop(t0 + 0.14);
 }

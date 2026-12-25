@@ -210,7 +210,13 @@ export function composeChair(sit: AnimationClip): AnimationClip {
 const ARM_REST = new Vector3(0, 1, 0);
 
 /** 어깨에서 손까지 닿게 위팔·아래팔을 굽힌다. 팔꿈치는 pole 쪽으로 나간다. 뼈는 자기 +y로 뻗는다 */
-function reachArm(shoulder: Vector3, hand: Vector3, pole: Vector3, upper: number, fore: number) {
+export function reachArm(
+  shoulder: Vector3,
+  hand: Vector3,
+  pole: Vector3,
+  upper: number,
+  fore: number,
+) {
   const to = hand.clone().sub(shoulder);
   const d = clamp(to.length(), Math.abs(upper - fore) + 0.01, upper + fore - 0.001);
   to.normalize();

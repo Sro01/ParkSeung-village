@@ -23,6 +23,7 @@ import {
   type PortalMap,
   type RoomKind,
   type SeatPose,
+  type TreatKind,
   type Vec2,
 } from '@psv/shared';
 import type { ResidentClip } from './avatars';
@@ -89,7 +90,7 @@ export function turnToward(from: number, to: number, k: number): number {
 // 안겨 있거나 무릎·배 위면 같은 자리라 바라볼 방향이 없다
 const FACE_MIN_DIST = 0.3;
 
-/** 내 자리에서 씅질이를 바라보는 방향. 몸에 붙어 있으면 null */
+/** 내 자리에서 씅질이(또는 모닥불)를 바라보는 방향. 몸에 붙어 있으면 null */
 export function yawToCat(me: Vec2, cat: Vec2): number | null {
   const dx = cat.x - me.x;
   const dz = cat.z - me.z;
@@ -153,6 +154,10 @@ export interface SceneStatus {
   mood: CatMood;
   /** 가구·벤치·그네에 앉거나 누워 있다 */
   seated: boolean;
+  /** 여기서 받을 수 있는 간식(모닥불 곁·핫초코 가판대 앞) */
+  treatSpot: TreatKind | null;
+  /** 손에 든 간식 */
+  treat: '' | TreatKind;
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -166,6 +171,8 @@ export const EMPTY_STATUS: SceneStatus = {
   exclusive: '',
   mood: 'normal',
   seated: false,
+  treatSpot: null,
+  treat: '',
 };
 
 /** 물건 위에 떠 있는 버튼 하나와 그 자리(물건 위 월드 좌표) */
