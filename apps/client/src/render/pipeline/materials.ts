@@ -30,7 +30,10 @@ export class LeafMaterial extends MeshLambertMaterial {
 
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform vec4 psvWorld;\nvarying vec3 psvRest;',
+      )
       .replace(
         '#include <project_vertex>',
         /* glsl */ `
@@ -39,6 +42,7 @@ export class LeafMaterial extends MeshLambertMaterial {
           psvAt = instanceMatrix * psvAt;
         #endif
         psvAt = modelMatrix * psvAt;
+        psvRest = psvAt.xyz;
         float psvLift = clamp( psvAt.y - 1.0, 0.0, 3.0 );
         float psvT = psvWorld.x * 1.25 + psvAt.x * 0.33 + psvAt.z * 0.21;
         psvAt.xz += psvWorld.y * psvLift * ( vec2( sin( psvT ), cos( psvT * 0.83 ) )

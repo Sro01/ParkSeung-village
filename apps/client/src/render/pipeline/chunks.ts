@@ -90,11 +90,20 @@ float psvDynamicShadow( vec3 p, vec3 n ) {
   return psvTent3( psvDynamicMap, psvTexel.zw, c );
 }
 
+#ifdef PSV_LEAF
+varying vec3 psvRest;
+#endif
+
 float psvShadow( vec3 p, vec3 n ) {
-#ifdef PSV_BARE
-  return psvStaticShadow( p, n );
+#ifdef PSV_LEAF
+  // 정적 그림자는 흔들리지 않은 잎으로 구웠다. 흔들린 자리로 읽으면 잎이 제 그림자를 들락거려 깜빡인다
+  float s = psvStaticShadow( psvRest, n );
 #else
   float s = psvStaticShadow( p, n );
+#endif
+#ifdef PSV_BARE
+  return s;
+#else
   return s > 0.01 ? s * psvDynamicShadow( p, n ) : s;
 #endif
 }
