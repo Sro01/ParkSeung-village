@@ -156,7 +156,7 @@ const SNOW_NIGHT: Mood = {
     { x: 14, y: 2.4, z: 28.5, color: '#ffb35c', radius: 6, strength: 5 }, // 핫초코 가게
     { x: 25, y: 1.8, z: 9, color: '#ffc070', radius: 6, strength: 5 }, // 오두막 앞
     { x: 35, y: 1.8, z: 9, color: '#ffc070', radius: 6, strength: 5 },
-    { x: 37, y: 3.2, z: 37.5, color: '#ffd08a', radius: 6, strength: 5 }, // 아치
+    { x: 35, y: 3.2, z: 36.5, color: '#ffd08a', radius: 6, strength: 5 }, // 아치
   ],
 };
 
