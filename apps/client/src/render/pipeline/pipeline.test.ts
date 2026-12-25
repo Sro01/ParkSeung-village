@@ -1,6 +1,7 @@
 import { Box3, Matrix4, OrthographicCamera, ShaderChunk, ShaderLib, Vector3, Vector4 } from 'three';
 import { MAP_IDS } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
+import { applyMood } from './applyMood';
 import { installChunks } from './chunks';
 import { glowSpots, islandCenters } from './glowSpots';
 import { flickerAt, MAX_LAMPS, moodOf } from './mood';
@@ -12,6 +13,7 @@ import {
   KIND_INDEX,
   TEXELS_PER_M,
 } from './surfaceMap';
+import { values } from './uniforms';
 
 const SUN = new Vector3(-0.5, 0.6, 0.6).normalize();
 
@@ -147,6 +149,23 @@ describe('분위기와 셰이더 청크', () => {
     for (const id of MAP_IDS) {
       expect(moodOf(id).lamps.length).toBeLessThanOrEqual(MAX_LAMPS);
       expect(moodOf(id).sun.dir[1]).toBeGreaterThan(0);
+    }
+  });
+
+  it('점광원은 네 등씩 묶여 실리고, 맵을 옮기면 앞 맵의 등이 남지 않는다', () => {
+    const lampOf = (i: number) =>
+      [0, 4, 8, 12].map((row) => values.lampAt[(i >> 2) * 16 + row + (i & 3)] ?? NaN);
+    const xmas = moodOf('xmas');
+    applyMood(xmas);
+    xmas.lamps.forEach((l, i) => {
+      [l.x, l.y, l.z, 1 / l.radius ** 2].forEach((v, k) => expect(lampOf(i)[k]).toBeCloseTo(v, 4));
+    });
+    applyMood({ ...xmas, lamps: [] });
+    for (let i = 0; i < MAX_LAMPS; i++) {
+      const [x = 0, y = 0, z = 0, fall = 0] = lampOf(i);
+      // 지도 어디에 서도(200m 안) 빛이 닿지 않는다
+      expect(1 - Math.max(0, y - 200) ** 2 * fall).toBeLessThan(0);
+      expect([x, z]).toEqual([0, 0]);
     }
   });
 

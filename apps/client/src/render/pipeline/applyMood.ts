@@ -23,9 +23,14 @@ export function applyMood(mood: Mood): void {
   values.people[3] = mood.leaf;
   const count = Math.min(mood.lamps.length, MAX_LAMPS);
   values.grade.set([count, mood.grade.exposure, mood.grade.saturation, mood.grade.knee]);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < MAX_LAMPS; i++) {
     const l = mood.lamps[i];
-    if (l) values.lampAt.set([l.x, l.y, l.z, 1 / (l.radius * l.radius)], i * 4);
+    const at = (i >> 2) * 16 + (i & 3);
+    values.lampAt[at] = l?.x ?? 0;
+    // 네 등 묶음의 빈자리는 빛이 닿지 않게 멀리 둔다
+    values.lampAt[at + 4] = l?.y ?? 1000;
+    values.lampAt[at + 8] = l?.z ?? 0;
+    values.lampAt[at + 12] = l ? 1 / (l.radius * l.radius) : 1;
   }
   values.world[1] = mood.wind;
   values.world[2] = mood.sparkle;

@@ -35,7 +35,7 @@ uniform vec4 psvShadowP;
 uniform vec3 psvSunColor;
 uniform vec3 psvSky;
 uniform vec3 psvBounce;
-uniform vec4 psvLampAt[ ${MAX_LAMPS} ];
+uniform mat4 psvLampAt[ 2 ];
 uniform vec3 psvLampColor[ ${MAX_LAMPS} ];
 uniform vec4 psvGrade;
 
@@ -112,24 +112,34 @@ vec3 psvAmbient( vec3 n ) {
   return mix( psvBounce, psvSky, n.y * 0.5 + 0.5 );
 }
 
-/** 점광원 하나가 더하는 빛. 뒷면도 조금 물들어 눈밭과 사람이 함께 따뜻해진다 */
+/** 점광원 넷의 세기. 뒷면도 조금 물들어 눈밭과 사람이 함께 따뜻해진다 */
+vec4 psvFourLamps( mat4 at, vec3 p, vec3 n ) {
+  vec4 x = at[ 0 ] - p.x;
+  vec4 y = at[ 1 ] - p.y;
+  vec4 z = at[ 2 ] - p.z;
+  vec4 d2 = x * x + y * y + z * z;
+  vec4 k = max( 1.0 - d2 * at[ 3 ], 0.0 );
+  if ( k.x + k.y + k.z + k.w <= 0.0 ) return vec4( 0.0 );
+  vec4 facing = max( ( x * n.x + y * n.y + z * n.z ) * inversesqrt( d2 + 0.01 ) * 0.75 + 0.25, 0.0 );
+  return k * k * facing / ( 1.0 + d2 * 0.25 );
+}
+
 vec3 psvLamps( vec3 p, vec3 n ) {
 #ifdef PSV_BARE
   // 맨 앞 자리(모닥불)만, 방향 없이
-  vec3 near = psvLampAt[ 0 ].xyz - p;
-  float fade = max( 0.0, 1.0 - dot( near, near ) * psvLampAt[ 0 ].w );
+  vec3 near = vec3( psvLampAt[ 0 ][ 0 ].x, psvLampAt[ 0 ][ 1 ].x, psvLampAt[ 0 ][ 2 ].x ) - p;
+  float fade = max( 0.0, 1.0 - dot( near, near ) * psvLampAt[ 0 ][ 3 ].x );
   return psvLampColor[ 0 ] * ( fade * fade * 0.2 * min( psvGrade.x, 1.0 ) );
 #else
+  // 반복문과 변수 색인으로 쓰면 Metal에서 두 배 느려진다. 펼친 채로 둔다
   vec3 sum = vec3( 0.0 );
-  int count = int( psvGrade.x );
-  for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
-    if ( i >= count ) break;
-    vec3 to = psvLampAt[ i ].xyz - p;
-    float d2 = dot( to, to );
-    float k = max( 0.0, 1.0 - d2 * psvLampAt[ i ].w );
-    if ( k <= 0.0 ) continue;
-    float facing = max( 0.0, dot( n, to ) * inversesqrt( d2 + 0.01 ) * 0.75 + 0.25 );
-    sum += psvLampColor[ i ] * ( k * k * facing / ( 1.0 + d2 * 0.25 ) );
+  if ( psvGrade.x > 0.0 ) {
+    vec4 w = psvFourLamps( psvLampAt[ 0 ], p, n );
+    sum += psvLampColor[ 0 ] * w.x + psvLampColor[ 1 ] * w.y + psvLampColor[ 2 ] * w.z + psvLampColor[ 3 ] * w.w;
+  }
+  if ( psvGrade.x > 4.0 ) {
+    vec4 w = psvFourLamps( psvLampAt[ 1 ], p, n );
+    sum += psvLampColor[ 4 ] * w.x + psvLampColor[ 5 ] * w.y + psvLampColor[ 6 ] * w.z + psvLampColor[ 7 ] * w.w;
   }
   return sum;
 #endif
