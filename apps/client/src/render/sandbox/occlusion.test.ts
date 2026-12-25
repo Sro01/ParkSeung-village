@@ -73,9 +73,33 @@ function hidden(
 const EAST = Math.PI / 2;
 const NORTH = Math.PI;
 
-it('반투명해지지 않는 소품은 계단(지형)과 뼈대뿐인 그네를 빼면 모두 허리 높이 아래다', () => {
+// 허리보다 높아도 반투명하게 하지 않는 것: 지형, 뼈대나 전구 줄뿐이라 뒤가 보이는 것, 폭이 좁아 한 걸음이면 비켜나는 것
+const TALL_BUT_SOLID: ReadonlySet<PropKind> = new Set<PropKind>([
+  'stairs',
+  'swing',
+  'light_arch',
+  'light_deer',
+  'light_star',
+  'light_snowflake',
+  'light_gift',
+  'candy_cane',
+  'fort_flag_red',
+  'fort_flag_green',
+  'gift_pile',
+  'campfire',
+  'snow_wall_low',
+  'firewood',
+  'dress_up_cart',
+  'snowman_dad',
+  'snowman_mom',
+  'snowman_kid',
+  'reindeer',
+  'snow_pine_s',
+]);
+
+it('반투명해지지 않는 소품은 정해 둔 것을 빼면 모두 허리 높이 아래다', () => {
   for (const kind of Object.keys(PROP_FADES) as PropKind[]) {
-    if (PROP_FADES[kind] || kind === 'stairs' || kind === 'swing') continue;
+    if (PROP_FADES[kind] || TALL_BUT_SOLID.has(kind)) continue;
     expect(PROP_FOOTPRINTS[kind].h, kind).toBeLessThanOrEqual(1);
   }
 });

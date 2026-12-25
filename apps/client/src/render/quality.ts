@@ -9,15 +9,15 @@ export interface QualityStep {
 }
 
 /**
- * 비싼 것부터 낮은 칸으로. 픽셀 비율을 먼저 조금씩 낮추고 그림자 단계는 그다음에 내려서,
- * 한 칸 내려갈 때 달라진 것이 눈에 덜 띄게 한다
+ * 비싼 것부터 낮은 칸으로. 폰이 시작하는 mid ×1.5에서는 그림자 거르기와 빛 번짐을 먼저 끄고(low),
+ * 그래도 느리면 화면 전체가 흐려지는 픽셀 비율을 낮춘다
  */
 export const QUALITY_STEPS: readonly QualityStep[] = [
   { tier: 'high', ratio: 2 },
-  { tier: 'high', ratio: 1.75 },
+  { tier: 'mid', ratio: 2 },
   { tier: 'mid', ratio: 1.75 },
   { tier: 'mid', ratio: 1.5 },
-  { tier: 'mid', ratio: 1.25 },
+  { tier: 'low', ratio: 1.5 },
   { tier: 'low', ratio: 1.25 },
   { tier: 'low', ratio: 1 },
 ];

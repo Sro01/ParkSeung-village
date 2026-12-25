@@ -248,6 +248,8 @@ export function residentMaterial(): MeshLambertMaterial {
   if (!sharedMaterial) {
     sharedMaterial = new MeshLambertMaterial({ vertexColors: true });
     sharedMaterial.name = 'ResidentMerged';
+    // 우리 빛 청크가 주민에게만 채움빛을 더한다
+    sharedMaterial.defines = { PSV_PERSON: '' };
     markShared(sharedMaterial);
   }
   return sharedMaterial;

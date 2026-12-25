@@ -19,6 +19,8 @@ export function applyMood(mood: Mood): void {
   writeLight(values.rim, 0, mood.rim.color, mood.rim.power);
   writeLight(values.fill, 0, mood.fill.color, mood.fill.power);
   writeLight(values.fur, 0, mood.fur.color, mood.fur.power);
+  writeLight(values.people, 0, mood.people.color, mood.people.power);
+  values.people[3] = mood.leaf;
   const count = Math.min(mood.lamps.length, MAX_LAMPS);
   values.grade.set([count, mood.grade.exposure, mood.grade.saturation, mood.grade.knee]);
   for (let i = 0; i < count; i++) {

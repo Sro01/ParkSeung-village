@@ -63,6 +63,8 @@ export const values = {
   rim: f32(3),
   fill: f32(3),
   fur: f32(3),
+  /** xyz = 주민 채움빛, w = 나뭇잎을 뚫는 햇빛 */
+  people: f32(4),
   lampAt: f32(MAX_LAMPS * 4),
   lampColor: f32(MAX_LAMPS * 3),
   /** x = 켜진 점광원 수, y = 노출, z = 채도, w = 누르기 시작하는 밝기 */
@@ -96,6 +98,7 @@ export const psvUniforms = {
   psvRimDir: { value: values.rimDir },
   psvRim: { value: values.rim },
   psvFill: { value: values.fill },
+  psvPeople: { value: values.people },
   psvFur: { value: values.fur },
   psvLampAt: { value: values.lampAt },
   psvLampColor: { value: values.lampColor },
