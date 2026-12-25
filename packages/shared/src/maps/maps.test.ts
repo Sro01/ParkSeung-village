@@ -315,8 +315,7 @@ describe('박승마을', () => {
   });
 
   test('101동 포털이 있고 평지, 입구 아치 바깥(x<6)이며 스폰에서 6m 이상', () => {
-    expect(map.portals.map((p) => p.to)).toEqual(['dong101']);
-    const portal = map.portals[0];
+    const portal = map.portals.find((p) => p.to === 'dong101');
     expect(portal).toBeDefined();
     if (!portal) return;
     expect(portal.at.x).toBeLessThan(6);
@@ -324,6 +323,21 @@ describe('박승마을', () => {
     expect(groundHeight(map, portal.at)).toBe(0);
     expect(groundHeight(map, map.spawn)).toBe(0);
     expect(groundHeight(map, map.catSpots.plaza ?? map.spawn)).toBe(0);
+  });
+
+  test('이벤트 포털은 하나뿐이고 광장에 있으며, 버튼 거리가 입구·석상·다른 포털과 겹치지 않는다', () => {
+    const [portal, ...rest] = map.portals.filter((p) => p.event);
+    expect(rest).toEqual([]);
+    expect(portal?.to).toBe('xmas');
+    if (!portal) return;
+    expect(portal.at.x).toBeGreaterThan(78);
+    const others = [
+      ...map.minigameEntrances.map((e) => ({ at: e.at, r: ENTRANCE_RADIUS })),
+      ...map.portals.filter((p) => p !== portal).map((p) => ({ at: p.at, r: PORTAL_RADIUS })),
+      ...(map.statue ? [{ at: map.statue, r: STATUE_RADIUS }] : []),
+    ];
+    for (const { at, r } of others)
+      expect(distance(portal.at, at), JSON.stringify(at)).toBeGreaterThan(PORTAL_RADIUS + r);
   });
 
   test('장식 슬롯·씅질이 자리는 입구 진입로(입구에서 4m)와 포털(2m)을 비운다', () => {
@@ -340,7 +354,7 @@ describe('박승마을', () => {
 
   test('101동 표지는 포털 가까이(5m 안) 인도 위에 있다', () => {
     const sign = map.props.find((p) => p.kind === 'sign_dong101');
-    const portal = map.portals[0];
+    const portal = map.portals.find((p) => p.to === 'dong101');
     expect(sign).toBeDefined();
     expect(portal).toBeDefined();
     if (!sign || !portal) return;

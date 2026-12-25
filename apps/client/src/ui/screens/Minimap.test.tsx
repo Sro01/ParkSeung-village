@@ -43,21 +43,23 @@ describe('미니맵 계산', () => {
 
   test('석상이 있는 맵만 석상 표시', () => {
     const park = MAPS.parkseung;
-    expect(minimapMarkers(park, false).filter((m) => m.kind === 'statue')).toEqual([
+    expect(minimapMarkers(park, []).filter((m) => m.kind === 'statue')).toEqual([
       { kind: 'statue', at: park.statue },
     ]);
-    expect(minimapMarkers(MAPS.dong101, true).some((m) => m.kind === 'statue')).toBe(false);
+    expect(minimapMarkers(MAPS.dong101, ['parkseung']).some((m) => m.kind === 'statue')).toBe(
+      false,
+    );
   });
 
   test('출입구(포털)는 열렸을 때만, 미니게임 입구는 늘 표시한다', () => {
     const park = MAPS.parkseung;
-    const closed = minimapMarkers(park, false);
+    const closed = minimapMarkers(park, []);
     expect(closed.filter((m) => m.kind === 'portal')).toEqual([]);
     expect(closed.filter((m) => m.kind === 'entrance')).toHaveLength(park.minigameEntrances.length);
-    const open = minimapMarkers(park, true);
-    expect(open.filter((m) => m.kind === 'portal').map((m) => m.at)).toEqual(
-      park.portals.map((p) => p.at),
-    );
+    const open = minimapMarkers(park, ['xmas']);
+    expect(open.filter((m) => m.kind === 'portal')).toEqual([
+      { kind: 'portal', at: park.portals.find((p) => p.event)?.at, to: 'xmas', event: true },
+    ]);
   });
 });
 
@@ -72,7 +74,7 @@ describe('미니맵 부품', () => {
   test('탭하면 커졌다 작아지고, draw는 언제 불러도 안전하다', async () => {
     const ref = createRef<MinimapHandle>();
     const user = userEvent.setup();
-    render(<Minimap ref={ref} map={MAPS.parkseung} portalsOpen={false} />);
+    render(<Minimap ref={ref} map={MAPS.parkseung} portals={[]} />);
     const button = screen.getByRole('button', { name: '미니맵 크게 보기' });
     const small = button.getBoundingClientRect();
     act(() => ref.current?.draw({ me: { x: 9, z: 21, ry: 0 }, others: [], cat: null }));

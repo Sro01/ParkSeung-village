@@ -1,4 +1,4 @@
-import { normalizeCode, VILLAGE_CODE_LENGTH, type MapId } from '@psv/shared';
+import { EVENT_MAP, normalizeCode, VILLAGE_CODE_LENGTH, type MapId } from '@psv/shared';
 import {
   BookOpen,
   Building2,
@@ -7,11 +7,13 @@ import {
   Plus,
   Settings as SettingsIcon,
   Shirt,
+  TreePine,
   Trophy,
   Users,
 } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import type { ApiError } from '@/net/api';
+import { useXmasOpen } from '@/platform/xmasEvent';
 import { useProgressStore } from '@/store/progress';
 import { createVillage, enterRoom, useRoomStore, type JoinFailure } from '@/store/room';
 import { useSessionStore } from '@/store/session';
@@ -52,6 +54,7 @@ const CREATE_ERRORS: Partial<Record<ApiError, string>> = {
 
 const CLOSE_NOTICES = {
   replaced: '다른 곳에서 같은 주민으로 접속해 연결이 끊겼어요',
+  eventEnded: '크리스마스 이벤트가 끝났어요. 놀러 와 줘서 고마워요',
   lost: '연결이 끊겼어요. 다시 들어가 주세요',
 } as const;
 
@@ -93,6 +96,7 @@ export function Lobby() {
 
   const recent = [...(villageCodes ?? [])].reverse();
   const busy = connecting || creating;
+  const xmas = useXmasOpen();
 
   return (
     <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-3 p-(--edge)">
@@ -139,14 +143,31 @@ export function Lobby() {
             <Users aria-hidden />
             공개 채널 입장
           </GameButton>
-          <GameButton
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void join('public', 'dong101')}
-          >
-            <Building2 aria-hidden />
-            101동 앞마당
-          </GameButton>
+          <div className="flex gap-2">
+            <GameButton
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void join('public', 'dong101')}
+              className="min-w-0 flex-1 px-2"
+            >
+              <Building2 aria-hidden />
+              101동 앞마당
+            </GameButton>
+            {xmas && (
+              <GameButton
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void join('public', EVENT_MAP)}
+                className="min-w-0 flex-[1.2] border-accent/50 bg-linear-to-br from-[#16245a] to-[#4a1f45] px-2 hover:brightness-110"
+              >
+                <TreePine aria-hidden className="text-good" />
+                <span className="flex flex-col items-start leading-tight">
+                  크리스마스 마을
+                  <span className="text-caption text-accent">12월 31일까지</span>
+                </span>
+              </GameButton>
+            )}
+          </div>
           {closeReason && (
             <p
               role="status"

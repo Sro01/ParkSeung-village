@@ -1,5 +1,5 @@
-import { createProgress, type JoinOptions } from '@psv/shared';
-import { cleanup, render, screen } from '@testing-library/react';
+import { createProgress, XMAS_ENDS_AT, type JoinOptions } from '@psv/shared';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
@@ -134,6 +134,17 @@ describe('로비', () => {
     await user.click(screen.getByRole('button', { name: /101동 앞마당/ }));
     await vi.waitFor(() => expect(useSessionStore.getState().screen).toBe('sandbox'));
     expect(net.joinVillage.mock.calls[0]?.[0]).toMatchObject({ kind: 'public', map: 'dong101' });
+  });
+
+  test('크리스마스 마을 버튼은 이벤트 동안에만 보이고, 켜 둔 채 끝나는 시각을 넘기면 사라진다', () => {
+    vi.useFakeTimers({ now: XMAS_ENDS_AT - 90_000 });
+    render(<Lobby />);
+    expect(screen.getByRole('button', { name: /크리스마스 마을/ }).textContent).toContain(
+      '12월 31일까지',
+    );
+    act(() => vi.advanceTimersByTime(90_000));
+    expect(screen.queryByRole('button', { name: /크리스마스 마을/ })).toBeNull();
+    vi.useRealTimers();
   });
 
   test('서버 버전이 다르면 새로고침 안내', async () => {

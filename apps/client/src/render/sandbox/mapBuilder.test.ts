@@ -94,7 +94,7 @@ it.each([MAPS.parkseung, MAPS.dong101])(
   '$id: 반투명 대상 소품은 모두 유령이 되었다가 원래대로 돌아온다',
   async (map) => {
     const view = await buildMap(engine, map);
-    view.setPortalVisible(true);
+    view.setOpenPortals(map.portals.map((p) => p.to));
     const before = matrices(view.root);
     let checked = 0;
     map.props.forEach((prop, i) => {
@@ -121,7 +121,7 @@ it('주인이 있는 집에만 문패와 문 앞 표시가 있고, 달라고 하
   plain.dispose();
 
   const view = await buildMap(engine, map, { housePlates: true });
-  view.setPortalVisible(false);
+  view.setOpenPortals([]);
   const marks = view.root.getObjectByName('HouseMarkers') as InstancedMesh;
   expect(marks.visible).toBe(false);
   view.setResidents([live(3)]);

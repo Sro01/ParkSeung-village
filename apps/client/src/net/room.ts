@@ -3,6 +3,7 @@ import {
   homeLayoutSchema,
   normalizeCode,
   RECONNECT_GRACE_SEC,
+  ROOM_CLOSE_EVENT_ENDED,
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
   SHARED_VERSION,
@@ -20,6 +21,7 @@ import {
   type RoomJoinError,
   type RoomKind,
   type ServerMessages,
+  type Snowman,
 } from '@psv/shared';
 import { serverUrl } from './api';
 import { clearToken, readToken, touchToken, writeToken } from './roomToken';
@@ -50,6 +52,12 @@ export interface PlayerView {
   homeId?: string;
   /** 서버 시각(ms). 같은 이모티콘을 다시 써도 바뀐다 */
   emoteAt: number;
+  // 눈 놀이 값은 방 상태에서 바로 읽는다(playerChange로 오는 복사본에는 없다). 옛 서버의 방에도 없다
+  /** 굴리는 중인 눈덩이 반지름(m). 0이면 굴리지 않는다 */
+  roll?: number;
+  snowed?: number;
+  frozen?: boolean;
+  snowHits?: number;
 }
 
 export interface CatView {
@@ -94,6 +102,8 @@ export interface RoomStateView {
   residents?: MapLike<HouseResident>;
   /** 마이룸이면 그 집의 homeId, 아니면 '' */
   homeId?: string;
+  /** 눈 놀이 맵의 눈사람 */
+  snowmen?: MapLike<Snowman>;
 }
 
 /** on(name, cb)로 받는 방 상태 변화. 위치 변화는 여기로 오지 않는다(sample로 읽는다) */
@@ -118,6 +128,7 @@ export interface RoomStateEvents {
   catHere: boolean;
   residents: readonly HouseResident[];
   homeId: string;
+  snowmen: readonly Snowman[];
   /** 내 homeId. 공개 채널은 '' */
   myHomeId: string;
   /** 내 공개 id. 새로 입장해 방을 갈아타면 바뀐다 */
@@ -125,8 +136,8 @@ export interface RoomStateEvents {
 }
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
-/** left: 내가 나감 / replaced: 다른 기기·탭에서 같은 주민으로 들어와 밀려남 / lost: 다시 붙지 못함 */
-export type CloseReason = 'left' | 'replaced' | 'lost';
+/** left: 내가 나감 / replaced: 다른 기기·탭에서 같은 주민으로 들어와 밀려남 / eventEnded: 이벤트 맵이 닫힘 / lost: 다시 붙지 못함 */
+export type CloseReason = 'left' | 'replaced' | 'eventEnded' | 'lost';
 /** 서버가 거절한 이유(`RoomJoinError`) + 클라이언트 쪽 실패 */
 export type JoinFailure = RoomJoinError | 'NETWORK' | 'OUTDATED' | 'SERVER';
 
@@ -347,6 +358,20 @@ const catView = (c: CatView): CatView => ({
 });
 const catKey = (c: CatView) => `${c.state}\u0000${c.targetId}\u0000${c.mood}\u0000${c.spot ?? ''}`;
 
+const snowmanView = (s: Snowman): Snowman => ({
+  id: s.id,
+  x: s.x,
+  z: s.z,
+  ry: s.ry,
+  balls: Array.from(s.balls),
+  face: s.face,
+  hat: s.hat,
+  scarf: s.scarf,
+  arms: s.arms,
+  builders: Array.from(s.builders),
+  owners: Array.from(s.owners),
+});
+
 function parseLayout(json: string): readonly PlacedFurniture[] {
   try {
     return homeLayoutSchema.safeParse(JSON.parse(json)).data ?? [];
@@ -398,6 +423,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let lightsOff: readonly string[] = [];
   let residents: readonly HouseResident[] = [];
   let residentsKey = '';
+  let snowmen: readonly Snowman[] = [];
+  let snowmenKey = '';
   // 내가 마지막으로 바란 자리('' = 서 있기). 이와 다른 서버 상태는 앞선 요청의 늦은 답이다. null = 이 방에서 아직 앉거나 일어난 적 없음
   let wanted: { seat: string; at: number } | null = null;
   let lastPose: Pose | null = null;
@@ -507,6 +534,14 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       residentsKey = rKey;
       emit('residents', residents);
     }
+    const men: Snowman[] = [];
+    s.snowmen?.forEach((m) => men.push(snowmanView(m)));
+    const mKey = JSON.stringify(men);
+    if (firstState || mKey !== snowmenKey) {
+      snowmen = men;
+      snowmenKey = mKey;
+      emit('snowmen', snowmen);
+    }
     const off = Array.from(s.lightsOff ?? []);
     if (firstState || off.join() !== lightsOff.join()) {
       lightsOff = off;
@@ -553,6 +588,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       if (r !== room) return;
       if (leaving || code === CONSENTED) close('left');
       else if (code === ROOM_CLOSE_REPLACED) close('replaced');
+      else if (code === ROOM_CLOSE_EVENT_ENDED) close('eventEnded');
       else void recover();
     });
     emit('self', r.sessionId);
@@ -595,6 +631,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       }
     };
 
+    let ended = false;
     for (let attempt = 0; !leaving; attempt++) {
       if (attempt > 0) {
         const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1];
@@ -619,12 +656,14 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         return;
       } catch (e) {
         // 서버가 거절한 이유는 다시 해도 같다
-        if (isRoomJoinError(joinFailureOf(e))) break;
+        const failure = joinFailureOf(e);
+        ended = failure === 'EVENT_ENDED';
+        if (isRoomJoinError(failure)) break;
       }
     }
     recovering = false;
     droppedAt = null;
-    close(leaving ? 'left' : 'lost');
+    close(leaving ? 'left' : ended ? 'eventEnded' : 'lost');
   }
 
   // 폰을 잠갔다 켜면 소켓이 조용히 죽어 있을 수 있어 돌아왔을 때 핑으로 확인한다
@@ -705,6 +744,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         if (name === 'homeLayout') replay(layout);
         if (name === 'lightsOff') replay(lightsOff);
         if (name === 'residents') replay(residents);
+        if (name === 'snowmen') replay(snowmen);
         if (scalars.has(name)) replay(scalars.get(name) as RoomStateEvents[ScalarName]);
       }
       return () => set.delete(cb as Listener);

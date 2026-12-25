@@ -44,6 +44,7 @@ vi.mock('@/persistence/backupSync', () => ({
 
 const statusListeners = new Set<Parameters<RoomHandle['onStatus']>[0]>();
 const changeListeners = new Map<string, (value: never) => void>();
+const eventListeners = new Map<string, (payload: never) => void>();
 
 function fakeHandle(opts: JoinOptions): RoomHandle {
   return {
@@ -62,7 +63,10 @@ function fakeHandle(opts: JoinOptions): RoomHandle {
     },
     status: 'connected',
     send: (type, payload) => net.sent.push([type, payload]),
-    onEvent: () => () => undefined,
+    onEvent: (type, cb) => {
+      eventListeners.set(type, cb as (payload: never) => void);
+      return () => eventListeners.delete(type);
+    },
     on: (event, cb) => {
       changeListeners.set(event, cb as (value: never) => void);
       return () => changeListeners.delete(event);
@@ -150,6 +154,30 @@ describe('마을 요약', () => {
     useProgressStore.getState().update((p) => ({ ...p, revealSeen: ['ABC234'] }));
     await enterRoom({ kind: 'public', map: 'dong101' });
     expect(net.joinVillage.mock.calls[0]?.[0]).not.toHaveProperty('revealSeen');
+  });
+});
+
+describe('크리스마스 마을', () => {
+  test('이벤트가 끝나면 같은 마을의 박승마을로 돌아가고 이유를 알린다', async () => {
+    await enterRoom({ kind: 'friend', map: 'xmas', code: 'ABC234' });
+    eventListeners.get('eventEnded')?.({} as never);
+    await vi.waitFor(() =>
+      expect(useRoomStore.getState()).toMatchObject({
+        mapId: 'parkseung',
+        code: 'ABC234',
+        status: 'connected',
+      }),
+    );
+    expect(takeCatToasts().map((t) => t.text)).toEqual([
+      '크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요',
+    ]);
+  });
+
+  test('돌아가기 전에 방이 닫히면 로비가 이벤트가 끝났다고 안내한다', async () => {
+    await enterRoom({ kind: 'public', map: 'xmas' });
+    for (const cb of [...statusListeners]) cb('closed', 'eventEnded');
+    expect(useRoomStore.getState().closeReason).toBe('eventEnded');
+    expect(useSessionStore.getState().screen).toBe('lobby');
   });
 });
 

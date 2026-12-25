@@ -758,8 +758,8 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     swingSeat: () => false,
     decoration: () => undefined,
     fader,
-    setPortalVisible(visible) {
-      portal.group.visible = visible;
+    setOpenPortals(open) {
+      portal.group.visible = open.length > 0;
     },
     update(dtMs) {
       clock += dtMs;

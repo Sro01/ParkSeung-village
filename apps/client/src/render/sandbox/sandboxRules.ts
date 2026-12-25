@@ -17,7 +17,6 @@ import {
   type ExclusiveInteractionId,
   type InteractionId,
   type MapDef,
-  type MapId,
   type MinigameId,
   type PlacedFurniture,
   type PortalMap,
@@ -106,14 +105,24 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   return best?.id ?? null;
 }
 
-/** 포털이 열려 있는지: 101동·마이룸에서는 늘(돌아가는 길), 박승마을은 공개 채널(다 열린 마을)과 반전된 친구 마을 */
-export function portalOpen(kind: RoomKind, map: MapId, revealed: boolean): boolean {
-  return map !== 'parkseung' || kind === 'public' || revealed;
+/**
+ * 지금 열린 포털이 가는 맵들. 이벤트 포털은 이벤트 동안에만, 나머지는 다른 맵에서는 늘(돌아가는 길),
+ * 박승마을에서는 공개 채널(다 열린 마을)과 반전된 친구 마을에서 열린다
+ */
+export function openPortals(
+  map: MapDef,
+  kind: RoomKind,
+  revealed: boolean,
+  eventOpen: boolean,
+): PortalMap[] {
+  const usual = map.id !== 'parkseung' || kind === 'public' || revealed;
+  return map.portals.filter((p) => (p.event ? eventOpen : usual)).map((p) => p.to);
 }
 
-/** 반경 안의 포털이 가는 맵 */
-export function portalNear(map: MapDef, me: Vec2): PortalMap | null {
+/** 반경 안의 열린 포털이 가는 맵 */
+export function portalNear(map: MapDef, me: Vec2, open: readonly PortalMap[]): PortalMap | null {
   for (const p of map.portals) {
+    if (!open.includes(p.to)) continue;
     if (Math.hypot(p.at.x - me.x, p.at.z - me.z) <= (p.radius ?? PORTAL_RADIUS)) return p.to;
   }
   return null;

@@ -27,6 +27,7 @@ import {
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
 import { hiss, meow, purr, setListener } from '@/audio/audio';
+import { xmasOpen } from '@/platform/xmasEvent';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow, createDefaultLights } from '../engine';
@@ -64,8 +65,8 @@ import {
   entranceNear,
   floatsNear,
   houseNear,
+  openPortals,
   portalNear,
-  portalOpen,
   sameFloats,
   sameStatus,
   statueNear,
@@ -431,7 +432,12 @@ export async function createSandbox(
   const decoTracker = createDecorationTracker();
   const decoAppear = createDecorationAppear();
   const pendingDecos: string[] = [];
-  let portalVisible = portalOpen(handle.kind, map.id, handle.state.revealed);
+  let eventOpen = xmasOpen();
+  let portals = openPortals(map, handle.kind, handle.state.revealed, eventOpen);
+  const refreshPortals = () => {
+    portals = openPortals(map, handle.kind, handle.state.revealed, eventOpen);
+    mapView.setOpenPortals(portals);
+  };
   let cutscene: {
     run: RevealCutscene;
     apt: Landmark;
@@ -522,10 +528,7 @@ export async function createSandbox(
       }
       flushDecorations();
     }),
-    handle.on('revealed', (r) => {
-      portalVisible = portalOpen(handle.kind, map.id, r);
-      mapView.setPortalVisible(portalVisible);
-    }),
+    handle.on('revealed', refreshPortals),
     handle.on('residents', (residents) => mapView.setResidents(residents)),
     handle.on('catHere', (here) => {
       catHere = here;
@@ -803,7 +806,11 @@ export async function createSandbox(
 
     sample.entrance = entranceNear(map, pos);
     sample.statue = statueNear(map, pos);
-    sample.portal = portalVisible ? portalNear(map, pos) : null;
+    if (eventOpen !== xmasOpen()) {
+      eventOpen = !eventOpen;
+      refreshPortals();
+    }
+    sample.portal = portalNear(map, pos, portals);
     sample.house = houseNear(map, pos);
     sample.nearCat = info !== undefined && cp !== null && near(INTERACT_RANGE);
     sample.demandedMe = info?.state === 'demand' && selfId !== null && info.targetId === selfId;
@@ -852,7 +859,7 @@ export async function createSandbox(
     : null;
   offs.push(stage.onFrame(tick));
   cat.root.visible = catHere;
-  mapView.setPortalVisible(portalVisible);
+  mapView.setOpenPortals(portals);
   mapView.setDecorations([...handle.state.decorations]);
 
   return {

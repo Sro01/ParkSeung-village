@@ -1,5 +1,6 @@
 import {
   RECONNECT_GRACE_SEC,
+  ROOM_CLOSE_EVENT_ENDED,
   ROOM_CLOSE_REPLACED,
   SHARED_VERSION,
   type JoinOptions,
@@ -687,6 +688,26 @@ describe('연결 상태·재접속', () => {
     expect(sdk.reconnect).not.toHaveBeenCalled();
     expect(sdk.joinOrCreate).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(ROOM_TOKEN_KEY)).toBe(null);
+  });
+
+  test('이벤트가 끝나 닫히거나(4101) 끊긴 사이 끝났으면 재접속하지 않고 eventEnded로 닫힌다', async () => {
+    const closedBy = async (code: number) => {
+      const { room, handle } = await joined();
+      const closed: (string | undefined)[] = [];
+      handle.onStatus((s, reason) => s === 'closed' && closed.push(reason));
+      room.closed(code);
+      await vi.waitFor(() => expect(closed).toHaveLength(1));
+      return closed[0];
+    };
+    expect(await closedBy(ROOM_CLOSE_EVENT_ENDED)).toBe('eventEnded');
+    expect(sdk.reconnect).not.toHaveBeenCalled();
+    sdk.reconnect.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 4214 }));
+    const { room, handle } = await joined();
+    const closed: (string | undefined)[] = [];
+    handle.onStatus((s, reason) => s === 'closed' && closed.push(reason));
+    sdk.joinOrCreate.mockRejectedValueOnce(Object.assign(new Error('EVENT_ENDED'), { code: 403 }));
+    room.closed(4001);
+    await vi.waitFor(() => expect(closed).toEqual(['eventEnded']));
   });
 
   test('SDK 자동 재접속이 실패하면 토큰 재접속 → 새 입장 순으로 되살리고 새 방으로 갈아탄다', async () => {

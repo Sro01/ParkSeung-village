@@ -18,8 +18,8 @@ import {
   entranceNear,
   floatsNear,
   houseNear,
+  openPortals,
   portalNear,
-  portalOpen,
   sameStatus,
   statueNear,
   stepPlayer,
@@ -154,27 +154,44 @@ describe('turnToward', () => {
 });
 
 describe('포털', () => {
-  it('공개 채널은 늘 열려 있고, 친구 마을은 반전됐을 때만 박승마을 포털이 열린다. 101동에서는 늘 열린다', () => {
-    expect(portalOpen('friend', 'parkseung', true)).toBe(true);
-    expect(portalOpen('friend', 'parkseung', false)).toBe(false);
-    expect(portalOpen('public', 'parkseung', false)).toBe(true);
-    expect(portalOpen('public', 'dong101', false)).toBe(true);
-    expect(portalOpen('friend', 'dong101', true)).toBe(true);
-    expect(portalOpen('friend', 'myroom', false)).toBe(true);
+  const { parkseung, dong101, myroom, xmas } = MAPS;
+
+  it('101동 포털은 공개 채널과 반전된 친구 마을에서만, 다른 맵의 돌아가는 길은 늘 열린다', () => {
+    expect(openPortals(parkseung, 'friend', true, false)).toEqual(['dong101']);
+    expect(openPortals(parkseung, 'friend', false, false)).toEqual([]);
+    expect(openPortals(parkseung, 'public', false, false)).toEqual(['dong101']);
+    expect(openPortals(dong101, 'public', false, false)).toEqual(['parkseung']);
+    expect(openPortals(dong101, 'friend', true, false)).toEqual(['parkseung']);
+    expect(openPortals(myroom, 'friend', false, false)).toEqual(['parkseung']);
+    expect(openPortals(xmas, 'friend', false, false)).toEqual(['parkseung']);
+  });
+
+  it('이벤트 포털은 반전과 상관없이 이벤트 동안에만 열린다', () => {
+    expect(openPortals(parkseung, 'friend', false, true)).toEqual(['xmas']);
+    expect(openPortals(parkseung, 'friend', true, true)).toEqual(['dong101', 'xmas']);
+    expect(openPortals(parkseung, 'public', false, true)).toEqual(['dong101', 'xmas']);
+  });
+
+  it('닫힌 포털은 곁에 서도 버튼이 없다', () => {
+    const event = parkseung.portals.find((p) => p.event)!;
+    expect(portalNear(parkseung, event.at, ['dong101'])).toBeNull();
+    expect(portalNear(parkseung, event.at, ['dong101', 'xmas'])).toBe('xmas');
   });
 
   it('포털 반경 안이면 그 포털이 가는 맵', () => {
-    expect(portalNear(MAPS.parkseung, { x: 2.5, z: 20 })).toBe('dong101');
-    expect(portalNear(MAPS.parkseung, { x: 9.5, z: 21.5 })).toBeNull();
-    expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 })).toBe('parkseung');
+    expect(portalNear(MAPS.parkseung, { x: 2.5, z: 20 }, ['dong101'])).toBe('dong101');
+    expect(portalNear(MAPS.parkseung, { x: 9.5, z: 21.5 }, ['dong101'])).toBeNull();
+    expect(portalNear(MAPS.dong101, { x: 3.5, z: 59 }, ['parkseung'])).toBe('parkseung');
   });
 
   it('포털에 정한 반경이 있으면 그 거리까지만(마이룸 문)', () => {
     const door = MAPS.myroom.portals[0];
     if (!door) throw new Error('마이룸 문이 없다');
     const r = door.radius ?? 0;
-    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r + 0.05 })).toBe('parkseung');
-    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r - 0.05 })).toBeNull();
+    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r + 0.05 }, ['parkseung'])).toBe(
+      'parkseung',
+    );
+    expect(portalNear(MAPS.myroom, { x: 6, z: door.at.z - r - 0.05 }, ['parkseung'])).toBeNull();
   });
 });
 

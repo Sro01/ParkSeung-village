@@ -163,7 +163,10 @@ export const PARKSEUNG_MAP: MapDef = {
   ],
   statue: STATUE,
   props,
-  portals: [{ to: 'dong101', at: { x: 1.5, z: 20 } }],
+  portals: [
+    { to: 'dong101', at: { x: 1.5, z: 20 } },
+    { to: 'xmas', at: { x: 83, z: 27.5 }, event: true },
+  ],
   houses: HOUSE_PROPS.map(houseOf),
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 100, z: 40 } },

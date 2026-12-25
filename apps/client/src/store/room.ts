@@ -2,6 +2,7 @@ import { levelForPoints } from '@psv/game-core';
 import {
   cleanChatText,
   DEFAULT_OUTFIT,
+  EVENT_MAP,
   PRESET_PHRASES,
   RECONNECT_GRACE_SEC,
   type JoinOptions,
@@ -141,6 +142,8 @@ function openSandbox(h: RoomHandle): void {
         },
         openPlayerMenu: (id, nickname) => useSandboxHud.getState().setPlayerMenu({ id, nickname }),
         decorationsShown: (ids) => {
+          // 이벤트 맵에는 마을 장식이 보이지 않는다
+          if (h.map === EVENT_MAP) return;
           for (const id of ids) {
             const text = decorationToast(id);
             if (text) showToast(text);
@@ -286,6 +289,7 @@ const TRAVEL_FAILURES: Partial<Record<JoinFailure, string>> = {
   NOT_REVEALED: '아직 101동에 갈 수 없어요',
   VILLAGE_FULL: '그쪽이 꽉 찼어요. 잠시 뒤 다시 와 주세요',
   NO_HOME: '그 집을 찾지 못했어요',
+  EVENT_ENDED: '크리스마스 이벤트가 끝났어요',
 };
 
 /**
@@ -395,6 +399,13 @@ async function changeRoom(there: RoomRequest, back: RoomRequest): Promise<void> 
   }
 }
 
+/** 이벤트가 끝났다: 같은 마을의 박승마을로 돌아간다 */
+async function leaveEvent(h: RoomHandle): Promise<void> {
+  const village: RoomRequest = { ...villageOf(h), map: 'parkseung' };
+  await changeRoom(village, village);
+  if (handle?.map === 'parkseung') showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요');
+}
+
 /** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */
 export { pressSandboxAction } from './cat';
 
@@ -461,6 +472,7 @@ function bind(h: RoomHandle): void {
       if (now.progress && now.progress.playerId !== prev.progress?.playerId) rejoinAsNewPlayer();
     }),
     h.onEvent('reveal', () => considerReveal('live')),
+    h.onEvent('eventEnded', () => void leaveEvent(h)),
     reportProfile(h),
     h.on('self', (selfId) => useRoomStore.setState({ selfId })),
     h.on('playerAdd', (p) => setResident(p.id, p.nickname)),
@@ -551,6 +563,8 @@ export function resumeRoom(): void {
     map: room.map,
     ...(room.code ? { code: room.code } : {}),
     ...(room.home ? { home: room.home } : {}),
+  }).then((failure) => {
+    if (failure === 'EVENT_ENDED') useRoomStore.setState({ closeReason: 'eventEnded' });
   });
 }
 

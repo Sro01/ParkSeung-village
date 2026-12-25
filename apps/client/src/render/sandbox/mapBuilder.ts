@@ -31,6 +31,7 @@ import {
   type HouseResident,
   type MapDef,
   type MapProp,
+  type PortalMap,
   type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
@@ -64,8 +65,8 @@ export interface MapView {
   setDecorations(ids: readonly string[]): void;
   /** 장식 하나의 3D 객체(등장 연출용). 이 맵에 없는 장식이면 undefined */
   decoration(id: string): Object3D | undefined;
-  /** 포털 표지판·바닥 표시. 처음엔 숨겨져 있다 */
-  setPortalVisible(visible: boolean): void;
+  /** 이 맵들로 가는 포털의 표지판·바닥 표시만 보인다. 처음엔 모두 숨겨져 있다 */
+  setOpenPortals(open: readonly PortalMap[]): void;
   /** 집에 사는 사람이 바뀌면 문패를 바꾼다. 문패 없이 만든 맵이면 아무 일도 하지 않는다 */
   setResidents(residents: readonly HouseResident[]): void;
   /** 카메라를 가리는 소품·장식을 반투명하게 한다. 매 프레임 update를 부르고, 해제는 이 뷰의 dispose가 한다 */
@@ -108,6 +109,7 @@ const SKIRT_COLOR = '#8c7656';
 const CENTER_LINE_COLOR = '#f2c230';
 const ENTRANCE_COLOR = '#ffd23f';
 const PORTAL_COLOR = '#b57bff';
+const EVENT_PORTAL_COLOR = '#ff4b55';
 
 export const propsUrl = (map: MapDef) => `/models/props-${map.id}.glb`;
 
@@ -525,6 +527,7 @@ export async function buildMap(
   const markerGeo = markerGeometry();
   const entranceMat = markerMaterial(ENTRANCE_COLOR);
   const portalMat = markerMaterial(PORTAL_COLOR);
+  const eventMat = markerMaterial(EVENT_PORTAL_COLOR);
   if (map.minigameEntrances.length > 0) {
     const entrances = new InstancedMesh(markerGeo, entranceMat, map.minigameEntrances.length);
     entrances.name = 'EntranceMarkers';
@@ -535,13 +538,18 @@ export async function buildMap(
     freeze(entrances);
     root.add(entrances);
   }
+  const eventMarks = new Map<PortalMap, Mesh>();
   for (const portal of map.portals) {
-    const mark = new Mesh(markerGeo, portalMat);
+    const mark = new Mesh(markerGeo, portal.event ? eventMat : portalMat);
     mark.name = 'PortalMarker';
     mark.position.set(portal.at.x, groundHeight(map, portal.at), portal.at.z);
     mark.renderOrder = 2;
     freeze(mark);
-    portalGroup.add(mark);
+    if (portal.event) {
+      mark.visible = false;
+      eventMarks.set(portal.to, mark);
+      root.add(mark);
+    } else portalGroup.add(mark);
   }
   portalGroup.visible = false;
   root.add(portalGroup);
@@ -605,8 +613,9 @@ export async function buildMap(
     },
     decoration: (id) => decorations.get(id),
     fader,
-    setPortalVisible(visible) {
-      portalGroup.visible = visible;
+    setOpenPortals(open) {
+      portalGroup.visible = map.portals.some((p) => !p.event && open.includes(p.to));
+      for (const [to, mark] of eventMarks) mark.visible = open.includes(to);
     },
     setResidents(residents) {
       plates?.setResidents(residents);
@@ -619,6 +628,7 @@ export async function buildMap(
       const k = 0.8 + 0.2 * Math.sin(clock / 400);
       entranceMat.opacity = k;
       portalMat.opacity = k;
+      eventMat.opacity = k;
     },
     dispose() {
       if (disposed) return;
@@ -628,6 +638,7 @@ export async function buildMap(
       // 숨긴 장식·포털도 root 아래에 있어 함께 해제된다. glb 원본 지오메트리는 공유 표시라 건너뛴다
       disposeObject(root);
       markerGeo.dispose();
+      eventMat.dispose();
       photo?.dispose();
       decorations.clear();
       releaseProps(url);

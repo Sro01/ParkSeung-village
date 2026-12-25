@@ -15,8 +15,9 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { portalOpen } from '@/render/sandbox/sandboxRules';
+import { useEffect, useMemo, useRef } from 'react';
+import { useXmasOpen } from '@/platform/xmasEvent';
+import { openPortals } from '@/render/sandbox/sandboxRules';
 import { useCatStore } from '@/store/cat';
 import { leaveHome, useHomeStore } from '@/store/home';
 import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/hud';
@@ -62,6 +63,11 @@ export function SandboxHud() {
   const menuOpen = useSandboxHud((s) => s.menuOpen);
   const editing = useHomeStore((s) => s.editing);
   const shopOpen = useHomeStore((s) => s.shopOpen);
+  const eventOpen = useXmasOpen();
+  const portals = useMemo(
+    () => (mapId && kind ? openPortals(MAPS[mapId], kind, revealed, eventOpen) : []),
+    [mapId, kind, revealed, eventOpen],
+  );
   const minimapRef = useRef<MinimapHandle>(null);
 
   // 미니맵 핸들은 펼침 상태에 따라 새로 만들어지므로 ref를 거쳐 그때그때의 것을 부른다
@@ -110,7 +116,7 @@ export function SandboxHud() {
         <Minimap
           ref={minimapRef}
           map={MAPS[mapId]}
-          portalsOpen={kind !== null && portalOpen(kind, mapId, revealed)}
+          portals={portals}
           className="absolute top-(--edge) right-(--edge)"
         />
       )}
