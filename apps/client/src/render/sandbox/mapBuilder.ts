@@ -541,7 +541,7 @@ export async function buildMap(
   const eventMarks = new Map<PortalMap, Mesh>();
   for (const portal of map.portals) {
     const mark = new Mesh(markerGeo, portal.event ? eventMat : portalMat);
-    mark.name = 'PortalMarker';
+    mark.name = portal.event ? 'EventPortalMarker' : 'PortalMarker';
     mark.position.set(portal.at.x, groundHeight(map, portal.at), portal.at.z);
     mark.renderOrder = 2;
     freeze(mark);
