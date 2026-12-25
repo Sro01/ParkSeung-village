@@ -281,14 +281,10 @@ export class SnowController {
       const reject = (reason: SnowDropRejectReason) =>
         this.#port.send(publicId, 'dropRejected', { reason });
       if (player.roll < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
-      const all = [...snowmen.values()];
-      const mine = all.filter((s) => this.#makers.get(s.id)?.[0]?.playerId === maker.playerId);
+      const mine = [...snowmen.values()].filter((s) => this.founderOf(s) === maker.playerId);
       const mineFull = mine.length >= SNOWMEN_PER_PLAYER;
-      // 쌓은 눈사람은 저절로 녹지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
-      const melting =
-        mineFull || all.length >= SNOWMEN_MAX
-          ? (mineFull ? mine : all).find(({ balls }) => balls.length === 1)
-          : null;
+      const full = mineFull || snowmen.size >= SNOWMEN_MAX;
+      const melting = !full ? null : mineFull ? mine.find(isSingle) : this.meltable();
       if (melting === undefined) return reject(mineFull ? 'MINE_FULL' : 'FULL');
       const spot = dropSpot(this.#map, player, player.ry, player.roll, snowmen.values());
       if (!spot) return reject('NO_SPOT');
@@ -321,6 +317,21 @@ export class SnowController {
     if (!this.#makers.get(id)?.some((m) => m.playerId === playerId)) return;
     this.melt(id);
     this.saveSoon();
+  }
+
+  /**
+   * 방이 가득 찼을 때 녹일 것. 공개 채널은 치울 사람이 떠난 것부터, 그다음은 한 단짜리 가운데 오래된 것.
+   * 있는 사람이 쌓은 것은 녹이지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
+   */
+  private meltable(): SnowmanState | undefined {
+    const snowmen = [...this.#port.state.snowmen.values()];
+    const here = new Set([...this.#port.members.values()].map((m) => m.playerId));
+    const left = this.#store ? undefined : snowmen.find((s) => !here.has(this.founderOf(s)));
+    return left ?? snowmen.find(isSingle);
+  }
+
+  private founderOf(snowman: SnowmanState): string {
+    return this.#makers.get(snowman.id)?.[0]?.playerId ?? '';
   }
 
   private melt(id: string): void {
@@ -419,6 +430,8 @@ export class SnowController {
     this.flush();
   }
 }
+
+const isSingle = ({ balls }: SnowmanState) => balls.length === 1;
 
 /** 바뀐 때만 써서 패치를 줄인다 */
 function replaceAll(list: SnowmanState['owners'], next: readonly string[]): void {
