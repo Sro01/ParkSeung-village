@@ -2,82 +2,194 @@ import type { Engine } from './engine';
 
 export type QualityTier = 'low' | 'mid' | 'high';
 
-const PIXEL_RATIO_CAP: Record<QualityTier, number> = { high: 2, mid: 1.5, low: 1 };
-const LOWER: Record<QualityTier, QualityTier | null> = { high: 'mid', mid: 'low', low: null };
-
-const MIN_FPS = 28;
-const WINDOW_MS = 5000;
-
-export function lowerTier(tier: QualityTier): QualityTier | null {
-  return LOWER[tier];
-}
-
-export function pixelRatioFor(tier: QualityTier, devicePixelRatio: number): number {
-  return Math.min(devicePixelRatio, PIXEL_RATIO_CAP[tier]);
-}
-
-export interface FpsGovernor {
-  /** 바꾸면 쌓인 기록을 비우고 새 단계에서 다시 본다. */
+/** 품질 한 칸. tier는 그림자·빛 번짐의 양을, ratio는 픽셀 비율의 상한을 정한다 */
+export interface QualityStep {
   tier: QualityTier;
-  /** 프레임 간격을 넣는다. 단계를 내려야 하면 새 단계를, 아니면 null. */
-  sample(dtMs: number): QualityTier | null;
-  reset(): void;
+  ratio: number;
 }
 
-/** 최근 5초의 평균 fps가 28 미만이면 한 단계 내린다(5초가 다 차기 전에는 판정하지 않는다). */
-export function createFpsGovernor(initial: QualityTier): FpsGovernor {
-  let tier = initial;
-  let frames: number[] = [];
-  let head = 0;
-  let sumMs = 0;
+/**
+ * 비싼 것부터 낮은 칸으로. 픽셀 비율을 먼저 조금씩 낮추고 그림자 단계는 그다음에 내려서,
+ * 한 칸 내려갈 때 달라진 것이 눈에 덜 띄게 한다
+ */
+export const QUALITY_STEPS: readonly QualityStep[] = [
+  { tier: 'high', ratio: 2 },
+  { tier: 'high', ratio: 1.75 },
+  { tier: 'mid', ratio: 1.75 },
+  { tier: 'mid', ratio: 1.5 },
+  { tier: 'mid', ratio: 1.25 },
+  { tier: 'low', ratio: 1.25 },
+  { tier: 'low', ratio: 1 },
+];
 
-  const reset = () => {
-    frames = [];
-    head = 0;
-    sumMs = 0;
+const PHONE_START = 3;
+const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = { high: 2, mid: 1.5, low: 1 };
+
+export function pixelRatioFor(
+  tier: QualityTier,
+  devicePixelRatio: number,
+  cap = DEFAULT_RATIO[tier],
+): number {
+  return Math.min(devicePixelRatio, cap);
+}
+
+const TARGET_FPS = 60;
+/** 목표의 이만큼 밑이 이어지면 내린다(60이면 55) */
+const SLOW = 55 / 60;
+/** 목표에 거의 닿았다고 보는 비율. 이만큼이 오래 이어져야 한 칸 올려 본다 */
+const FULL = 58 / 60;
+const WINDOW_MS = 1200;
+/** 느린 창이 이만큼 이어져야 내린다(약 3.6초). 1초쯤 되는 끊김은 창 두 개에 걸칠 수 있다 */
+const SLOW_WINDOWS = 3;
+/** 이보다 긴 프레임은 로딩·탭 복귀 같은 한 번의 끊김으로 보고 뺀다. 잦으면 진짜 느린 것이라 센다 */
+const HITCH_MS = 70;
+const MAX_HITCH_SHARE = 0.15;
+/** 단계를 바꾼 뒤 캔버스와 셰이더가 자리 잡을 때까지 재지 않는다 */
+const SETTLE_MS = 700;
+/** 빠른 창이 이만큼 이어지면 한 칸 올려 본다(약 10초) */
+const FULL_WINDOWS = 8;
+/** 내린 뒤 이만큼은 빨라져야 그리는 양 탓이었다고 본다 */
+const FASTER = 1.08;
+
+export interface QualityGovernor {
+  /** QUALITY_STEPS의 몇 번째 칸인지 */
+  readonly step: number;
+  /** 지금 목표로 삼은 fps. 화면이 30Hz로 묶인 기기에서는 내려간다 */
+  readonly target: number;
+  /** 프레임 간격을 넣는다. 칸을 바꿔야 하면 새 칸 번호, 아니면 null. 0은 멈췄다 다시 시작했다는 뜻이다 */
+  sample(dtMs: number): number | null;
+}
+
+/**
+ * 60fps를 지키는 칸을 찾는다.
+ * - 약 3.6초 이어서 느리면 한 칸 내린다. 한 번의 끊김은 세지 않는다.
+ * - 오래 여유가 있으면 한 칸 올려 보되, 느려서 내려온 칸으로는 다시 올라가지 않아 왔다 갔다 하지 않는다.
+ * - 가장 싼 칸까지 내려도 그대로면 그리는 양 탓이 아니라 화면이 묶인 것(저전력 30Hz)이라 보고, 칸을 되돌리고 그 속도를 목표로 삼는다.
+ *   화면 주사율에 맞춰 60에서 30으로 뚝 떨어지는 기기가 있어, 중간 칸에서 그대로라고 바로 묶였다고 보지는 않는다.
+ */
+export function createQualityGovernor(
+  start: number,
+  steps: number = QUALITY_STEPS.length,
+): QualityGovernor {
+  let step = start;
+  let target = TARGET_FPS;
+  /** 이보다 비싼 칸은 느렸다 */
+  let ceiling = 0;
+  let settle = SETTLE_MS;
+  let sum = 0;
+  let frames = 0;
+  let hitches = 0;
+  let hitchMs = 0;
+  let slow = 0;
+  let full = 0;
+  /** 내려 보는 중이면 처음 칸과 그때의 fps */
+  let trialFrom = -1;
+  let trialFps = 0;
+
+  const clearWindow = () => {
+    sum = frames = hitches = hitchMs = 0;
+  };
+  const go = (next: number) => {
+    step = next;
+    settle = SETTLE_MS;
+    slow = full = 0;
+    clearWindow();
+    return next;
+  };
+
+  const judge = (fps: number): number | null => {
+    if (trialFrom >= 0 && fps >= trialFps * FASTER) trialFrom = -1;
+    // 저전력 모드가 풀렸다
+    if (target < TARGET_FPS && fps > target * 1.3) target = TARGET_FPS;
+    if (fps >= target * SLOW) {
+      slow = 0;
+      full = fps >= target * FULL ? full + 1 : 0;
+      if (full < FULL_WINDOWS || step <= ceiling) return null;
+      return go(step - 1);
+    }
+    full = 0;
+    slow += 1;
+    if (slow < SLOW_WINDOWS) return null;
+    if (trialFrom >= 0 && step === steps - 1) {
+      const back = trialFrom;
+      trialFrom = -1;
+      target = fps;
+      ceiling = back;
+      return go(back);
+    }
+    if (step >= steps - 1) {
+      slow = 0;
+      return null;
+    }
+    if (trialFrom < 0) {
+      trialFrom = step;
+      trialFps = fps;
+    }
+    ceiling = Math.max(ceiling, step + 1);
+    return go(step + 1);
   };
 
   return {
-    get tier() {
-      return tier;
+    get step() {
+      return step;
     },
-    set tier(next) {
-      if (next === tier) return;
-      tier = next;
-      reset();
+    get target() {
+      return target;
     },
-    reset,
     sample(dtMs) {
-      frames.push(dtMs);
-      sumMs += dtMs;
-      // 창을 넘친 오래된 프레임을 빼되 창이 5초 아래로 줄지는 않게 한다
-      while (head < frames.length && sumMs - (frames[head] ?? 0) >= WINDOW_MS - 1e-6) {
-        sumMs -= frames[head] ?? 0;
-        head += 1;
+      if (dtMs <= 0) {
+        settle = SETTLE_MS;
+        slow = full = 0;
+        clearWindow();
+        return null;
       }
-      if (head > 1024) {
-        frames = frames.slice(head);
-        head = 0;
+      if (settle > 0) {
+        settle -= dtMs;
+        return null;
       }
-      if (sumMs < WINDOW_MS - 1e-6) return null;
-      const fps = ((frames.length - head) * 1000) / sumMs;
-      if (fps >= MIN_FPS) return null;
-      const next = lowerTier(tier);
-      reset();
-      if (!next) return null;
-      tier = next;
-      return next;
+      if (dtMs > HITCH_MS) {
+        hitches += 1;
+        hitchMs += dtMs;
+      }
+      sum += dtMs;
+      frames += 1;
+      if (sum < WINDOW_MS) return null;
+      // 끊김이 드물면 그 프레임들을 뺀 나머지로 재고, 잦으면 전부 센다
+      const rare = hitches / frames <= MAX_HITCH_SHARE;
+      const fps = rare ? ((frames - hitches) * 1000) / (sum - hitchMs) : (frames * 1000) / sum;
+      clearWindow();
+      return judge(fps);
     },
   };
 }
 
-/** 엔진 프레임을 지켜보다 느리면 품질을 한 단계씩 내린다. 반환값은 해제 함수. */
+/** 손가락으로 쓰는 기기(폰)는 가운데 칸에서 시작해 여유가 있으면 올라간다 */
+function startStep(): number {
+  return window.matchMedia?.('(pointer: coarse)').matches ? PHONE_START : 0;
+}
+
+/** 개발 중 주소의 ?quality=low|mid|high로 고정한 단계 */
+function fixedTier(): QualityTier | null {
+  if (!import.meta.env.DEV) return null;
+  const q = new URLSearchParams(window.location.search).get('quality');
+  return q === 'low' || q === 'mid' || q === 'high' ? q : null;
+}
+
+/** 엔진 프레임을 지켜보며 60fps를 지키는 품질 칸을 찾는다. 반환값은 해제 함수. */
 export function autoQuality(engine: Engine): () => void {
-  const governor = createFpsGovernor(engine.quality);
+  const fixed = fixedTier();
+  if (fixed) {
+    engine.setQuality(fixed);
+    return () => {};
+  }
+  const apply = (i: number) => {
+    const s = QUALITY_STEPS[i];
+    if (s) engine.setQuality(s.tier, s.ratio);
+  };
+  const governor = createQualityGovernor(startStep());
+  apply(governor.step);
   return engine.onFrame((dtMs) => {
-    // 바깥에서 setQuality로 바꾼 단계를 따라간다
-    governor.tier = engine.quality;
     const next = governor.sample(dtMs);
-    if (next) engine.setQuality(next);
+    if (next !== null) apply(next);
   });
 }

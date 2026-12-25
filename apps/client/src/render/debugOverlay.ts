@@ -45,7 +45,7 @@ export function installDebugOverlay(
     if (elapsed < REFRESH_MS) return;
     const { render, memory } = engine.renderer.info;
     box.textContent =
-      `FPS ${((frames * 1000) / elapsed).toFixed(0)}  ${engine.quality}\n` +
+      `FPS ${((frames * 1000) / elapsed).toFixed(0)}  ${engine.quality} x${engine.renderer.getPixelRatio()}\n` +
       `draw ${render.calls}  tri ${render.triangles}\n` +
       `geo ${memory.geometries}  tex ${memory.textures}\n` +
       `heap ${heapMb()}`;
