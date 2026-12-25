@@ -78,7 +78,7 @@ import {
   stepPlayer,
   turnToward,
   wrapAngle,
-  yawToCat,
+  yawToward,
   wailIntervalMs,
   type FloatSpot,
   type SceneStatus,
@@ -792,11 +792,11 @@ export async function createSandbox(
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
       } else if (facingFire && map.treats) {
-        const yaw = yawToCat(pos, map.treats.fire);
+        const yaw = yawToward(pos, map.treats.fire);
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingFire = false;
       } else if (facingCat) {
-        const yaw = yawToCat(pos, catShown());
+        const yaw = yawToward(pos, catShown());
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingCat = false;
       }

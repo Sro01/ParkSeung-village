@@ -25,7 +25,7 @@ import {
   stepPlayer,
   turnToward,
   wailIntervalMs,
-  yawToCat,
+  yawToward,
   type FloatSpot,
 } from './sandboxRules';
 
@@ -101,11 +101,11 @@ describe('entranceNear', () => {
   });
 });
 
-describe('yawToCat', () => {
+describe('yawToward', () => {
   it('+Z가 0, +X가 π/2. 안겨 있거나 무릎 위면 방향이 없다', () => {
-    expect(yawToCat({ x: 1, z: 1 }, { x: 1, z: 3 })).toBeCloseTo(0);
-    expect(yawToCat({ x: 1, z: 1 }, { x: 3, z: 1 })).toBeCloseTo(Math.PI / 2);
-    expect(yawToCat({ x: 1, z: 1 }, { x: 1, z: 1 })).toBeNull();
+    expect(yawToward({ x: 1, z: 1 }, { x: 1, z: 3 })).toBeCloseTo(0);
+    expect(yawToward({ x: 1, z: 1 }, { x: 3, z: 1 })).toBeCloseTo(Math.PI / 2);
+    expect(yawToward({ x: 1, z: 1 }, { x: 1, z: 1 })).toBeNull();
   });
 });
 
