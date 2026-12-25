@@ -32,7 +32,7 @@ import {
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
-import { markStatic, moodOf, ROOM_DARK, type Mood } from '../pipeline';
+import { LIGHT_PARS, markStatic, moodOf, ROOM_DARK, type Mood } from '../pipeline';
 import { createPropFader } from '../sandbox/propFader';
 import {
   BODY_NAME,
@@ -387,12 +387,14 @@ function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasic
         '#include <common>',
         `#include <common>
         attribute vec4 wall;
-        varying vec4 vHome;`,
+        varying vec4 vHome;
+        varying float vFloor;`,
       )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
         vHome = vec4((modelMatrix * vec4(transformed, 1.0)).xyz, wall.w);
+        vFloor = dot(wall.xy, wall.xy) < 0.5 ? 1.0 : 0.0;
         if (dot(wall.xy, cameraPosition.xz) < wall.z) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -402,7 +404,9 @@ function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasic
         uniform vec3 homeAmbient;
         uniform vec3 homeLightAt[${LAMPS.length}];
         uniform vec3 homeGlow[${LAMPS.length}];
-        varying vec4 vHome;`,
+        varying vec4 vHome;
+        varying float vFloor;
+        ${LIGHT_PARS}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -412,6 +416,9 @@ function shellMaterial(light: ShellLight, map: Texture | null = null): MeshBasic
           float k = max(0.0, 1.0 - distance(vHome.xyz, homeLightAt[i]) / ${GLOW_RADIUS.toFixed(1)});
           homeLit += homeGlow[i] * k * k;
         }
+        // 가구·주민·씅질이의 그림자는 바닥에만 옅게 진다. 불을 끄면 homeAmbient만큼 함께 약해진다
+        if (vFloor > 0.5 && vHome.y > -0.05)
+          homeLit -= homeAmbient * vec3(0.3, 0.34, 0.32) * (1.0 - psvShadow(vHome.xyz, vec3(0.0, 1.0, 0.0)));
         diffuseColor.rgb *= mix(min(homeLit, vec3(1.0)), vec3(1.0), vHome.w);`,
       );
   };
