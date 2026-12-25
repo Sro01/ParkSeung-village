@@ -132,7 +132,7 @@ export function createSnowPlay(
   handle: RoomHandle,
   avatars: Pick<AvatarManager, 'get'>,
   isBlocked: (id: string) => boolean,
-  onStatus: (status: SnowStatus) => void,
+  onStatus: (status: SnowStatus | null) => void,
   container: HTMLElement,
   camera: Camera,
 ): SnowPlay {
@@ -355,7 +355,7 @@ export function createSnowPlay(
       tag.dispose();
       snowmen.dispose();
       rolls.dispose();
-      onStatus(EMPTY_SNOW);
+      onStatus(null);
       balls.dispose();
       puffs.dispose();
       bodies.dispose();

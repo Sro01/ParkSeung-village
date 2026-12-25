@@ -7,6 +7,7 @@ import {
   type HouseAction,
 } from '@psv/game-core';
 import { EMPTY_STATUS, type FloatSpot, type SceneStatus } from '@/render/sandbox/sandboxRules';
+import { heldTreatAction, takeTreatAction, type TreatAction } from './treatRules';
 import { josaIGa } from '@/text/josa';
 import { shortName } from '@/text/shortName';
 import {
@@ -134,6 +135,7 @@ export type SandboxAction =
   | { kind: 'portal'; map: PortalMap; label: string; disabled: boolean; hint: string | null }
   | { kind: 'snowman'; snowman: string; label: string; disabled: boolean; hint: string | null }
   | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
+  | TreatAction
   | {
       kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
       label: string;
@@ -237,10 +239,11 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 눈사람 꾸미기 > 집 > 석상 > 미니게임 입구
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 손에 든 간식 > 씅질이 메뉴 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
  * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
- * 앉아 있는 동안에는 씅질이 것만 남긴다(다른 것은 일어나서 한다).
+ * 마시멜로는 알맞게 구워진 순간을 놓치지 않게 씅질이보다 먼저다. 밀려난 간식 버튼은 `treatSideActions`가 작게 띄운다.
+ * 앉아 있는 동안에는 씅질이와 간식 것만 남긴다(다른 것은 일어나서 한다).
  * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
@@ -277,11 +280,15 @@ export function decideAction(
       hint: s.chased ? CHASED_PORTAL_HINT : null,
     };
   }
+  const held = heldTreatAction(s);
+  if (held) return held;
   if (!s.chased && s.nearCat) {
     return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
   if (s.snowman !== null)
     return { kind: 'snowman', snowman: s.snowman, label: '꾸미기', disabled: false, hint: null };
+  const take = takeTreatAction(s);
+  if (take) return take;
   if (s.house !== null && ctx.house)
     return houseButton(s.house, ctx.house, { chased: s.chased, claiming: ctx.claiming });
   if (s.statue) return statueAction(ctx.statueReady);

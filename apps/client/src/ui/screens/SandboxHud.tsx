@@ -2,8 +2,10 @@ import { EVENT_MAP, MAPS } from '@psv/shared';
 import {
   BookOpen,
   Cat,
+  Coffee,
   DoorOpen,
   Fish,
+  Flame,
   Gamepad2,
   Gift,
   Hand,
@@ -48,6 +50,7 @@ import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
 import { SnowControls } from './snow/SnowControls';
 import { SnowmanEditor } from './snow/SnowmanEditor';
+import { TreatControls } from './TreatControls';
 import { VillageChip } from './VillagePanel';
 
 /**
@@ -273,6 +276,7 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   giveBugeo: Fish,
   patMash: Hand,
   statue: Gift,
+  treat: Flame,
 };
 
 /** 오른쪽 아래: 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */
@@ -281,9 +285,14 @@ function ActionArea() {
   const mashing = useCatStore((s) => s.patMash !== null);
   const decorating = useSnowStore((s) => s.editing !== null);
   if (mashing || decorating || !action) return null;
-  const Icon = ACTION_ICONS[action.kind];
+  const Icon =
+    action.kind === 'treat' && action.treat === 'cocoa' ? Coffee : ACTION_ICONS[action.kind];
   return (
-    <div data-coin-source="action" className="absolute right-(--edge) bottom-(--edge)">
+    <div
+      data-coin-source="action"
+      className="absolute right-(--edge) bottom-(--edge) flex flex-col items-end gap-2"
+    >
+      <TreatControls />
       <ActionButton
         data-ui
         className="pointer-events-auto"

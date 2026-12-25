@@ -58,6 +58,11 @@ export interface PlayerView {
   snowed?: number;
   frozen?: boolean;
   snowHits?: number;
+  // 간식은 방 상태에서 바로 읽는다(playerChange로 오는 복사본에는 없다). 옛 서버의 방에도 없다
+  /** 손에 든 간식(TreatKind). 없으면 '' */
+  treat?: string;
+  /** 마시멜로는 구워진 정도(0~100), 핫초코는 남은 모금 수 */
+  treatLevel?: number;
 }
 
 export interface CatView {

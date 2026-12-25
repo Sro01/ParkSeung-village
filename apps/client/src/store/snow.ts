@@ -30,11 +30,11 @@ let chosenAt = -Infinity;
 const lookOf = ({ face, hat, scarf, arms }: Snowman): SnowmanLook => ({ face, hat, scarf, arms });
 const isMine = (s: Snowman) => room !== null && s.owners.includes(room.handle.sessionId);
 
-export function setSnow(status: SnowStatus): void {
+export function setSnow(status: SnowStatus | null): void {
   useSnowStore.setState({ status });
   const { editing } = useSnowStore.getState();
   // 멀어졌거나, 얼었거나, 누가 치웠다
-  if (editing && status.snowman !== editing.id) closeSnowman();
+  if (editing && status?.snowman !== editing.id) closeSnowman();
 }
 
 /** 씬이 준비되면 버튼·키와 방의 눈사람을 잇는다. 반환값은 해제 */

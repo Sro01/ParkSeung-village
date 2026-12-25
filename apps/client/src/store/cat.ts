@@ -23,6 +23,7 @@ import { useProgressStore } from './progress';
 import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
 import { openSnowman, useSnowStore } from './snow';
+import { pressTreat } from './treats';
 
 /**
  * 씅질이 상호작용 흐름의 저장소. 화면이 읽는 값만 둔다(프레임 값 없음).
@@ -372,6 +373,9 @@ export function pressSandboxAction(): void {
       return;
     case 'house':
       pressHouse(action.house);
+      return;
+    case 'treat':
+      pressTreat(action);
       return;
     case 'statue':
       takeStatueCoin();

@@ -6,6 +6,7 @@ import {
   perchHeight,
   seatByKey,
   seatsBlockedByCat,
+  treatNear,
   type GuestSpot,
 } from '@psv/game-core';
 import {
@@ -25,6 +26,7 @@ import {
   type Outfit,
   type PlacedFurniture,
   type SnowmanLook,
+  type TreatKind,
   type Vec2,
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
@@ -83,6 +85,7 @@ import {
   type FloatSpot,
   type SceneStatus,
 } from './sandboxRules';
+import { createTreatLayer } from './treats/treatLayer';
 
 export interface SandboxLook {
   gender: Gender;
@@ -96,7 +99,8 @@ export interface SandboxHooks extends HomeEditHooks {
   /** 내 주변 상태(입구·집·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
   setStatus(status: SceneStatus): void;
   /** 내 눈 놀이 상태(눈 놀이 맵에서만). 바뀔 때만 불린다 */
-  setSnow(status: SnowStatus): void;
+  /** 눈 놀이 맵을 떠나면 null */
+  setSnow(status: SnowStatus | null): void;
   /** 눈 던지기 키(F)와 굴리기·놓기 키(R) */
   pressThrow(): void;
   pressRoll(): void;
@@ -116,6 +120,8 @@ export interface SandboxHooks extends HomeEditHooks {
     others: readonly Vec2[];
     cat: Vec2 | null;
   }): void;
+  /** 내 마시멜로의 구워진 정도(0~100). 들고 있는 동안 매 프레임 */
+  drawRoast(level: number): void;
   toggleMinimap(): void;
   openPlayerMenu(id: string, nickname: string): void;
   /** 새 장식이 실제로 나타났다(미니게임·연출 중에 생긴 것은 돌아와서) */
@@ -249,6 +255,16 @@ export async function createSandbox(
   scene.add(mapView.root, avatars.root, me.root, myShadow, cat.root);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
+  const treats = map.treats
+    ? createTreatLayer(
+        map,
+        map.treats,
+        handle,
+        (id) => (id === selfId ? me : avatars.get(id)),
+        hooks.drawRoast,
+      )
+    : null;
+  if (treats) scene.add(treats.root);
   setMood(scene, mapView.mood);
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
@@ -341,6 +357,8 @@ export async function createSandbox(
   let ry = START_YAW[map.id] + Math.PI;
   // 상호작용이 시작될 때 한 번 켜지고, 씅질이 쪽으로 다 돌았거나 걸으면 꺼진다
   let facingCat = false;
+  // 마시멜로를 꺼내면 불 쪽으로 한 번 돈다
+  let facingFire = false;
   let patting = false;
   let speed = 0;
   const myMotion = createSeatMotion();
@@ -771,12 +789,17 @@ export async function createSandbox(
       patting = hooks.isPatting();
       if (patting && !wasPatting) facingCat = true;
       if (place) facingCat = false;
+      if (place || moved > 1e-4 || facing !== null) facingFire = false;
       if (facing !== null) {
         facingCat = false;
         ry = facing;
       } else if (moved > 1e-4) {
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
+      } else if (facingFire && map.treats) {
+        const yaw = yawToCat(pos, map.treats.fire);
+        if (yaw !== null) ry = turnToward(ry, yaw, turn);
+        if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingFire = false;
       } else if (facingCat) {
         const yaw = yawToCat(pos, catShown());
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
@@ -842,6 +865,8 @@ export async function createSandbox(
       snow.updateTag(engine.size, onTop && !cutscene);
     }
 
+    treats?.update(dt, selfId);
+
     // 씅질이
     const info = catHere ? handle.state.cat : undefined;
     const cp = handle.sampleCat(now);
@@ -891,10 +916,17 @@ export async function createSandbox(
     sample.mood = info?.mood ?? 'normal';
     sample.seated = place !== null;
     sample.snowman = snow?.snowman ?? null;
+    // 얼었거나 눈덩이를 굴리는 동안에는 서버가 간식을 주지 않는다
+    const handsFree = !snow?.frozen && !snow?.rolling;
+    sample.treatSpot = map.treats && handsFree ? treatNear(map.treats, here) : null;
+    const treat = (self?.treat ?? '') as '' | TreatKind;
+    if (treat === 'marshmallow' && sample.treat !== treat) facingFire = true;
+    sample.treat = treat;
     reportStatus(sample);
     sampleFloats(
       dt,
-      place === null && !patting && !cutscene && !home?.editor.active,
+      // 의자의 "앉기"가 불 쪽으로 뻗은 마시멜로를 가린다
+      place === null && !patting && !cutscene && !home?.editor.active && treat !== 'marshmallow',
       !chased && sample.exclusive === '',
     );
 
@@ -1000,6 +1032,7 @@ export async function createSandbox(
       me.dispose();
       cat.dispose();
       snow?.dispose();
+      treats?.dispose();
       marks.dispose();
       mapView.dispose();
       leaveView();

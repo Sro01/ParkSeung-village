@@ -180,6 +180,8 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   mood: 'normal',
   seated: false,
   snowman: null,
+  treatSpot: null,
+  treat: '',
   ...patch,
 });
 
@@ -213,6 +215,13 @@ describe('decideAction', () => {
       kind: 'catMenu',
       label: '씅질이',
     });
+  });
+
+  it('눈사람 꾸미기는 씅질이·손에 든 간식 다음, 간식 받기보다 먼저다', () => {
+    const near = { snowman: 's1', treatSpot: 'cocoa' } as const;
+    expect(decideAction(status(near), ctx)).toMatchObject({ kind: 'snowman', snowman: 's1' });
+    expect(decideAction(status({ ...near, nearCat: true }), ctx)?.kind).toBe('catMenu');
+    expect(decideAction(status({ ...near, treat: 'cocoa' }), ctx)?.kind).toBe('treat');
   });
 
   it('포털 반경 안이면 씅질이가 곁에 있어도 포털이 먼저, 요구·추격이 있으면 그쪽이 먼저', () => {
