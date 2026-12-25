@@ -1,4 +1,4 @@
-import { Client } from '@colyseus/sdk';
+import { Callbacks, Client } from '@colyseus/sdk';
 import {
   homeLayoutSchema,
   normalizeCode,
@@ -377,6 +377,32 @@ const snowmanView = (s: Snowman): Snowman => ({
   owners: Array.from(s.owners),
 });
 
+/** SDK 상태 콜백에서 쓰는 것만. 서버의 스키마 클래스는 클라이언트에 없다 */
+interface SnowmanCallbacks {
+  onAdd(name: 'snowmen', cb: (s: Snowman) => void): void;
+  onRemove(name: 'snowmen', cb: () => void): void;
+  onChange(s: Snowman, cb: () => void): void;
+  onAdd(s: Snowman, list: SnowmanList, cb: () => void): void;
+  onRemove(s: Snowman, list: SnowmanList, cb: () => void): void;
+  onChange(s: Snowman, list: SnowmanList, cb: () => void): void;
+}
+type SnowmanList = 'balls' | 'builders' | 'owners';
+
+/** 눈사람이 하나라도 바뀌면 부른다(그 패치의 onStateChange보다 먼저). 같은 방에 다시 붙어도 이어진다 */
+function watchSnowmen(room: SdkRoom, changed: () => void): void {
+  const state = Callbacks.get(room as never) as unknown as SnowmanCallbacks;
+  state.onAdd('snowmen', (s) => {
+    changed();
+    state.onChange(s, changed);
+    for (const list of ['balls', 'builders', 'owners'] as const) {
+      state.onAdd(s, list, changed);
+      state.onRemove(s, list, changed);
+      state.onChange(s, list, changed);
+    }
+  });
+  state.onRemove('snowmen', changed);
+}
+
 function parseLayout(json: string): readonly PlacedFurniture[] {
   try {
     return homeLayoutSchema.safeParse(JSON.parse(json)).data ?? [];
@@ -429,7 +455,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let residents: readonly HouseResident[] = [];
   let residentsKey = '';
   let snowmen: readonly Snowman[] = [];
-  let snowmenKey = '';
+  let snowmenChanged = false;
   // 내가 마지막으로 바란 자리('' = 서 있기). 이와 다른 서버 상태는 앞선 요청의 늦은 답이다. null = 이 방에서 아직 앉거나 일어난 적 없음
   let wanted: { seat: string; at: number } | null = null;
   let lastPose: Pose | null = null;
@@ -539,12 +565,11 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       residentsKey = rKey;
       emit('residents', residents);
     }
-    const men: Snowman[] = [];
-    s.snowmen?.forEach((m) => men.push(snowmanView(m)));
-    const mKey = JSON.stringify(men);
-    if (firstState || mKey !== snowmenKey) {
+    if (firstState || snowmenChanged) {
+      snowmenChanged = false;
+      const men: Snowman[] = [];
+      s.snowmen?.forEach((m) => men.push(snowmanView(m)));
       snowmen = men;
-      snowmenKey = mKey;
       emit('snowmen', snowmen);
     }
     const off = Array.from(s.lightsOff ?? []);
@@ -565,6 +590,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     lastPose = null;
     r.reconnection.maxRetries = SDK_RETRIES;
     saveToken(r.reconnectionToken, opts);
+    watchSnowmen(r, () => {
+      snowmenChanged = true;
+    });
     r.onStateChange((s) => onState(s));
     r.onMessage('*', (type: string | number, payload: unknown) => {
       if (type === 'position') {
