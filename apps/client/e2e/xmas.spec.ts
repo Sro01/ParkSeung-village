@@ -1,6 +1,6 @@
-import { createProgress, MAPS } from '@psv/shared';
+import { createProgress } from '@psv/shared';
 import { expect, test, type Page } from '@playwright/test';
-import { markHintsSeen, pressMenuItem, walkTo } from './helpers';
+import { markHintsSeen, pressMenuItem, probe, walkTo } from './helpers';
 
 const ready = async (page: Page, label: RegExp) => {
   await expect(page.getByTestId('channel-label')).toHaveText(label, { timeout: 30_000 });
@@ -41,8 +41,10 @@ test('로비에서 크리스마스 마을에 들어가 눈덩이를 던지고, �
 
   await page.getByRole('button', { name: '눈덩이 굴리기' }).tap();
   await expect(page.getByRole('button', { name: '눈덩이 더 굴리기' })).toBeVisible();
-  const { spawn } = MAPS.xmas;
-  await walkTo(page, { x: spawn.x - 5, z: spawn.z }, { map: 'xmas' });
+  // 입장 자리가 매번 조금씩 다르므로 선 곳에서 재어, 눈사람을 세울 크기가 되는 3.2m보다 멀리 굴린다
+  const from = await probe(page);
+  if (!from) throw new Error('샌드박스 씬이 없다');
+  await walkTo(page, { x: from.x + 6, z: from.z }, { map: 'xmas' });
   await page.getByRole('button', { name: '눈덩이 내려놓기' }).tap();
   await expect(page.getByRole('button', { name: '눈덩이 굴리기' })).toBeVisible();
 
