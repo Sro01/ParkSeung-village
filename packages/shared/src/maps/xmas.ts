@@ -20,5 +20,6 @@ export const XMAS_MAP: MapDef = {
   portals: [{ to: 'parkseung', at: { x: 30, z: 45 } }],
   houses: [],
   snow: { warm: [{ at: { x: 20, z: 34 }, radius: 4 }] },
+  treats: { fire: { x: 20, z: 34 }, cocoa: { x: 14, z: 34 } },
   surfaces: [{ kind: 'snow', min: { x: 0, z: 0 }, max: { x: 60, z: 48 } }],
 };

@@ -30,6 +30,10 @@ export const PlayerState = schema(
     frozen: t.boolean().default(false),
     /** 이번 방문에서 눈덩이로 사람을 맞힌 횟수 */
     snowHits: t.uint16().default(0),
+    /** 손에 든 간식(TreatKind). 없으면 '' */
+    treat: t.string().default(''),
+    /** 마시멜로는 구워진 정도(0~100), 핫초코는 남은 모금 수 */
+    treatLevel: t.uint8().default(0),
   },
   'PlayerState',
 );

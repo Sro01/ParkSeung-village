@@ -122,6 +122,9 @@ const RATES: Record<MessageType, RateRule> = {
   dropSnow: { burst: 3, perSec: 2 },
   decorateSnowman: { burst: 5, perSec: 3 },
   removeSnowman: { burst: 3, perSec: 1 },
+  takeTreat: { burst: 3, perSec: 1 },
+  eatTreat: { burst: 3, perSec: 2 },
+  stowTreat: { burst: 3, perSec: 2 },
 };
 
 const MAP_LABELS: Record<Exclude<MapId, 'myroom'>, string> = {

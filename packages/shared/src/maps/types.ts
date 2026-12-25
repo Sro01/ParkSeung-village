@@ -293,5 +293,7 @@ export interface MapDef {
   houses: readonly HouseDef[];
   /** 눈 놀이(눈싸움·눈사람)를 하는 맵만. warm = 눈덩이에 맞지 않는 따뜻한 자리 */
   snow?: { warm: readonly { at: Vec2; radius: number }[] };
+  /** 따뜻한 간식이 있는 맵만. fire = 마시멜로를 굽는 모닥불 가운데, cocoa = 핫초코를 받는 자리(통행 칸) */
+  treats?: { fire: Vec2; cocoa: Vec2 };
   surfaces: readonly Surface[];
 }

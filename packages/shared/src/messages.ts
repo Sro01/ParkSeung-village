@@ -11,6 +11,7 @@ import { homeLayoutSchema } from './furniture';
 import { homeStyleSchema } from './homeStyle';
 import { MAPS } from './maps';
 import { snowmanLookSchema } from './snow';
+import { TREAT_KINDS, type TreatKind } from './treats';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
 import type { Outfit, OutfitSlot } from './wardrobe';
@@ -177,6 +178,12 @@ export const clientMessageSchemas = {
   dropSnow: noBody,
   /** 2단 이상인 곁의 눈사람을 꾸민다(누구나) */
   decorateSnowman: z.object({ id: z.string().max(32), look: snowmanLookSchema }),
+  /** 간식이 있는 맵(`MapDef.treats`)에서만: 마시멜로를 불에 대거나 핫초코를 받는다 */
+  takeTreat: z.object({ kind: z.enum(TREAT_KINDS) }),
+  /** 마시멜로는 먹고, 핫초코는 한 모금 마신다 */
+  eatTreat: noBody,
+  /** 들고 있는 간식을 치운다 */
+  stowTreat: noBody,
   /** 만든 사람만: 곁의 눈사람을 치운다 */
   removeSnowman: z.object({ id: z.string().max(32) }),
 } as const;
@@ -244,6 +251,8 @@ export interface ServerMessages {
   };
   /** 눈덩이가 터졌다. target = 맞은 주민의 공개 id(사람이 아니면 ''), froze = 이 한 방으로 눈사람이 됐다 */
   snowHit: { id: number; x: number; y: number; z: number; target: string; froze: boolean };
+  /** 누가 한 입 먹었다. level = 먹기 직전의 `PlayerState.treatLevel` */
+  treatEaten: { from: string; kind: TreatKind; level: number };
   /** 이벤트가 끝났다: 클라이언트는 박승마을로 돌아간다. 남은 연결은 곧 ROOM_CLOSE_EVENT_ENDED로 닫힌다 */
   eventEnded: Record<string, never>;
 }
