@@ -14,7 +14,7 @@ import { Matrix4, Mesh, type Group } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { createBlocker, createBodySight, type Blocker } from './occlusion';
+import { createBlocker, createBodySight, HEADROOM_ROWS, type Blocker } from './occlusion';
 import { MAX_GHOSTS } from './propFader';
 import { PROP_FADES } from './propFades';
 import { canStand } from './sandboxRules';
@@ -41,7 +41,7 @@ function place(m: MapDef, name: string, at: Vec2, rotY = 0): Blocker[] {
 const placeProp = (m: MapDef, p: MapProp) => place(m, p.kind, p.at, p.rotY);
 
 const map = MAPS.parkseung;
-const sight = createBodySight();
+const body = createBodySight();
 const firstOf = (kind: PropKind, m = map) => {
   const p = m.props.find((q) => q.kind === kind);
   if (!p) throw new Error(`${kind}이 없다`);
@@ -56,6 +56,7 @@ function hidden(
   dist = 6.5,
   pitch = 0.32,
   m = map,
+  sight = body,
 ) {
   const ground = groundHeight(m, at);
   const flat = Math.cos(pitch) * dist;
@@ -139,6 +140,16 @@ describe('실제 모델로 잰 가림', () => {
     const arch = firstOf('gate_arch');
     expect(hidden(arch, { x: 10.5, z: 20 }, -EAST)).toBeGreaterThanOrEqual(3);
     expect(hidden(arch, { x: 7, z: 20 }, -EAST, 3, 0.12)).toBe(0);
+  });
+
+  it('마을에 들어서는 자리에서는 등 뒤 입구 아치의 간판이 머리 위를 덮는다. 걸어 나가면 비킨다', () => {
+    const arch = firstOf('gate_arch');
+    const headroom = createBodySight(HEADROOM_ROWS);
+    const over = (x: number) =>
+      hidden(arch, { x, z: map.spawn.z }, -EAST, 6.5, 0.32, map, headroom);
+    expect(hidden(arch, map.spawn, -EAST)).toBeLessThan(3);
+    expect(over(map.spawn.x)).toBeGreaterThanOrEqual(3);
+    expect(over(map.spawn.x + 5)).toBe(0);
   });
 
   it('기둥·가로등·주차된 차 뒤에 서면 가리고, 앞에 서면 가리지 않는다', () => {

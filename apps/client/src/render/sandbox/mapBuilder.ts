@@ -60,7 +60,7 @@ import {
   type Mood,
 } from '../pipeline';
 import { createHousePlates } from './housePlates';
-import { PROP_FADES } from './propFades';
+import { OVERHEAD, PROP_FADES } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
 import {
   blockersOf,
@@ -695,7 +695,8 @@ export async function buildMap(
 
   const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => {
     const parent = batches.portal.includes(prop) ? portalGroup : root;
-    return { parent, blockers: blockersOf(parent, parts), parts };
+    const overhead = OVERHEAD.has(prop.kind);
+    return { parent, blockers: blockersOf(parent, parts), parts, overhead };
   });
 
   const plates =

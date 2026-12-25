@@ -74,3 +74,6 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   fort_flag_red: false,
   fort_flag_green: false,
 };
+
+/** 밑으로 지나다니는 문. 몸을 안 가려도 가로대가 머리 위 화면을 덮으면 옅어진다 */
+export const OVERHEAD: ReadonlySet<PropKind> = new Set(['gate_arch', 'xmas_arch']);

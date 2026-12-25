@@ -45,6 +45,8 @@ export function createBlocker(geometry: BufferGeometry, world: Matrix4): Blocker
 // 머리·가슴·허리·정강이 높이마다 왼쪽·가운데·오른쪽. 몸 반지름(0.25)보다 조금 좁다
 const BODY_ROWS = [1.55, 1.2, 0.8, 0.4] as const;
 const BODY_COLUMNS = [-0.2, 0, 0.2] as const;
+// 머리 바로 위. 이름표가 뜨고 앞길이 보이는 곳이다
+export const HEADROOM_ROWS = [3, 2.3] as const;
 export const BODY_POINTS = BODY_ROWS.length * BODY_COLUMNS.length;
 
 export interface BodySight {
@@ -54,9 +56,9 @@ export interface BodySight {
   hiddenBy(blockers: readonly Blocker[], limit?: number): number;
 }
 
-export function createBodySight(): BodySight {
+export function createBodySight(rows: readonly number[] = BODY_ROWS): BodySight {
   const eye = new Vector3();
-  const points = Array.from({ length: BODY_POINTS }, () => new Vector3());
+  const points = Array.from({ length: rows.length * BODY_COLUMNS.length }, () => new Vector3());
   const ray = new Ray();
   const a = new Vector3();
   const b = new Vector3();
@@ -89,11 +91,11 @@ export function createBodySight(): BodySight {
       const sx = flat > 1e-6 ? dz / flat : 0;
       const sz = flat > 1e-6 ? -dx / flat : 0;
       let i = 0;
-      for (const y of BODY_ROWS)
+      for (const y of rows)
         for (const side of BODY_COLUMNS)
           points[i++]?.set(feet.x + sx * side, feet.y + y, feet.z + sz * side);
     },
-    hiddenBy(blockers, limit = BODY_POINTS) {
+    hiddenBy(blockers, limit = points.length) {
       let hidden = 0;
       for (const p of points) {
         if (blockers.some((blocker) => blocked(p, blocker))) hidden++;

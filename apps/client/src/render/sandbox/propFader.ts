@@ -6,7 +6,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import { createBlocker, createBodySight, type Blocker } from './occlusion';
+import { createBlocker, createBodySight, HEADROOM_ROWS, type Blocker } from './occlusion';
 
 export const FADED_OPACITY = 0.3;
 /** 동시에 반투명할 수 있는 소품 수. 넘치면 되돌아가던 것을 바로 되돌려 자리를 내고, 그래도 없으면 불투명한 채로 둔다 */
@@ -44,6 +44,8 @@ export interface FadeTarget {
   /** 이것이 캐릭터를 가리면 옅어진다 */
   readonly blockers: readonly Blocker[];
   readonly parts: readonly FadePart[];
+  /** 캐릭터의 머리 위를 가려도 옅어진다(밑으로 지나다니는 문) */
+  readonly overhead?: boolean;
 }
 
 export interface PropFader {
@@ -110,12 +112,15 @@ interface Slot {
 /** 카메라와 캐릭터 사이의 소품을 원본 대신 반투명한 유령으로 바꿔 그린다 */
 export function createPropFader(targets: readonly FadeTarget[]): PropFader {
   const sight = createBodySight();
+  const headroom = createBodySight(HEADROOM_ROWS);
   const slots: Slot[] = [];
   const depthOnly = new Map<Material, Material>();
   let sinceJudge = JUDGE_MS;
 
   const hides = (t: FadeTarget, points: number) =>
-    t.parent.visible && sight.hiddenBy(t.blockers, points) >= points;
+    t.parent.visible &&
+    (sight.hiddenBy(t.blockers, points) >= points ||
+      (t.overhead === true && headroom.hiddenBy(t.blockers, points) >= points));
 
   const addGhost = (slot: Slot, target: FadeTarget, part: FadePart, material: Material) => {
     const ghost = new Mesh(part.geometry, material);
@@ -228,6 +233,7 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
       } else if (sinceJudge >= JUDGE_MS) {
         sinceJudge = 0;
         sight.aim(eye, feet);
+        headroom.aim(eye, feet);
         judge();
       }
       const step = ((1 - FADED_OPACITY) * dtMs) / FADE_MS;
