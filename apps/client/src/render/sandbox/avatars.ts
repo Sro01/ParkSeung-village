@@ -5,7 +5,6 @@ import {
   BufferGeometry,
   Frustum,
   Group,
-  InstancedMesh,
   LoopOnce,
   LoopRepeat,
   Matrix4,
@@ -35,7 +34,7 @@ import {
 } from '@psv/shared';
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
-import { createBlobShadow } from '../engine';
+import { createBlobShadows } from '../engine';
 import {
   createSeatMotion,
   type LabelLie,
@@ -711,12 +710,10 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   let disposed = false;
 
   // 그림자는 모든 주민을 InstancedMesh 하나로(지오메트리·재질은 엔진 공용 블롭)
-  const proto = createBlobShadow(BLOB_RADIUS);
   const makeBlobs = (capacity: number) => {
-    const im = new InstancedMesh(proto.geometry, proto.material, capacity);
+    const im = createBlobShadows(capacity);
     im.name = 'AvatarBlobs';
     im.frustumCulled = false;
-    im.renderOrder = -1;
     im.count = 0;
     return im;
   };

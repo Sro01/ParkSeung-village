@@ -1,5 +1,6 @@
 import {
   CanvasTexture,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -162,7 +163,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   };
 }
 
-let blobParts: { geometry: PlaneGeometry; material: MeshBasicMaterial } | null = null;
+let blobParts: {
+  geometry: PlaneGeometry;
+  material: MeshBasicMaterial;
+  instanced: MeshBasicMaterial;
+} | null = null;
 
 function blobShared() {
   if (blobParts) return blobParts;
@@ -189,14 +194,25 @@ function blobShared() {
     ctx.fillRect(0, 0, 64, 64);
     material.alphaMap = new CanvasTexture(canvas);
   }
-  markShared(geometry, material);
-  blobParts = { geometry, material };
+  // 한 재질을 일반 메시와 인스턴스 메시가 같이 쓰면 three가 매 프레임 셰이더 키를 다시 만든다
+  const instanced = material.clone();
+  markShared(geometry, material, instanced);
+  blobParts = { geometry, material, instanced };
   return blobParts;
 }
 
 /** 진짜 그림자가 있으면 블롭은 발밑이 닿은 자리만 짚는다 */
 function setBlobStrength(tier: QualityTier): void {
-  blobShared().material.opacity = tier === 'low' || tier === 'bare' ? 0.38 : 0.2;
+  const { material, instanced } = blobShared();
+  material.opacity = instanced.opacity = tier === 'low' || tier === 'bare' ? 0.38 : 0.2;
+}
+
+/** 여럿의 둥근 그림자를 한 번에 그린다. count와 행렬은 부르는 쪽이 채운다 */
+export function createBlobShadows(capacity: number): InstancedMesh {
+  const { geometry, instanced } = blobShared();
+  const blobs = new InstancedMesh(geometry, instanced, capacity);
+  blobs.renderOrder = -1;
+  return blobs;
 }
 
 /** 바닥에 까는 둥근 그림자. 지오메트리·재질은 모든 블롭이 공유하므로 disposeObject가 건너뛴다. */
