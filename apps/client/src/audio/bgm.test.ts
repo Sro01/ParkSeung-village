@@ -7,6 +7,9 @@ const CAROL = 'blob:carol';
 class FakeAudio {
   static all: FakeAudio[] = [];
   static blocked = false;
+  /** play()의 답이 오기까지 걸리는 시간 */
+  static delayMs = 0;
+  level: { value: number } | null = null;
   paused = true;
   loop = false;
   preload = '';
@@ -18,7 +21,8 @@ class FakeAudio {
     if (FakeAudio.blocked && this.src !== VILLAGE)
       return Promise.reject(new DOMException('막힘', 'NotAllowedError'));
     this.paused = false;
-    return Promise.resolve();
+    const { delayMs } = FakeAudio;
+    return delayMs ? new Promise<void>((done) => setTimeout(done, delayMs)) : Promise.resolve();
   }
   pause() {
     this.paused = true;
@@ -42,8 +46,13 @@ class FakeContext {
     };
     return { gain, connect: (to: unknown) => to, disconnect: () => undefined };
   }
-  createMediaElementSource() {
-    return { connect: (to: unknown) => to };
+  createMediaElementSource(el: FakeAudio) {
+    return {
+      connect: (to: { gain: { value: number } }) => {
+        el.level = to.gain;
+        return to;
+      },
+    };
   }
 }
 
@@ -55,6 +64,16 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 const fadeOut = () => vi.advanceTimersByTimeAsync(1300);
 const tap = () => window.dispatchEvent(new Event('pointerdown'));
 const playing = () => FakeAudio.all.filter((a) => !a.paused).map((a) => a.src);
+const audible = () => FakeAudio.all.filter((a) => !a.paused && a.level?.value).map((a) => a.src);
+/** 새로고침 자동 복귀: 첫 터치 전에 이미 크리스마스 맵이다 */
+const reloadInXmas = async () => {
+  audio.stopBgm();
+  await fadeOut();
+  vi.resetModules();
+  FakeAudio.all = [];
+  audio = await import('./audio');
+  audio.playBgm('carol');
+};
 const setHidden = (value: boolean) => {
   hidden = value;
   document.dispatchEvent(new Event('visibilitychange'));
@@ -65,6 +84,7 @@ beforeEach(async () => {
   vi.resetModules();
   FakeAudio.all = [];
   FakeAudio.blocked = false;
+  FakeAudio.delayMs = 0;
   hidden = false;
   fetchMock.mockReset().mockImplementation(() => Promise.resolve(new Response('carol')));
   vi.stubGlobal('Audio', FakeAudio);
@@ -181,5 +201,48 @@ describe('맵 전용 배경음악', () => {
     setHidden(false);
     await settle();
     expect(playing()).toEqual([CAROL]);
+  });
+
+  it.each([
+    ['carol', 'village', CAROL],
+    ['village', 'carol', VILLAGE],
+  ] as const)('%s이 멈추기 직전에 돌아와도 그 곡만 이어진다', async (back, away, src) => {
+    audio.playBgm(back);
+    await fadeOut();
+    audio.playBgm(away);
+    await vi.advanceTimersByTimeAsync(1195);
+    FakeAudio.delayMs = 20;
+    audio.playBgm(back);
+    await fadeOut();
+    expect(audible()).toEqual([src]);
+    expect(playing()).toEqual([src]);
+  });
+
+  it('크리스마스 맵에서 첫 터치를 하면 받는 동안 원래 곡이 나오다가 캐럴로 넘어간다', async () => {
+    let arrive = (_: Response) => {};
+    fetchMock.mockImplementation(() => new Promise((done) => (arrive = done)));
+    await reloadInXmas();
+    tap();
+    await settle();
+    expect(audible()).toEqual([VILLAGE]);
+    arrive(new Response('carol'));
+    await fadeOut();
+    expect(playing()).toEqual([CAROL]);
+    expect(audible()).toEqual([CAROL]);
+  });
+
+  it('첫 터치 뒤 캐럴이 먼저 도착해 막혀도 원래 곡이 나오고 다음 터치에 넘어간다', async () => {
+    await reloadInXmas();
+    FakeAudio.blocked = true;
+    FakeAudio.delayMs = 500;
+    tap();
+    await fadeOut();
+    expect(audible()).toEqual([VILLAGE]);
+    FakeAudio.blocked = false;
+    tap();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(playing()).toEqual([CAROL]);
+    expect(audible()).toEqual([CAROL]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
