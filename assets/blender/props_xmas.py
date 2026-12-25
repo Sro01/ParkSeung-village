@@ -403,20 +403,43 @@ def build_pond_lights(k):
             k.spark((x, y, 0.36), 0.085)
 
 
+def script_letters(part, text, size, center, y, color, offset=0.0, resolution=2):
+    """필기체 글자판. 앞뒤 어디서 봐도 바로 읽히게 y만큼 띄운 두 장을 등지고 세운다."""
+    curve = bpy.data.curves.new(text, "FONT")
+    curve.body, curve.size, curve.offset, curve.resolution_u = text, size, offset, resolution
+    curve.font = bpy.data.fonts.load(os.path.join(P.HERE, "fonts", "Pacifico-Regular.ttf"), check_existing=True)
+    obj = bpy.data.objects.new(text, curve)
+    bpy.context.collection.objects.link(obj)
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(obj)
+    xs = [v.co.x for v in mesh.vertices]
+    mid = (min(xs) + max(xs)) / 2
+    faces = [tuple(f.vertices) for f in mesh.polygons]
+    for s in (1, -1):
+        part.poly([(center[0] + s * (v.co.x - mid), center[1] - s * y, center[2] + v.co.y) for v in mesh.vertices], faces, color)
+    bpy.data.meshes.remove(mesh)
+
+
 def build_xmas_arch(k):
+    """지팡이 사탕 기둥 위로 전구 아치를 두르고 그 안에 네온 필기체를 건 입구."""
     p = k.body
     for x in (-2.5, 2.5):
         p.box((0.85, 0.85, 0.3), (x, 0, 0.15), "snow", taper=0.8)
         stripes(p, x, 0, 0.25, 4.25, 0.2, 10)
-        p.sphere(0.27, (x, 0, 4.4), "xgold", subdiv=1, smooth=True)
         wreath(p, x, -0.27, 2.2, 0.3)
-    quads = P.framed_panel(p, 5.0, 1.3, 0.4, (0.16, 0.12), (0, 0, 3.55), "xgold", "xred_dark")
-    k.face("xmas_arch_sign", "XmasArchSign", quads)
-    snow_cap(p, 5.1, 0.55, (0, 0, 4.2), 0.2)
-    star(p, (0, 0, 4.55), 0.3, thick=0.1)
-    for y in (-0.25, 0.25):
-        for z in (2.96, 4.14):
-            k.spark_line((-2.4, y, z), (2.4, y, z), 16, 0.07)
+    arch = [V((-2.5 * math.cos(math.pi * i / 16), 0, 4.2 + 1.75 * math.sin(math.pi * i / 16))) for i in range(17)]
+    for a, b in zip(arch, arch[1:]):
+        p.beam(a, b, 0.2, "fir")
+        for y in (-0.14, 0.14):
+            k.bulb_line(a + V((0, y, 0)), b + V((0, y, 0)), 2, 0.085)
+    p.beam((-2.4, 0, 3.26), (2.4, 0, 3.26), 0.09, "xgold")
+    for x, z in ((-1.0, 5.3), (0.55, 5.0)):
+        wire(p, [(x, 0, z), (x, 0, 4.2 + 1.75 * math.sqrt(1 - (x / 2.5) ** 2))])
+    for text, size, z in (("Merry", 1.75, 4.58), ("Christmas", 1.85, 3.31)):
+        script_letters(p, text, size, (0, 0, z), 0.05, "xred_dark", offset=0.035, resolution=1)
+        script_letters(k.glow, text, size, (0, 0, z), 0.09, "#ffe7a8")
+    star(k.glow, (0, 0, 6.2), 0.42, thick=0.12)
 
 
 # ---------- 오두막 ----------
@@ -861,8 +884,8 @@ def build_all(mats):
         "snowman_kid": lambda k: snowman(k.body, [(0.36, 0.28), (0.25, 0.77)], "xgold", "cat", 0.7),
         "dress_up_cart": build_dress_up_cart, "snow_drift": build_snow_drift,
         "reindeer": build_reindeer, "firewood": build_firewood,
-        "snow_pine_l": lambda k: build_pine(k, 7.0, 1.75, 4, 8, 11),
-        "snow_pine_m": lambda k: build_pine(k, 5.0, 1.3, 3, 8, 23),
+        "snow_pine_l": lambda k: build_pine(k, 7.0, 1.75, 4, 7, 11),
+        "snow_pine_m": lambda k: build_pine(k, 5.0, 1.3, 3, 7, 23),
         "snow_pine_s": lambda k: build_pine(k, 2.6, 0.8, 3, 8, 37),
         "lamp": build_lamp, "bench": build_bench, "fence": build_fence,
         "sign_parkseung": lambda k: (
