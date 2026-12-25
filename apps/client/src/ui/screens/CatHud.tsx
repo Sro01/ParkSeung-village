@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { finishPatMash, takeCatToasts, useCatStore } from '@/store/cat';
+import { useSnowStore } from '@/store/snow';
 import { toast } from '@/ui/components/Toast';
 import { AffinityToast, GainPop } from './AffinityToast';
 import { ChaseBanner } from './ChaseBanner';
@@ -52,8 +53,9 @@ function CatToasts() {
   useEffect(() => {
     if (count === 0 || mashing) return;
     // 위쪽은 씅코인 칩과 카드 자리라 아래 가운데에 띄운다. 조이스틱을 막지 않게 터치는 통과시킨다
-    for (const t of takeCatToasts())
-      toast(t.text, { position: 'bottom-center', style: { pointerEvents: 'none' } });
+    // 눈 놀이 맵에서는 그 자리까지 눈 버튼이 와서 왼쪽으로 비킨다
+    const position = useSnowStore.getState().status ? 'bottom-left' : 'bottom-center';
+    for (const t of takeCatToasts()) toast(t.text, { position, style: { pointerEvents: 'none' } });
   }, [count, mashing]);
   return null;
 }

@@ -33,7 +33,6 @@ interface Ball {
 
 export interface Snowballs {
   readonly mesh: InstancedMesh;
-  readonly flying: boolean;
   /** 이 길로 던지면 sec초 동안 벽·소품에 막히지 않는지 */
   reaches(body: Vec2, path: SnowballPath, sec: number): boolean;
   /** 내 손에서 바로 나간다 */
@@ -77,9 +76,6 @@ export function createSnowballs(
 
   return {
     mesh,
-    get flying() {
-      return balls.length > 0;
-    },
     reaches: (body, path, sec) => flightEnd(map, obstacles, body, path).t >= sec,
     throwMine(body, path, startedAt) {
       const end = flightEnd(map, obstacles, body, path);

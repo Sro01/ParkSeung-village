@@ -20,16 +20,16 @@ const SURFACE_COLORS: Record<SurfaceKind, string> = {
   dirt: '#957f5d',
   slope: '#7a9c6c',
   parking: '#575e76',
-  snow: '#e6eef8',
-  // 눈·소품 칸이 모두 푸른 기라 길만 따뜻한 색으로 가른다
-  snowPath: '#dcc7a0',
-  ice: '#a9d3ee',
+  // 눈 놀이 맵은 밤이라 지도가 화면에서 가장 밝지 않게 남색으로 깔고, 길만 따뜻한 색으로 가른다
+  snow: '#2c3b5e',
+  snowPath: '#7d6d58',
+  ice: '#3f7396',
 };
 const BASE_COLOR = '#5f9a63';
 const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';
-// 소품이 빽빽한 눈밭에서 어두운 칸이 길과 표시를 덮지 않게 옅게 칠한다
-const SNOW_BLOCKED_COLOR = 'rgba(62, 92, 138, 0.38)';
-const TREE_COLOR = '#1f8a57';
+// 소품이 빽빽한 눈밭에서 막힌 칸이 길과 표시를 덮지 않게 옅게 칠한다
+const SNOW_BLOCKED_COLOR = 'rgba(12, 18, 38, 0.5)';
+const TREE_COLOR = '#35b377';
 const FIRE_COLOR = '#ff8a2b';
 const OUTLINE = 'rgba(18, 22, 36, 0.9)';
 const ENTRANCE_COLOR = '#ffc93c';
