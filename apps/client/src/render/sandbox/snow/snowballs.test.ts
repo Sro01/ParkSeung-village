@@ -18,8 +18,9 @@ const FRAME_MS = 1000 / 60;
 
 function setup() {
   const bursts = vi.fn<(at: Vec2) => void>();
-  const puffs = { burst: vi.fn() } as unknown as SnowPuffs;
-  return { balls: createSnowballs(map, puffs, bursts), bursts };
+  const puff = vi.fn();
+  const puffs = { burst: puff } as unknown as SnowPuffs;
+  return { balls: createSnowballs(map, puffs, bursts), bursts, puff };
 }
 
 /** 화면에 보이는 눈덩이 수 */
@@ -115,4 +116,48 @@ describe('터진 뒤 늦게 온 알림', () => {
 
 test('가장 오래 나는 던지기도 상한을 정한 시간(2.2초)보다 짧다', () => {
   expect(longThrows(1)[0]!.sec).toBeLessThan(2.2);
+});
+
+describe('탭을 가렸다가 돌아왔을 때', () => {
+  const throwers = longThrows(4);
+  const EVERY_MS = 950;
+  /** from부터 40초쯤 화면은 멈추고 소켓만 받는 동안 네 명이 계속 던진다. 마지막 던지기 0.5초 뒤에 돌아온다 */
+  const hide = (balls: Snowballs, from = 0) => {
+    let now = from;
+    for (let id = 100; id < 100 + 42 * throwers.length; now += EVERY_MS)
+      for (const { path } of throwers)
+        balls.thrown({ id: id++, from: 'other', ...path }, false, now);
+    const back = now - EVERY_MS + 500;
+    const flying = throwers.flatMap(({ sec }) =>
+      [500, 500 + EVERY_MS, 500 + EVERY_MS * 2].filter((flown) => flown < sec * 1000),
+    ).length;
+    return { back, flying };
+  };
+
+  test('그동안 떨어진 것은 소리·가루 없이 빠지고, 날고 있던 것은 끝까지 날아 한 번씩 터진다', () => {
+    const { balls, bursts, puff } = setup();
+    const { back, flying } = hide(balls);
+    balls.update(FRAME_MS, back, []);
+    expect(bursts).not.toHaveBeenCalled();
+    expect(puff).not.toHaveBeenCalled();
+    expect(shown(balls)).toBe(flying);
+    for (let now = back; now < back + 3_000; now += FRAME_MS) balls.update(FRAME_MS, now, []);
+    expect([bursts.mock.calls.length, shown(balls)]).toEqual([flying, 0]);
+  });
+
+  test('가리기 직전에 던진 내 공도 조용히 빠지고, 돌아와 던진 것은 바로 날아 짝지어진다', () => {
+    const { balls, bursts } = setup();
+    const { at, path } = throwers[0]!;
+    balls.throwMine(at, path, 0);
+    balls.update(FRAME_MS, 100, []);
+    const { back, flying } = hide(balls, 100);
+    balls.update(FRAME_MS, back, []);
+    balls.throwMine(at, path, back);
+    balls.thrown({ id: 9_999, from: 'me', ...path }, true, back + 50);
+    balls.update(FRAME_MS, back + 50, []);
+    expect(shown(balls)).toBe(flying + 1);
+    expect(bursts).not.toHaveBeenCalled();
+    balls.hit({ id: 9_999, x: 1, y: 1, z: 1, target: 'other', froze: false });
+    expect([bursts.mock.calls.length, shown(balls)]).toEqual([1, flying + 1]);
+  });
 });
