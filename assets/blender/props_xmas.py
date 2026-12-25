@@ -31,7 +31,7 @@ P.COL.update({
     "log": "#9c6540", "log_light": "#b87c4e", "log_dark": "#6e4630", "cut": "#dcb27c",
     "warm": "#ffd27a", "cream": "#fff1d6", "coal": "#26262c", "cocoa": "#5a2f1b",
 })
-WARM = "#ffd27a"  # 큰 줄기 전구는 모두 이 색, 여러 색은 트리·오두막·마당 나무에만
+WARM = "#ffd27a"  # 아치·창틀·가로등 전구. 머리 위 줄과 나무는 BULBS로 섞는다
 BULBS = ["#ffd56b", "#ff5a4d", "#58d68d", "#5ab8ff", "#ff8be0"]
 
 
@@ -284,7 +284,7 @@ def build_light_string(k):
     wire(k.body, [(x, 0, sag(x)) for x in [-3.5 + 7 * i / 8 for i in range(9)]])
     for i in range(15):
         x = -3.5 + 7 * (i + 0.5) / 15
-        k.bulb((x, 0, sag(x) - 0.12), 0.1, WARM)
+        k.bulb((x, 0, sag(x) - 0.12), 0.1)
 
 
 def build_light_canopy(k):
@@ -302,7 +302,7 @@ def build_light_canopy(k):
         wire(k.body, [line(i / 9) for i in range(10)])
         n = 21
         for i in range(n):
-            k.bulb(line((i + 0.5) / n) - V((0, 0, 0.13)), 0.115, WARM)
+            k.bulb(line((i + 0.5) / n) - V((0, 0, 0.13)), 0.115)
 
 
 def build_light_arch(k):
