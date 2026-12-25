@@ -269,7 +269,8 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           writeMatrix(values.staticMatrix, shadowMatrix(staticCamera, matrix));
           values.texel[0] = 1 / w;
           values.texel[1] = 1 / h;
-          values.shadow[0] = Math.max(wide / w, tall / h) * 1.6;
+          // 한 칸 넘게 밀면 얇은 처마의 그림자가 빗살로 지워진다
+          values.shadow[0] = Math.max(wide / w, tall / h) * 0.65;
         }
       }
 
