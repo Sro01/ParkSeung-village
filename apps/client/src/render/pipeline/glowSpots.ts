@@ -24,9 +24,13 @@ function islands(
   const join = (a: number, b: number) => {
     parent[find(a)] = find(b);
   };
-  const at = new Map<string, number>();
+  // 세 좌표를 17비트씩 수 하나로 묶는다(문자열로 묶으면 맵을 열 때 눈에 띄게 멈춘다)
+  const cell = (v: number) => Math.round(v / unit) + 65536;
+  const at = new Map<number, number>();
   for (let i = 0; i < n; i++) {
-    const key = [0, 1, 2].map((k) => Math.round((pos[i * 3 + k] ?? 0) / unit)).join();
+    const key =
+      (cell(pos[i * 3] ?? 0) * 131072 + cell(pos[i * 3 + 1] ?? 0)) * 131072 +
+      cell(pos[i * 3 + 2] ?? 0);
     const first = at.get(key);
     if (first === undefined) at.set(key, i);
     else join(i, first);

@@ -104,7 +104,8 @@ export interface MapView {
   dispose(): void;
 }
 
-const OUTSIDE_MARGIN = 160;
+// 안개가 다 덮는 거리보다 넓어야 멀리서 땅끝이 보이지 않는다(반전 연출의 안개는 420m까지)
+const OUTSIDE_MARGIN = 450;
 const OUTSIDE_Y = -0.04;
 const LINE_LIFT = 0.012;
 const PHOTO_URL = '/images/seungjil-billboard.webp';
@@ -336,8 +337,10 @@ function mergeLayer(
   layer: PropLayer,
   material: Material,
 ): Mesh | null {
-  const cache = new Map<string, BodyData[]>();
-  const parts: { data: BodyData; m: Matrix4 }[] = [];
+  // 전구 가운데는 소품 종류마다 한 번만 찾고 자리마다 옮긴다
+  type Part = BodyData & { centers: Float32Array | null };
+  const cache = new Map<string, Part[]>();
+  const parts: { data: Part; m: Matrix4 }[] = [];
   for (const p of props) {
     let list = cache.get(p.kind);
     if (!list) {
@@ -346,6 +349,10 @@ function mergeLayer(
         ? childMeshes(node)
             .filter((c) => layerOf(c) === layer)
             .map(bodyData)
+            .map((d) => ({
+              ...d,
+              centers: layer === '_body' ? null : islandCenters(d.pos, d.index, 0.002, BULB_MAX),
+            }))
         : [];
       cache.set(p.kind, list);
     }
@@ -359,6 +366,7 @@ function mergeLayer(
   const pos = new Float32Array(vertexCount * 3);
   const nor = new Float32Array(vertexCount * 3);
   const col = new Float32Array(vertexCount * 4);
+  const centers = layer === '_body' ? null : new Float32Array(vertexCount * 3);
   const index = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const t = new Vector3();
   const nm = new Matrix3();
@@ -375,6 +383,10 @@ function mergeLayer(
         .applyMatrix3(nm)
         .normalize()
         .toArray(nor, (vo + i) * 3);
+      if (centers && data.centers)
+        t.fromArray(data.centers, i * 3)
+          .applyMatrix4(m)
+          .toArray(centers, (vo + i) * 3);
     }
     col.set(data.col, vo * 4);
     for (let k = 0; k < data.index.length; k++) index[io + k] = (data.index[k] ?? 0) + vo;
@@ -389,8 +401,7 @@ function mergeLayer(
     'color',
     new BufferAttribute(layer === '_twinkle' ? col : dropAlpha(col), layer === '_twinkle' ? 4 : 3),
   );
-  if (layer !== '_body')
-    g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 0.002, BULB_MAX), 3));
+  if (centers) g.setAttribute('center', new BufferAttribute(centers, 3));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();
   const mesh = new Mesh(g, material);
@@ -588,6 +599,9 @@ function markerMaterial(color: string): MeshBasicMaterial {
 
 // ---------- 조립 ----------
 
+/** 맵 짓기를 여러 조각으로 나눠 불러오는 화면과 입력이 오래 멈추지 않게 한다 */
+const breathe = () => new Promise<void>((done) => setTimeout(done));
+
 export async function buildMap(
   engine: Engine,
   map: MapDef,
@@ -613,7 +627,9 @@ export async function buildMap(
   root.name = `Map_${map.id}`;
   // 낮 맵은 번짐이 없어 자리를 찾지 않는다
   const glows = mood.glow.halo > 0 ? mapGlowSpots(gltf, map) : [];
+  await breathe();
   root.add(createSkyDome(), buildGround(map, mood, glows));
+  await breathe();
   markStatic(root);
 
   // 모든 소품 몸통이 같이 쓰는 재질: 흰색 × 버텍스 컬러(Lambert가 폰에서 Standard보다 싸다)
@@ -635,6 +651,7 @@ export async function buildMap(
     const props = layer === '_body' ? batches.merged : [...batches.merged, ...steady];
     const merged = mergeLayer(gltf, map, props, layer, layers[layer]);
     if (merged) root.add(merged);
+    await breathe();
   }
   for (const b of batches.instanced)
     root.add(
@@ -693,6 +710,7 @@ export async function buildMap(
   portalGroup.visible = false;
   root.add(portalGroup);
 
+  await breathe();
   const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => {
     const parent = batches.portal.includes(prop) ? portalGroup : root;
     const overhead = OVERHEAD.has(prop.kind);

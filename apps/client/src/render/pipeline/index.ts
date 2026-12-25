@@ -8,6 +8,7 @@ export {
   type Lamp,
   type Mood,
 } from './mood';
+export { LIGHT_PARS } from './chunks';
 export { withStandaloneLight } from './applyMood';
 export { createGroundMaterial, PLAIN_KIND, SURFACE_COLORS } from './ground';
 export { KIND_INDEX, type ContactRect } from './surfaceMap';
