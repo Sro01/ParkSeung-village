@@ -1,10 +1,8 @@
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 5180);
 const baseURL = `http://localhost:${port}`;
-// 방·마을 e2e(lobby.spec)가 붙는 실제 서버. DB는 임시 경로라 저장소를 건드리지 않는다
+// 방·마을 e2e(lobby.spec)가 붙는 실제 서버. DB는 메모리에만 둔다: 시험의 playerId가 고정이라 남아 있으면 지난 실행에서 산 옷이 합쳐진다
 const serverPort = Number(process.env.E2E_SERVER_PORT ?? 2571);
 const serverURL = `http://localhost:${serverPort}`;
 
@@ -55,7 +53,7 @@ export default defineConfig({
       env: {
         PORT: String(serverPort),
         XMAS_ENDS_AT: xmasEndsAt,
-        DB_PATH: join(tmpdir(), `psv-e2e-${serverPort}`, 'e2e.sqlite'),
+        DB_PATH: ':memory:',
       },
     },
   ],
