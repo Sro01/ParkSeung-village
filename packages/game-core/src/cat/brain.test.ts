@@ -192,8 +192,10 @@ describe('산책·덜 가만히 있기', () => {
     expect(movingShare(grumpyStreetDay)).toBeLessThanOrEqual(0.3);
   });
 
-  test('(d) 101동에서도 다른 자리로 산책 간다', () => {
-    const m = MAPS.dong101;
+  test.each([
+    ['101동', MAPS.dong101],
+    ['크리스마스 마을', MAPS.xmas],
+  ])('(d) %s에서도 다른 자리로 산책 간다', (_, m) => {
     expect(
       visitedFarSpots(
         m,
