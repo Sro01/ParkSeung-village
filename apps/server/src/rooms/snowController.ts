@@ -269,7 +269,7 @@ export class SnowController {
     if (!member || player.roll === 0) return;
     const maker = { playerId: member.playerId, nickname: player.nickname };
     const { snowmen } = this.#port.state;
-    const below = stackTarget(snowmen.values(), player);
+    const below = stackTarget(this.#map, snowmen.values(), player);
     if (below) {
       below.balls.push(stackedRadius([...below.balls], player.roll));
       const makers = this.#makers.get(below.id) ?? [];

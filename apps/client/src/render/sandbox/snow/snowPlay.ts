@@ -359,7 +359,7 @@ export function createSnowPlay(
       sample.rolling = roll > 0;
       sample.canThrow = free && roll === 0 && !isWarm(map, self.pose);
       sample.canRoll = free && !self.chased;
-      sample.stackable = roll > 0 && stackTarget(snowmen.list, self.pose) !== null;
+      sample.stackable = roll > 0 && stackTarget(map, snowmen.list, self.pose) !== null;
       sample.snowman = free && roll === 0 ? reachable(self.pose) : null;
       sample.hits = p?.snowHits ?? 0;
       sample.struck = struck;
