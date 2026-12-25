@@ -154,6 +154,7 @@ const CHASED_PORTAL_HINT = '이장님이 따라와서 못 가요';
 const PORTAL_LABELS: Readonly<Record<PortalMap, string>> = {
   dong101: '101동 앞마당으로',
   parkseung: '박승마을로',
+  xmas: '크리스마스 마을로',
 };
 // 버튼 이름표 폭에 한 줄로 들어가는 닉네임 길이
 const HOUSE_NAME_MAX = 6;

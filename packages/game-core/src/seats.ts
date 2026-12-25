@@ -51,7 +51,7 @@ export function homeSeats(layout: Layout): SeatSpot[] {
   });
 }
 
-function propArea({ kind, at, rotY }: MapProp): Cells {
+export function propArea({ kind, at, rotY }: MapProp): Cells {
   const { w, d } = PROP_FOOTPRINTS[kind];
   const a = toWorld(at, rotY, { x: -w / 2, z: -d / 2 });
   const b = toWorld(at, rotY, { x: w / 2, z: d / 2 });

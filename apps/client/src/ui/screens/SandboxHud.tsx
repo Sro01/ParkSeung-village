@@ -279,6 +279,7 @@ const TRAVEL_TEXT = {
   dong101: '101동 앞마당으로 가는 중…',
   parkseung: '박승마을로 가는 중…',
   myroom: '집에 들어가는 중…',
+  xmas: '크리스마스 마을로 가는 중…',
 } as const;
 
 function SceneNotice() {

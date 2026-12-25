@@ -53,8 +53,49 @@ export const DONG101_PROP_KINDS = [
 ] as const;
 export type Dong101PropKind = (typeof DONG101_PROP_KINDS)[number];
 
+export const XMAS_PROP_KINDS = [
+  'xmas_tree',
+  'gift_pile',
+  'santa_sled',
+  'candy_cane',
+  'light_string',
+  'light_canopy',
+  'light_arch',
+  'light_deer',
+  'light_star',
+  'light_snowflake',
+  'light_gift',
+  'pond_lights',
+  'xmas_arch',
+  'cabin',
+  'campfire',
+  'log_seat',
+  'stump_seat',
+  'cocoa_stand',
+  'snow_wall_low',
+  'snow_wall_high',
+  'fort_flag_red',
+  'fort_flag_green',
+  'snowman_dad',
+  'snowman_mom',
+  'snowman_kid',
+  'dress_up_cart',
+  'snow_drift',
+  'reindeer',
+  'firewood',
+  'snow_pine_l',
+  'snow_pine_m',
+  'snow_pine_s',
+  'snow_pine_lit',
+  'lamp',
+  'bench',
+  'fence',
+  'sign_parkseung',
+] as const;
+export type XmasPropKind = (typeof XMAS_PROP_KINDS)[number];
+
 /** 3D 소품 glb의 노드 이름과 1:1. */
-export type PropKind = ParkseungPropKind | Dong101PropKind;
+export type PropKind = ParkseungPropKind | Dong101PropKind | XmasPropKind;
 
 /**
  * 소품 크기(m). w는 모델 로컬 X(좌우), d는 로컬 Z(앞뒤), h는 높이. 원점은 바닥 중앙(맵에서 y = groundHeight(map, at)), 앞면은 로컬 +Z.
@@ -182,6 +223,76 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   exercise_twister: { w: 1.5, d: 1, h: 1.6, walkable: false, label: '야외 운동기구: 허리 돌리기' },
   exercise_pullup: { w: 1.5, d: 1, h: 2.4, walkable: false, label: '야외 운동기구: 철봉' },
   sign_parkseung: { w: 1.2, d: 0.3, h: 2.2, walkable: false, label: '"박승마을 ←" 표지판' },
+  xmas_tree: { w: 6, d: 6, h: 10, walkable: false, label: '광장의 큰 트리(전구·방울·별·선물)' },
+  gift_pile: { w: 2, d: 1, h: 1.2, walkable: false, label: '선물 상자 더미' },
+  santa_sled: { w: 2, d: 4.6, h: 2.2, walkable: false, label: '산타 썰매와 선물 자루' },
+  candy_cane: { w: 0.4, d: 0.4, h: 2.3, walkable: false, label: '큰 사탕 지팡이' },
+  light_string: {
+    w: 7.4,
+    d: 0.4,
+    h: 5,
+    walkable: true,
+    label: '기둥 둘 사이 꼬마전구 줄. 기둥(로컬 x ±3.5) 칸은 맵이 따로 막는다',
+  },
+  light_canopy: {
+    w: 9,
+    d: 9,
+    h: 8.6,
+    walkable: true,
+    label:
+      '큰 트리 꼭대기에서 기둥 3개로 늘어지는 전구 줄. 원점은 트리에서 앞으로 5m. 기둥 칸은 맵이 따로 막는다',
+  },
+  light_arch: {
+    w: 5.4,
+    d: 0.4,
+    h: 5.4,
+    walkable: true,
+    label: '전구 아치. 기둥(로컬 x ±2.5) 칸은 맵이 따로 막는다',
+  },
+  light_deer: { w: 1, d: 2, h: 2.2, walkable: false, label: '전구로 만든 사슴(머리가 로컬 +Z)' },
+  light_star: { w: 2.6, d: 0.6, h: 2.9, walkable: false, label: '전구로 만든 큰 별' },
+  light_snowflake: { w: 2.6, d: 0.6, h: 2.9, walkable: false, label: '전구로 만든 큰 눈꽃' },
+  light_gift: { w: 1, d: 1, h: 1.2, walkable: false, label: '빛나는 선물 상자' },
+  pond_lights: { w: 13, d: 10, h: 0.5, walkable: true, label: '언 연못 둘레의 낮은 전구' },
+  xmas_arch: {
+    w: 6,
+    d: 1,
+    h: 4.8,
+    walkable: true,
+    label: '"크리스마스 마을" 입구 아치(양면). 기둥(로컬 x ±2.5) 칸은 맵이 따로 막는다',
+  },
+  cabin: { w: 6, d: 5, h: 5.4, walkable: false, label: '눈 덮인 통나무 오두막' },
+  campfire: { w: 2, d: 2, h: 1.6, walkable: false, label: '돌을 두른 큰 모닥불' },
+  log_seat: { w: 2, d: 0.6, h: 0.46, walkable: false, label: '통나무 의자(2인)' },
+  stump_seat: { w: 0.7, d: 0.7, h: 0.46, walkable: false, label: '그루터기 의자(1인)' },
+  cocoa_stand: {
+    w: 4,
+    d: 2,
+    h: 3.4,
+    walkable: false,
+    label: '핫초코 가판대(줄무늬 천막, 냄비, 머그컵)',
+  },
+  snow_wall_low: { w: 3, d: 1, h: 1.1, walkable: false, label: '눈 요새 낮은 벽(머리가 보임)' },
+  snow_wall_high: { w: 3, d: 1, h: 1.9, walkable: false, label: '눈 요새 높은 벽(키를 가림)' },
+  fort_flag_red: { w: 0.6, d: 0.6, h: 3.4, walkable: false, label: '눈 요새 빨간 깃발' },
+  fort_flag_green: { w: 0.6, d: 0.6, h: 3.4, walkable: false, label: '눈 요새 초록 깃발' },
+  snowman_dad: { w: 1, d: 1, h: 2.2, walkable: false, label: '본보기 눈사람(신사 모자)' },
+  snowman_mom: { w: 1, d: 1, h: 2.2, walkable: false, label: '본보기 눈사람(산타 모자)' },
+  snowman_kid: { w: 0.8, d: 0.8, h: 1.2, walkable: false, label: '본보기 꼬마 눈사람(고양이 귀)' },
+  dress_up_cart: {
+    w: 2,
+    d: 1,
+    h: 1.5,
+    walkable: false,
+    label: '눈사람 꾸미기 수레(모자·목도리·당근·나뭇가지)',
+  },
+  snow_drift: { w: 2, d: 1, h: 0.5, walkable: false, label: '눈 더미' },
+  reindeer: { w: 1, d: 2, h: 2, walkable: false, label: '순록(머리가 로컬 +Z)' },
+  firewood: { w: 2, d: 1, h: 1.1, walkable: false, label: '눈 덮인 장작더미' },
+  snow_pine_l: { w: 3, d: 3, h: 7, walkable: false, label: '눈 덮인 침엽수(큰 것)' },
+  snow_pine_m: { w: 2, d: 2, h: 5, walkable: false, label: '눈 덮인 침엽수(중간)' },
+  snow_pine_s: { w: 1, d: 1, h: 2.6, walkable: false, label: '눈 덮인 침엽수(작은 것)' },
+  snow_pine_lit: { w: 2, d: 2, h: 5, walkable: false, label: '전구를 감은 침엽수' },
 };
 
 export interface PropSeat {
@@ -200,6 +311,11 @@ export const PROP_SEATS: Partial<Readonly<Record<PropKind, readonly PropSeat[]>>
     { x: -0.5, z: 0.05, y: 0.48, pose: 'sit' },
     { x: 0.5, z: 0.05, y: 0.48, pose: 'sit' },
   ],
+  log_seat: [
+    { x: -0.5, z: 0, y: 0.46, pose: 'sit' },
+    { x: 0.5, z: 0, y: 0.46, pose: 'sit' },
+  ],
+  stump_seat: [{ x: 0, z: 0, y: 0.46, pose: 'sit' }],
   swing: [
     { x: -0.9, z: 0, y: 0.505, pose: 'swing' },
     { x: 0.9, z: 0, y: 0.505, pose: 'swing' },
@@ -228,6 +344,9 @@ export const SURFACE_KINDS = [
   'dirt',
   'slope',
   'parking',
+  'snow',
+  'snowPath',
+  'ice',
 ] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
@@ -281,8 +400,13 @@ export interface MapDef {
     to: PortalMap;
     at: Vec2;
     /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
+    /** 이벤트 동안에만 열리는 포털. 반전 여부와는 무관하다 */ event?: true;
   }[];
   /** 분양하는 집. 인덱스 = 집 번호. 없는 맵은 [] */
   houses: readonly HouseDef[];
+  /** 눈 놀이(눈싸움·눈사람)를 하는 맵만. warm = 눈덩이에 맞지 않는 따뜻한 자리 */
+  snow?: { warm: readonly { at: Vec2; radius: number }[] };
+  /** 따뜻한 간식이 있는 맵만. fire = 마시멜로를 굽는 모닥불 가운데, cocoa = 핫초코를 받는 자리(통행 칸) */
+  treats?: { fire: Vec2; cocoa: Vec2 };
   surfaces: readonly Surface[];
 }

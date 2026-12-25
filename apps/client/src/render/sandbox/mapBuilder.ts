@@ -99,6 +99,9 @@ const SURFACE_COLORS: Readonly<Record<SurfaceKind, string>> = {
   dirt: '#c4ad83',
   slope: '#5d8d44',
   parking: '#8a8c92',
+  snow: '#eef4fb',
+  snowPath: '#d9e3ee',
+  ice: '#b9dcf2',
 };
 const OUTSIDE_COLOR = '#63a948';
 const SKIRT_COLOR = '#8c7656';

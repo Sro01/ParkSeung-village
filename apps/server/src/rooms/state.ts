@@ -1,5 +1,5 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
-import type { HouseResident } from '@psv/shared';
+import type { HouseResident, Snowman } from '@psv/shared';
 
 // 원본 playerId는 비밀(이전 코드 발급 권한)이라 상태에 넣지 않는다. id는 방 안 공개 id(세션 id)다.
 export const PlayerState = schema(
@@ -22,6 +22,18 @@ export const PlayerState = schema(
     seat: t.string().default(''),
     /** 친구 마을에서만 채우는 내 homeId(공개 채널은 ''). 클라이언트는 이것으로 내 집을 안다 */
     homeId: t.string().default(''),
+    /** 굴리는 중인 눈덩이 반지름(m). 0이면 굴리지 않는다 */
+    roll: t.float32().default(0),
+    /** 몸에 쌓인 눈(0~SNOW_HITS_TO_FREEZE). 시간이 지나거나 따뜻한 곳에 가면 0 */
+    snowed: t.uint8().default(0),
+    /** 눈사람이 되어 못 움직이는 중 */
+    frozen: t.boolean().default(false),
+    /** 이번 방문에서 눈덩이로 사람을 맞힌 횟수 */
+    snowHits: t.uint16().default(0),
+    /** 손에 든 간식(TreatKind). 없으면 '' */
+    treat: t.string().default(''),
+    /** 마시멜로는 구워진 정도(0~100), 핫초코는 남은 모금 수 */
+    treatLevel: t.uint8().default(0),
   },
   'PlayerState',
 );
@@ -54,6 +66,25 @@ export const HouseResidentState = schema(
 );
 export type HouseResidentState = SchemaType<typeof HouseResidentState>;
 
+/** 놓인 눈사람. 클라이언트는 `Snowman`으로 읽는다 */
+export const SnowmanState = schema(
+  {
+    id: t.string().default(''),
+    x: t.float32().default(0),
+    z: t.float32().default(0),
+    ry: t.float32().default(0),
+    balls: t.array('float32'),
+    face: t.string().default(''),
+    hat: t.string().default(''),
+    scarf: t.string().default(''),
+    arms: t.string().default(''),
+    builders: t.array('string'),
+    owners: t.array('string'),
+  } satisfies Record<keyof Snowman, unknown>,
+  'SnowmanState',
+);
+export type SnowmanState = SchemaType<typeof SnowmanState>;
+
 export const RoomState = schema(
   {
     players: t.map(PlayerState),
@@ -80,6 +111,8 @@ export const RoomState = schema(
     lightsOff: t.array('string'),
     /** 마이룸은 초대 전 false: 씅질이가 없다 */
     catHere: t.boolean().default(true),
+    /** 눈 놀이 맵의 눈사람. 키는 Snowman.id */
+    snowmen: t.map(SnowmanState),
   },
   'RoomState',
 );
