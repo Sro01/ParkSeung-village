@@ -945,6 +945,7 @@ export async function createSandbox(
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
     ? exposeForE2e(
+        () => !snapPending,
         pose,
         minimapFrame,
         handle,
@@ -1076,6 +1077,8 @@ const shownPlates = (mapRoot: Object3D): number | null =>
 
 // e2e가 내 위치(미니게임 왕복 뒤 같은 자리)·씅질이 위치를 볼 수 있게 개발 서버에서만 연다
 function exposeForE2e(
+  /** 서버가 준 자리에 섰다. 그 전의 pose는 아직 뜻이 없다 */
+  placed: () => boolean,
   pose: { x: number; z: number; ry: number },
   frame: { cat: Vec2 | null },
   handle: RoomHandle,
@@ -1106,8 +1109,9 @@ function exposeForE2e(
     housePlates: shownPlates(mapRoot),
     home: home(),
   });
-  w.__psvSandbox = read;
+  const get = () => (placed() ? read : undefined);
+  Object.defineProperty(w, '__psvSandbox', { configurable: true, get });
   return () => {
-    if (w.__psvSandbox === read) delete w.__psvSandbox;
+    if (Object.getOwnPropertyDescriptor(w, '__psvSandbox')?.get === get) delete w.__psvSandbox;
   };
 }
