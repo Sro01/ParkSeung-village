@@ -119,7 +119,7 @@ export class CatController {
   /** 상호작용 거리 안에서만. 받아 줄지(북어·팡팡 직후, 추격 중 북어 뒤)는 CatBrain이 정한다 */
   patResult(publicId: string, taps: number, windowMs: number, nowMs: number): void {
     const player = this.#port.state.players.get(publicId);
-    if (!player || !this.inReach(player)) return;
+    if (!player || player.frozen || !this.inReach(player)) return;
     this.apply(this.brain.patResult(publicId, taps, windowMs, nowMs), nowMs, publicId);
     this.sync();
   }
@@ -127,6 +127,11 @@ export class CatController {
   endExclusive(publicId: string, nowMs: number): void {
     this.apply(this.brain.endExclusive(publicId, nowMs), nowMs, publicId);
     this.sync();
+  }
+
+  /** 추첨을 기다리다 얼었다. 신청한 사람에게는 다음 틱에 busy로 답한다 */
+  cancelRequest(publicId: string): void {
+    this.brain.cancelRequest(publicId);
   }
 
   ignoreDemand(publicId: string, nowMs: number): void {
@@ -181,6 +186,8 @@ export class CatController {
     const playerId = this.#port.playerIdOf(publicId);
     if (!player || playerId === undefined || !this.#port.state.catHere)
       return { ok: false, reason: 'busy' };
+    // 눈사람이 된 동안에는 손을 쓸 수 없다
+    if (player.frozen) return { ok: false, reason: 'busy' };
     const def = INTERACTIONS[kind];
     if (player.level < def.minLevel) return { ok: false, reason: 'level' };
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.

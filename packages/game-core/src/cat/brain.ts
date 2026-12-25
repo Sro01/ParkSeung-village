@@ -421,9 +421,14 @@ export class CatBrain {
   requestExclusive(playerId: string, kind: ExclusiveKind, nowMs: number): boolean {
     if (!this.canStartExclusive(nowMs)) return false;
     // 같은 틱에 두 번 보내도 추첨 가중치가 두 배가 되지 않게 마지막 요청만 남긴다
-    this.requests = this.requests.filter((r) => r.playerId !== playerId);
+    this.cancelRequest(playerId);
     this.requests.push({ playerId, kind });
     return true;
+  }
+
+  /** 추첨을 기다리는 독점 요청을 거둔다 */
+  cancelRequest(playerId: string): void {
+    this.requests = this.requests.filter((r) => r.playerId !== playerId);
   }
 
   endExclusive(playerId: string, nowMs: number): CatEvent[] {

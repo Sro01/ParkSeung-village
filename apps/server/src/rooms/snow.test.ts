@@ -355,6 +355,64 @@ describe('눈싸움', () => {
     expect(b.me.snowed).toBe(0);
   });
 
+  test('언 동안에는 씅질이를 만지거나 데려갈 수 없고, 눈사람도 간식도 만질 수 없다', async () => {
+    const a = await join({ level: 7 });
+    const clock = handClock(a.room);
+    const answers: ServerMessages['interactResult'][] = [];
+    a.client.onMessage('interactResult', (m: ServerMessages['interactResult']) => answers.push(m));
+    const grants = vi.fn();
+    a.client.onMessage('affinityGrant', grants);
+    const cat = a.room.cat.brain;
+    place(a.me, cat.pos);
+    const snowman = new SnowmanState();
+    Object.assign(snowman, { id: 'mine', ...south(cat.pos, 1) });
+    snowman.balls.push(0.5, 0.4);
+    a.room.state.snowmen.set(snowman.id, snowman);
+    a.me.treat = 'cocoa';
+    a.me.treatLevel = 3;
+    const pats = vi.spyOn(cat, 'patResult');
+
+    a.me.frozen = true;
+    const kinds = ['pat', 'giveBugeo', 'lapSit'] as const;
+    for (const interaction of kinds) await send(a, clock, 'interact', { interaction });
+    for (const kind of ['hold', 'walk']) await send(a, clock, 'requestExclusive', { kind });
+    await send(a, clock, 'patResult', { taps: 10, windowMs: 1000 });
+    a.room.tickCat();
+    await vi.waitFor(() => expect(answers).toHaveLength(5));
+    expect(answers.every((r) => !r.ok && r.reason === 'busy')).toBe(true);
+    expect(pats).not.toHaveBeenCalled();
+    expect(a.me.exclusive).toBe('');
+    const look = { face: 'cat', hat: '', scarf: '', arms: '' };
+    await send(a, clock, 'decorateSnowman', { id: 'mine', look });
+    expect(snowman.face).toBe('');
+    await send(a, clock, 'eatTreat');
+    expect(a.me.treatLevel).toBe(3);
+
+    a.me.frozen = false;
+    await send(a, clock, 'decorateSnowman', { id: 'mine', look });
+    expect(snowman.face).toBe('cat');
+  });
+
+  test('안기를 신청하고 답을 기다리다 얼면 신청이 거절된다', async () => {
+    const { a, b, clock } = await duel();
+    b.me.level = 7;
+    const answers: ServerMessages['interactResult'][] = [];
+    b.client.onMessage('interactResult', (m: ServerMessages['interactResult']) => answers.push(m));
+    await hit(a, clock);
+    await hit(a, clock);
+    place(a.me, south(b.room.cat.brain.pos, 3));
+    place(b.me, b.room.cat.brain.pos);
+    await send(b, clock, 'requestExclusive', { kind: 'hold' });
+    b.room.snow!.throwSnow(a.client.sessionId, a.me, Math.PI, 0);
+    clock.skip(400);
+    expect(b.me.frozen).toBe(true);
+    b.room.tickCat();
+    expect(b.me.exclusive).toBe('');
+    await vi.waitFor(() =>
+      expect(answers).toEqual([{ interaction: 'hold', ok: false, reason: 'busy' }]),
+    );
+  });
+
   test('앉은 사람·씅질이를 데린 사람·따뜻한 자리의 사람은 맞아도 쌓이지 않고 던지지도 못한다', async () => {
     const { a, b, clock } = await duel();
     const nothing = async () => {

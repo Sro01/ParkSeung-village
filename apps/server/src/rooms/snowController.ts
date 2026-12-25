@@ -61,8 +61,10 @@ export interface SnowRoomPort {
   bodyOf(player: PlayerState): Vec2;
   /** 앉아 있거나(맨바닥 포함) 씅질이를 데리고 있는지 */
   settled(player: PlayerState): boolean;
-  /** 던지거나 굴리거나 얼어서 손에 든 것을 놓을 때 */
+  /** 던지거나 굴리느라 손에 든 것을 놓을 때 */
   handsTaken(publicId: string): void;
+  /** 눈사람이 됐을 때: 하던 일을 모두 놓는다 */
+  froze(publicId: string): void;
   send<K extends keyof ServerMessages>(publicId: string, type: K, message: ServerMessages[K]): void;
   broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
 }
@@ -196,7 +198,7 @@ export class SnowController {
     if (thrower && thrower.snowHits < MAX_SNOW_HITS) thrower.snowHits += 1;
     if (player.frozen) {
       this.stopRolling(player);
-      this.#port.handsTaken(publicId);
+      this.#port.froze(publicId);
     }
     return player.frozen;
   }
@@ -324,7 +326,7 @@ export class SnowController {
 
   private reachable(player: PlayerState, id: string): SnowmanState | undefined {
     const snowman = this.#port.state.snowmen.get(id);
-    if (!snowman) return undefined;
+    if (!snowman || player.frozen) return undefined;
     const d = Math.hypot(snowman.x - player.x, snowman.z - player.z);
     return d <= SNOWMAN_REACH_M + REACH_SLACK ? snowman : undefined;
   }
