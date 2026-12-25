@@ -337,6 +337,11 @@ async function travelTo(to: Destination): Promise<void> {
   );
 }
 
+/** 메뉴에서 바로 가기. 포털과 같이 지금 마을(공개 채널·친구 마을)을 그대로 이어 간다 */
+export function travelToMap(map: MapId): void {
+  void travelTo({ map });
+}
+
 /**
  * 이전 코드로 다른 사람이 됐다. 옛 사람의 연결로 남으면 자리 신청이 거절되고, 끊겼을 때 사라진 사람으로 다시 들어가므로
  * 같은 곳에 새 사람으로 다시 들어간다

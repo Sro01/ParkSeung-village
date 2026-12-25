@@ -14,11 +14,15 @@ import { SandboxHud } from './SandboxHud';
 
 const press = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
+const travel = vi.hoisted(() => vi.fn());
+const eventOpen = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/ui/components/Toast', () => ({ toast }));
 vi.mock('@/store/room', async (importOriginal) => ({
   ...(await importOriginal<typeof roomStore>()),
   pressSandboxAction: press,
+  travelToMap: travel,
 }));
+vi.mock('@/platform/xmasEvent', () => ({ useXmasOpen: eventOpen, xmasOpen: eventOpen }));
 
 describe('SandboxHud', () => {
   beforeAll(() => {
@@ -108,6 +112,33 @@ describe('SandboxHud', () => {
     await user.click(screen.getByRole('button', { name: '메뉴' }));
     await user.click(screen.getByRole('button', { name: '설정' }));
     expect(setSettingsOpen).toHaveBeenCalledWith(true);
+  });
+
+  test('메뉴에서 크리스마스 마을을 오간다. 쫓기는 동안은 막고, 이벤트가 끝나면 사라진다', async () => {
+    const user = userEvent.setup();
+    useRoomStore.setState({ kind: 'friend' });
+    const { unmount } = render(<SandboxHud />);
+    const row = (name: RegExp) => screen.queryByRole<HTMLButtonElement>('button', { name });
+    await user.click(row(/^메뉴$/)!);
+    act(() => useCatStore.setState({ chasedSince: 1 }));
+    expect(row(/크리스마스 마을로/)!.disabled).toBe(true);
+    act(() => useCatStore.setState({ chasedSince: null }));
+    await user.click(row(/크리스마스 마을로/)!);
+    expect(travel).toHaveBeenLastCalledWith('xmas');
+
+    act(() => useRoomStore.setState({ mapId: 'xmas' }));
+    await user.click(row(/^메뉴$/)!);
+    expect(row(/크리스마스 마을로/)).toBeNull();
+    await user.click(row(/박승마을로 돌아가기/)!);
+    expect(travel).toHaveBeenLastCalledWith('parkseung');
+    unmount();
+
+    eventOpen.mockReturnValue(false);
+    useRoomStore.setState({ mapId: 'parkseung' });
+    render(<SandboxHud />);
+    await user.click(row(/^메뉴$/)!);
+    expect(row(/크리스마스 마을로/)).toBeNull();
+    eventOpen.mockReturnValue(true);
   });
 
   test('메뉴 서랍은 Esc와 닫기 버튼으로 닫힌다', async () => {

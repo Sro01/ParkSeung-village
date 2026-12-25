@@ -13,6 +13,7 @@ import {
   Paintbrush,
   Settings as SettingsIcon,
   Shirt,
+  TreePine,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -23,7 +24,7 @@ import { useCatStore } from '@/store/cat';
 import { leaveHome, useHomeStore } from '@/store/home';
 import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
-import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
+import { leaveRoom, pressSandboxAction, travelToMap, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
 import { useSnowStore } from '@/store/snow';
 import { cn } from '@/ui/cn';
@@ -173,7 +174,9 @@ function InfoChip() {
 function MenuDrawer() {
   const open = useSandboxHud((s) => s.menuOpen);
   const setOpen = useSandboxHud((s) => s.setMenuOpen);
-  const atHome = useRoomStore((s) => s.mapId === 'myroom');
+  const mapId = useRoomStore((s) => s.mapId);
+  const eventOpen = useXmasOpen();
+  const chased = useCatStore((s) => s.chasedSince !== null);
   const openRankings = useSessionStore((s) => s.openRankings);
   const openSettings = useSessionStore((s) => s.setSettingsOpen);
   const openWardrobe = useSessionStore((s) => s.openWardrobe);
@@ -223,7 +226,26 @@ function MenuDrawer() {
             설정
           </ListRow>
           <div className="mt-auto border-t border-line pt-1">
-            {atHome && (
+            {mapId === EVENT_MAP ? (
+              <ListRow
+                icon={<DoorOpen aria-hidden />}
+                onClick={choose(() => travelToMap('parkseung'))}
+              >
+                박승마을로 돌아가기
+              </ListRow>
+            ) : (
+              eventOpen && (
+                <ListRow
+                  icon={<TreePine aria-hidden />}
+                  disabled={chased}
+                  trailing={chased ? '쫓기는 중' : undefined}
+                  onClick={choose(() => travelToMap(EVENT_MAP))}
+                >
+                  크리스마스 마을로
+                </ListRow>
+              )
+            )}
+            {mapId === 'myroom' && (
               <ListRow icon={<DoorOpen aria-hidden />} onClick={choose(leaveHome)}>
                 박승마을로 나가기
               </ListRow>
