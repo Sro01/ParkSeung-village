@@ -22,11 +22,16 @@ export const ROLL_MAX_RADIUS = 0.8;
 export const ROLL_GROWTH_PER_M = 0.025;
 /** 눈덩이를 굴리는 동안의 걷기 속도 배율 */
 export const ROLL_SPEED_FACTOR = 0.7;
+/** 새 눈사람을 세울 수 있는 가장 작은 덩이(m). 이보다 작으면 쌓기만 된다 */
+export const SNOWMAN_MIN_RADIUS = 0.3;
 export const SNOWMAN_MAX_BALLS = 3;
-/** 방 하나의 눈사람 수. 넘으면 가장 오래된 것이 녹는다 */
+/** 방 하나의 눈사람 수. 가득 차면 한 단짜리 가운데 가장 오래된 것이 녹고, 없으면 새로 놓지 못한다 */
 export const SNOWMEN_MAX = 16;
 /** 굴리던 덩이를 이 거리 안의 눈사람에 쌓고, 이 거리에서 꾸민다(m) */
 export const SNOWMAN_REACH_M = 2.2;
+
+/** 굴리던 덩이를 놓지 못한 까닭. FULL: 녹일 수 있는 한 단짜리도 없이 가득 찼다, NO_SPOT: 둘레에 놓을 자리가 없다 */
+export type SnowDropRejectReason = 'TOO_SMALL' | 'FULL' | 'NO_SPOT';
 
 interface SnowmanPart {
   id: string;

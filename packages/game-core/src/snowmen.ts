@@ -10,10 +10,11 @@ import {
 } from '@psv/shared';
 import { rayClear } from './pathfinding';
 import type { SnowTarget } from './snowFight';
+import { pathGuard } from './snowmanPaths';
 
 /** 굴리던 사람과 놓은 덩이 겉면 사이(m) */
 export const DROP_GAP_M = 0.5;
-/** 포털과 스폰 둘레에서 비워 두는 거리(m, 덩이 겉면까지) */
+/** 포털·스폰·핫초코 자리 둘레에서 비워 두는 거리(m, 덩이 겉면까지) */
 export const SNOWMAN_KEEP_CLEAR_M = PORTAL_RADIUS - 0.5;
 /** 씅질이가 머무는 자리 둘레에서 비워 두는 거리(m, 덩이 겉면까지) */
 export const CAT_SPOT_CLEAR_M = 1.2;
@@ -29,12 +30,18 @@ export function rolledRadius(radius: number, walkedM: number): number {
 }
 
 /** 손이 닿는 덜 쌓인 눈사람 가운데 가장 가까운 것 */
-export function stackTarget<T extends Placed>(snowmen: Iterable<T>, at: Vec2): T | null {
+export function stackTarget<T extends Placed>(
+  map: MapDef,
+  snowmen: Iterable<T>,
+  at: Vec2,
+): T | null {
   let best: { snowman: T; d: number } | null = null;
   for (const snowman of snowmen) {
     if (snowman.balls.length >= SNOWMAN_MAX_BALLS) continue;
     const d = Math.hypot(snowman.x - at.x, snowman.z - at.z);
-    if (d <= SNOWMAN_REACH_M && (best === null || d < best.d)) best = { snowman, d };
+    if (d > SNOWMAN_REACH_M || (best !== null && d >= best.d)) continue;
+    // 벽 너머로는 손이 닿지 않는다
+    if (rayClear(map, at.x, at.z, snowman.x, snowman.z)) best = { snowman, d };
   }
   return best?.snowman ?? null;
 }
@@ -44,7 +51,7 @@ export function stackedRadius(balls: readonly number[], radius: number): number 
   return Math.min(radius, (balls.at(-1) ?? Infinity) * STACK_RATIO);
 }
 
-/** 그 맵에 눈사람이 서도 되는 자리인지(막힌 칸·맵 밖·포털 앞·스폰 앞·씅질이 자리가 아닌지) */
+/** 그 맵에 눈사람이 서도 되는 자리인지(막힌 칸·맵 밖·포털·스폰·핫초코 앞·따뜻한 자리·씅질이 자리가 아닌지) */
 export function snowmanFits(map: MapDef, at: Vec2, radius: number): boolean {
   const s = map.cellSize;
   for (let cz = Math.floor((at.z - radius) / s); cz * s < at.z + radius; cz++)
@@ -56,13 +63,16 @@ export function snowmanFits(map: MapDef, at: Vec2, radius: number): boolean {
     }
   const clearOf = (spots: readonly Vec2[], gap: number) =>
     spots.every((p) => Math.hypot(p.x - at.x, p.z - at.z) >= radius + gap);
+  const doors = [map.spawn, ...map.portals.map((p) => p.at)];
+  if (map.treats) doors.push(map.treats.cocoa);
   return (
-    clearOf([map.spawn, ...map.portals.map((p) => p.at)], SNOWMAN_KEEP_CLEAR_M) &&
+    clearOf(doors, SNOWMAN_KEEP_CLEAR_M) &&
+    (map.snow?.warm ?? []).every((w) => clearOf([w.at], w.radius)) &&
     clearOf(Object.values(map.catSpots), CAT_SPOT_CLEAR_M)
   );
 }
 
-/** 굴리던 덩이를 놓을 자리: 바로 앞, 안 되면 그 둘레의 가까운 빈 곳. 없으면 null */
+/** 굴리던 덩이를 놓을 자리: 바로 앞, 안 되면 그 둘레의 가까운 빈 곳. 길을 막는 자리는 고르지 않는다. 없으면 null */
 export function dropSpot(
   map: MapDef,
   from: Vec2,
@@ -71,6 +81,7 @@ export function dropSpot(
   snowmen: Iterable<Placed>,
 ): Vec2 | null {
   const others = [...snowmen];
+  const keepsPaths = pathGuard(map, others);
   const ahead = (angle: number, extra: number): Vec2 => ({
     x: from.x + Math.sin(ry + angle) * (DROP_GAP_M + radius + extra),
     z: from.z + Math.cos(ry + angle) * (DROP_GAP_M + radius + extra),
@@ -90,7 +101,8 @@ export function dropSpot(
           others.every(
             (o) =>
               Math.hypot(o.x - p.x, o.z - p.z) >= radius + (o.balls[0] ?? 0) + SNOWMAN_SPACING_M,
-          ),
+          ) &&
+          keepsPaths(p, radius),
       ) ?? null
   );
 }
