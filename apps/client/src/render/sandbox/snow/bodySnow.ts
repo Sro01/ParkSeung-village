@@ -1,91 +1,108 @@
-import { Mesh, MeshLambertMaterial, type BufferGeometry, type Object3D } from 'three';
-import { ShapeKit } from '../../home/shapeKit';
-import { markShared, unmarkShared } from '../../dispose';
+import {
+  Color,
+  IcosahedronGeometry,
+  InstancedMesh,
+  Matrix4,
+  MeshLambertMaterial,
+  Vector3,
+  type Object3D,
+} from 'three';
 import type { ResidentView } from '../avatars';
 
-const SNOW = '#ffffff';
-const COAL = '#2a2d38';
-const TWIG = '#6b4a30';
+const SNOW = new Color('#ffffff');
+const COAL = new Color('#2a2d38');
+const TWIG = new Color('#6b4a30');
 
-/** 한 방: 가슴과 어깨에 붙은 눈(몸통 뼈 기준) */
-const chestSnow = () =>
-  new ShapeKit()
-    .ball(SNOW, 0.1, [0.09, 0.3, 0.15], { seg: 7, scale: [1.2, 1, 0.6] })
-    .ball(SNOW, 0.07, [0.0, 0.2, 0.17], { seg: 6, scale: [1, 1, 0.6] })
-    .ball(SNOW, 0.09, [-0.2, 0.44, 0], { seg: 7, scale: [1.2, 0.7, 1.1] })
-    .ball(SNOW, 0.08, [0.06, 0.32, -0.15], { seg: 6, scale: [1.2, 1, 0.6] })
-    .build();
-
-/** 두 방: 머리 위와 볼에도(머리 뼈 기준) */
-const headSnow = () =>
-  new ShapeKit()
-    .ball(SNOW, 0.2, [0, 0.42, 0], { seg: 9, scale: [1.1, 0.5, 1.1] })
-    .ball(SNOW, 0.09, [0.15, 0.4, 0.1], { seg: 7 })
-    .ball(SNOW, 0.07, [-0.2, 0.2, 0.12], { seg: 6 })
-    .build();
-
-/** 세 방: 머리만 내놓은 눈사람 */
-const frozenShell = () =>
-  new ShapeKit()
-    .ball(SNOW, 0.56, [0, 0.47, 0], { seg: 16 })
-    .ball(SNOW, 0.42, [0, 1.02, 0], { seg: 14 })
-    .ball(COAL, 0.04, [0, 1.12, 0.41], { seg: 6 })
-    .ball(COAL, 0.04, [0, 0.97, 0.42], { seg: 6 })
-    .cyl(TWIG, 0.018, 0.028, 0.5, [0.55, 0.95, 0], { seg: 5, rot: [0, 0, -1.1] })
-    .cyl(TWIG, 0.018, 0.028, 0.5, [-0.55, 0.95, 0], { seg: 5, rot: [0, 0, 1.1] })
-    .build();
-
-interface Worn {
-  chest: Mesh;
-  head: Mesh;
-  shell: Mesh;
+interface Lump {
+  readonly matrix: Matrix4;
+  readonly color: Color;
 }
 
+type Vec3 = readonly [number, number, number];
+const lump = (color: Color, at: Vec3, [x, y, z]: Vec3, tilt = 0): Lump => ({
+  matrix: new Matrix4()
+    .makeRotationZ(tilt)
+    .scale(new Vector3(x, y, z))
+    .setPosition(...at),
+  color,
+});
+
+/** 한 방: 가슴과 어깨에 붙은 눈(몸통 뼈 기준) */
+const CHEST = [
+  lump(SNOW, [0.07, 0.28, 0.15], [0.13, 0.11, 0.07]),
+  lump(SNOW, [-0.2, 0.44, 0], [0.11, 0.07, 0.1]),
+  lump(SNOW, [0.06, 0.32, -0.15], [0.1, 0.08, 0.05]),
+];
+/** 두 방: 머리 위와 볼에도(머리 뼈 기준) */
+const HEAD = [
+  lump(SNOW, [0, 0.42, 0], [0.22, 0.1, 0.22]),
+  lump(SNOW, [0.15, 0.4, 0.1], [0.09, 0.09, 0.09]),
+];
+/** 세 방: 머리만 내놓은 눈사람(발치 기준) */
+const SHELL = [
+  lump(SNOW, [0, 0.47, 0], [0.56, 0.56, 0.56]),
+  lump(SNOW, [0, 1.02, 0], [0.42, 0.42, 0.42]),
+  lump(COAL, [0, 1.12, 0.41], [0.04, 0.04, 0.04]),
+  lump(COAL, [0, 0.97, 0.42], [0.04, 0.04, 0.04]),
+  lump(TWIG, [0.55, 0.95, 0], [0.025, 0.26, 0.025], -1.1),
+  lump(TWIG, [-0.55, 0.95, 0], [0.025, 0.26, 0.025], 1.1),
+];
+
+const RESIDENTS = 24;
+const CAPACITY = RESIDENTS * (SHELL.length + HEAD.length);
+
 export interface BodySnow {
-  /** 그 주민의 몸에 쌓인 눈(0~3)과 눈사람 껍데기를 맞춘다. 매 프레임 불러도 된다 */
-  sync(view: ResidentView, snowed: number, frozen: boolean): void;
+  readonly mesh: InstancedMesh;
+  begin(): void;
+  /** 그 주민의 몸에 쌓인 눈(0~3)과 눈사람 껍데기를 이번 프레임의 자세에 붙인다 */
+  add(view: ResidentView, snowed: number, frozen: boolean): void;
+  end(): void;
   dispose(): void;
 }
 
+/** 주민들 몸에 붙은 눈. 알갱이 하나를 늘이고 칠해 모두 드로우콜 하나로 그린다 */
 export function createBodySnow(): BodySnow {
-  const material = new MeshLambertMaterial({ vertexColors: true });
-  const geometries: Record<keyof Worn, BufferGeometry> = {
-    chest: chestSnow(),
-    head: headSnow(),
-    shell: frozenShell(),
-  };
-  const shared = [material, ...Object.values(geometries)];
-  // 주민 몸에 붙으므로 주민을 해제할 때 같이 풀리지 않게 한다
-  markShared(...shared);
-  const worn = new WeakMap<ResidentView, Worn>();
+  const material = new MeshLambertMaterial();
+  const mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), material, CAPACITY);
+  // 색 버퍼는 첫 셰이더를 컴파일하기 전에 있어야 한다
+  mesh.setColorAt(0, SNOW);
+  mesh.name = 'BodySnow';
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  const m = new Matrix4();
+  let n = 0;
 
-  const wear = (view: ResidentView): Worn => {
-    const put = (geometry: BufferGeometry, on: Object3D) => {
-      const mesh = new Mesh(geometry, material);
-      mesh.name = 'BodySnow';
-      on.add(mesh);
-      return mesh;
-    };
-    const made = {
-      chest: put(geometries.chest, view.bone('B_Spine') ?? view.root),
-      head: put(geometries.head, view.bone('B_Head') ?? view.root),
-      shell: put(geometries.shell, view.root),
-    };
-    worn.set(view, made);
-    return made;
+  const stick = (on: Object3D, lumps: readonly Lump[]) => {
+    on.updateWorldMatrix(true, false);
+    for (const { matrix, color } of lumps) {
+      if (n >= CAPACITY) return;
+      mesh.setMatrixAt(n, m.multiplyMatrices(on.matrixWorld, matrix));
+      mesh.setColorAt(n++, color);
+    }
   };
 
   return {
-    sync(view, snowed, frozen) {
-      const on = worn.get(view) ?? (snowed > 0 || frozen ? wear(view) : null);
-      if (!on) return;
-      on.chest.visible = snowed >= 1 && !frozen;
-      on.head.visible = snowed >= 2;
-      on.shell.visible = frozen;
+    mesh,
+    begin() {
+      n = 0;
+    },
+    add(view, snowed, frozen) {
+      if (!view.root.visible) return;
+      if (frozen) stick(view.root, SHELL);
+      else if (snowed >= 1) stick(view.bone('B_Spine') ?? view.root, CHEST);
+      if (snowed >= 2) stick(view.bone('B_Head') ?? view.root, HEAD);
+    },
+    end() {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      if (n === 0) return;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
     dispose() {
-      unmarkShared(...shared);
-      for (const r of shared) r.dispose();
+      mesh.geometry.dispose();
+      material.dispose();
+      mesh.dispose();
     },
   };
 }
