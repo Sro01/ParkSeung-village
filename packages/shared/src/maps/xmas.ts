@@ -93,9 +93,9 @@ const props: MapProp[] = [
   at('sign_parkseung', 41.5, 37.5),
 
   // 오두막
-  at('cabin_red', 25, 5.5),
-  at('cabin_green', 35, 5.5),
-  at('cabin_red', 8.5, 33, E),
+  at('cabin', 25, 5.5),
+  at('cabin', 35, 5.5),
+  at('cabin', 8.5, 33, E),
 
   // 모닥불과 핫초코
   at('campfire', FIRE.x, FIRE.z),
