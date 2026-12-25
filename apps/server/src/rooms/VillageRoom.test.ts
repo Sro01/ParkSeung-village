@@ -8,6 +8,7 @@ import {
   DEFAULT_HOME_STYLE,
   DEFAULT_OUTFIT,
   isWalkable,
+  MAP_COORD_MAX,
   MAPS,
   PLAYER_WALK_SPEED,
   ROOM_CLOSE_REPLACED,
@@ -23,8 +24,14 @@ import { putPlayerProgress } from '../db/players';
 import { addVillageMember, createVillage, villageCodesOf } from '../db/villages';
 import { homeIdOf } from '../homeId';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from '../rateLimit';
-import type { RoomState } from './state';
+import { COORD_LIMIT, type RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
+
+/** 상태의 자리는 1/512m 칸이라 7.2가 딱 떨어지지 않는다 */
+const HOME_DOOR = {
+  x: expect.closeTo(MAPS.myroom.spawn.x, 2) as number,
+  z: expect.closeTo(MAPS.myroom.spawn.z, 2) as number,
+};
 
 let db: Db;
 let colyseus: ColyseusTestServer;
@@ -234,6 +241,10 @@ function thinWall(): Vec2 {
   throw new Error('얇은 벽 없음');
 }
 
+test('모든 맵의 자리는 상태에 싣는 좌표 범위 안이다', () => {
+  expect(MAP_COORD_MAX).toBeLessThan(COORD_LIMIT);
+});
+
 describe('이동', () => {
   async function placed(at: Vec2) {
     const a = await join();
@@ -250,8 +261,25 @@ describe('이동', () => {
     await sleep(300);
     a.send('move', { x: start.x + 0.8, z: start.z, ry: 1.5 });
     await room.waitForMessage('move');
-    expect(me.x).toBeCloseTo(start.x + 0.8, 3);
+    expect(me.x).toBeCloseTo(start.x + 0.8, 2);
     expect(me.ry).toBeCloseTo(1.5, 3);
+  });
+
+  test('벽에 바짝 붙어 걸어도 막힌 칸에 선 것이 되지 않는다', async () => {
+    const wall = thinWall();
+    // 상태에 실리는 칸(2mm)의 끝이라 반올림하면 벽 칸이 되는 자리
+    const x = wall.x - 0.5 - 0.0004;
+    const { a, room, me } = await placed({ x: wall.x - 1, z: wall.z });
+    const corrections = received(a, 'position');
+    await sleep(300);
+    for (const z of [wall.z, wall.z + 0.2, wall.z + 0.4]) {
+      a.send('move', { x, z, ry: 0 });
+      await room.waitForMessage('move');
+    }
+    await sleep(50);
+    expect(corrections).toEqual([]);
+    expect(isWalkable(MAPS.parkseung, me)).toBe(true);
+    expect(me.z).toBeCloseTo(wall.z + 0.4, 2);
   });
 
   test('순간이동은 거부하고 서버 위치를 그 주민에게 다시 알려 준다', async () => {
@@ -748,10 +776,9 @@ describe('마이룸', () => {
     });
     await room.waitForMessage('homeLayout');
     expect(JSON.parse(room.state.homeLayout)).toEqual([desk, lamp]);
-    const { spawn } = MAPS.myroom;
-    expect({ x: g.x, z: g.z }).toEqual(spawn);
+    expect({ x: g.x, z: g.z }).toEqual(HOME_DOOR);
     await sleep(100);
-    expect(moved).toEqual([{ ...spawn, ry: 0 }]);
+    expect(moved).toEqual([{ ...HOME_DOOR, ry: 0 }]);
     expect(ownerMoved).toEqual([]);
 
     // 가구가 놓인 칸으로는 걸어 들어갈 수 없다
@@ -875,7 +902,7 @@ describe('마이룸', () => {
 
     await send(guest, 'move', { x: 7.5, z: 2.8, ry: 0 });
     expect(g.seat).toBe('');
-    expect(g.z).toBeCloseTo(2.8, 3);
+    expect(g.z).toBeCloseTo(2.8, 2);
 
     // 둘레가 모두 막히면 앉은 채로 두고, 일어날 때 문 앞에 선다
     await send(guest, 'seat', { seat: 'furn_sofa:0' });
@@ -886,7 +913,7 @@ describe('마이룸', () => {
       { id: 'furn_desk', x: 9, z: 2, rot: 0 },
       { id: 'furn_plant', x: 10, z: 1, rot: 0 },
     );
-    expect(g).toMatchObject({ seat: 'furn_sofa:0', ...MAPS.myroom.spawn });
+    expect(g).toMatchObject({ seat: 'furn_sofa:0', ...HOME_DOOR });
   });
 
   test('불: 누구나 방 불과 놓인 스탠드·텔레비전만, 치우면 목록에서 빠진다', async () => {

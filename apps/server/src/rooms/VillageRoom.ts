@@ -25,6 +25,7 @@ import {
   MAPS,
   normalizeCode,
   outfitFitsGender,
+  packSnow,
   PUBLIC_SEATED_MAX_MS,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_EVENT_ENDED,
@@ -87,7 +88,7 @@ import {
 import { CAT_TICK_MS, CatController } from './catController';
 import { EventClock } from './eventClock';
 import { SnowController, type SnowmanStore } from './snowController';
-import { HouseResidentState, PlayerState, RoomState } from './state';
+import { HouseResidentState, PlayerState, RoomState, snapToState } from './state';
 import { TreatController } from './treatController';
 
 // 클라이언트는 원격 주민을 100ms 버퍼로 보간한다. 15Hz면 버퍼 안에 패치가 늘 들어온다.
@@ -506,8 +507,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         send: (publicId, type, message) => {
           this.clients.get(publicId)?.send(type, message);
         },
-        broadcast: (type, message) => {
-          this.broadcast(type, message);
+        broadcast: (message) => {
+          const { type, body } = packSnow(message);
+          this.broadcast(type, body);
         },
       },
       map,
@@ -1032,7 +1034,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     client: VillageClient,
     member: Member,
     player: PlayerState,
-    to: Received<'move'>,
+    sent: Received<'move'>,
     now: number,
   ): void {
     if (player.frozen) {
@@ -1046,6 +1048,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     member.budgetAt = now;
 
     const from = { x: player.x, z: player.z };
+    const to = snapToState(sent);
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
     if (distance > member.moveBudget || !pathIsWalkable(this.walkMap, from, to)) {
       this.sendPosition(client.sessionId, player);
@@ -1054,7 +1057,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     member.moveBudget -= distance;
     player.x = to.x;
     player.z = to.z;
-    player.ry = to.ry;
+    player.ry = sent.ry;
     this.snow?.moved(client.sessionId, player, distance);
   }
 
@@ -1068,7 +1071,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       const r = Math.random() * SPAWN_SCATTER;
       const p = { x: map.spawn.x + Math.cos(angle) * r, z: map.spawn.z + Math.sin(angle) * r };
       // 마이룸은 가구로 막힌 구석에 갇힌 채 시작하지 않게 길도 본다
-      if (this.#home ? findPath(map, p, map.spawn) : isWalkable(map, p)) return { ...p, ry: 0 };
+      if (this.#home ? findPath(map, p, map.spawn) : isWalkable(map, p))
+        return { ...snapToState(p), ry: 0 };
     }
     return { x: map.spawn.x, z: map.spawn.z, ry: 0 };
   }

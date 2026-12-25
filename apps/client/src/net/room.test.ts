@@ -1,4 +1,5 @@
 import {
+  packSnow,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_EVENT_ENDED,
   ROOM_CLOSE_REPLACED,
@@ -117,8 +118,11 @@ class FakeRoom {
     fn(this.state);
     this.emit('state', this.state);
   }
-  message(type: string, payload: unknown) {
-    (this.messages.get('*') as ((t: string, p: unknown) => void) | undefined)?.(type, payload);
+  message(type: string | number, payload: unknown) {
+    (this.messages.get('*') as ((t: string | number, p: unknown) => void) | undefined)?.(
+      type,
+      payload,
+    );
   }
   drop() {
     this.emit('drop', 1006);
@@ -361,6 +365,22 @@ describe('방 상태 구독', () => {
     off();
     room.message('phrase', { from: 's-b', id: 'bye' });
     expect(phrases).toEqual(['s-b:hi']);
+  });
+
+  test('줄여서 온 눈덩이 메시지를 원래 이름과 칸으로 돌려준다', async () => {
+    const { room, handle } = await joined();
+    const heard: unknown[] = [];
+    handle.onEvent('snowThrown', (m) => heard.push(m));
+    handle.onEvent('snowHit', (m) => heard.push(m));
+    const path = { x: 10.5, y: 1.35, z: 20.25, vx: 3, vy: 1.5, vz: -14.5 };
+    const thrown = { id: 1, from: 's-b', ...path };
+    const hit = { id: 1, x: 12, y: 1, z: 13.5, target: 's-me', froze: true };
+    for (const { type, body } of [
+      packSnow({ type: 'snowThrown', message: thrown }),
+      packSnow({ type: 'snowHit', message: hit }),
+    ])
+      room.message(type, body);
+    expect(heard).toEqual([thrown, hit]);
   });
 });
 

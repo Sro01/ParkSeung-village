@@ -238,7 +238,7 @@ export interface ServerMessages {
   position: { x: number; z: number; ry: number };
   /** 그 마을 10판째: 지금 접속 중인 모두가 동시에 반전 연출을 시작한다(마을마다 한 번) */
   reveal: { code: string };
-  /** 눈덩이가 손을 떠났다. 길은 game-core `snowballAt`으로 그린다 */
+  /** 눈덩이가 손을 떠났다. 길은 game-core `snowballAt`으로 그린다. snowHit과 함께 `packSnow`로 줄여 보낸다 */
   snowThrown: {
     id: number;
     from: string;
@@ -249,7 +249,10 @@ export interface ServerMessages {
     vy: number;
     vz: number;
   };
-  /** 눈덩이가 터졌다. target = 맞은 주민의 공개 id(사람이 아니면 ''), froze = 이 한 방으로 눈사람이 됐다 */
+  /**
+   * 눈덩이가 사람·눈사람에 맞았거나 손을 떠나지 못했다(땅·벽에 닿은 것은 화면이 길로 안다).
+   * target = 맞은 주민의 공개 id(사람이 아니면 ''), froze = 이 한 방으로 눈사람이 됐다
+   */
   snowHit: { id: number; x: number; y: number; z: number; target: string; froze: boolean };
   /** 보낸 주민에게만: dropSnow가 덩이를 놓지 못했다. 덩이는 계속 굴린다 */
   dropRejected: { reason: SnowDropRejectReason };

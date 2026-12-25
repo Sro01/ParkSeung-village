@@ -63,6 +63,7 @@ export class CatController {
   readonly brain: CatBrain;
   readonly #port: CatRoomPort;
   #day: string;
+  #dayCheckedMinute = NaN;
   #lastTickAt: number;
   /** 오늘 첫 인사를 받은 playerId */
   readonly #greeted = new Set<string>();
@@ -171,6 +172,10 @@ export class CatController {
   }
 
   private rollDay(nowMs: number): void {
+    // 날짜 계산이 틱에서 가장 무겁다. 날짜는 분이 바뀔 때만 바뀐다
+    const minute = Math.floor(nowMs / 60_000);
+    if (minute === this.#dayCheckedMinute) return;
+    this.#dayCheckedMinute = minute;
     const day = dayKey(nowMs);
     if (day === this.#day) return;
     this.#day = day;

@@ -7,6 +7,7 @@ import {
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
   SHARED_VERSION,
+  unpackSnow,
   VILLAGE_CODE_LENGTH,
   VILLAGE_ROOM,
   type CatMood,
@@ -594,7 +595,10 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       snowmenChanged = true;
     });
     r.onStateChange((s) => onState(s));
-    r.onMessage('*', (type: string | number, payload: unknown) => {
+    r.onMessage('*', (rawType: string | number, raw: unknown) => {
+      const snow = unpackSnow(rawType, raw);
+      const type = snow?.type ?? rawType;
+      const payload = snow?.message ?? raw;
       if (type === 'position') {
         mover.reset(payload as Pose);
         // 서버가 옮긴 것을 내가 걸은 것으로 보면 기다리던 앉기가 취소된다

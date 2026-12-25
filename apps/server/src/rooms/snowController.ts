@@ -35,9 +35,11 @@ import {
   SNOWMAN_REACH_M,
   SNOWMEN_MAX,
   SNOWMEN_PER_PLAYER,
+  snowRounded,
   type MapDef,
   type ServerMessages,
   type SnowDropRejectReason,
+  type SnowMessage,
   type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
@@ -70,7 +72,7 @@ export interface SnowRoomPort {
   /** 눈사람이 됐을 때: 하던 일을 모두 놓는다 */
   froze(publicId: string): void;
   send<K extends keyof ServerMessages>(publicId: string, type: K, message: ServerMessages[K]): void;
-  broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
+  broadcast(message: SnowMessage): void;
 }
 
 /** 친구 마을의 눈사람을 방이 닫혀도 남기는 곳 */
@@ -134,7 +136,7 @@ export class SnowController {
   throwSnow(publicId: string, player: PlayerState, ry: number, lift: number): void {
     if (!this.handsFree(player) || player.roll > 0 || isWarm(this.#map, player)) return;
     const at = { x: player.x, z: player.z };
-    const path = throwPath({ ...at, y: groundHeight(this.#map, at) }, ry, lift);
+    const path = wirePath(throwPath({ ...at, y: groundHeight(this.#map, at) }, ry, lift));
     const ball: Ball = {
       id: this.#nextBallId++,
       from: publicId,
@@ -145,7 +147,10 @@ export class SnowController {
     };
     this.#balls.push(ball);
     this.#port.handsTaken(publicId);
-    this.#port.broadcast('snowThrown', { id: ball.id, from: publicId, ...path });
+    this.#port.broadcast({
+      type: 'snowThrown',
+      message: { id: ball.id, from: publicId, ...path },
+    });
     this.wake();
   }
 
@@ -173,7 +178,12 @@ export class SnowController {
     if (!hit && flown < ball.end.t) return false;
     const target = hit?.target.playerId ?? '';
     const froze = target !== '' && this.hitPlayer(ball.from, target, now);
-    this.#port.broadcast('snowHit', { id: ball.id, ...(hit?.at ?? ball.end.at), target, froze });
+    // 땅·벽에 닿은 것은 화면도 같은 길로 스스로 터뜨린다. 손을 떠나지 못한 것(t = 0)은 화면이 모르니 알린다
+    if (hit || ball.end.t === 0)
+      this.#port.broadcast({
+        type: 'snowHit',
+        message: { id: ball.id, ...(hit?.at ?? ball.end.at), target, froze },
+      });
     return true;
   }
 
@@ -442,6 +452,16 @@ export class SnowController {
     this.flush();
   }
 }
+
+/** 화면이 받는 값으로 반올림한 길: 서버도 이 길로 판정한다 */
+const wirePath = ({ x, y, z, vx, vy, vz }: SnowballPath): SnowballPath => ({
+  x: snowRounded(x),
+  y: snowRounded(y),
+  z: snowRounded(z),
+  vx: snowRounded(vx),
+  vy: snowRounded(vy),
+  vz: snowRounded(vz),
+});
 
 const isSingle = ({ balls }: SnowmanState) => balls.length === 1;
 
