@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useCatStore } from '@/store/cat';
 import { EMPTY_STATUS } from '@/store/catFlow';
 import { useProgressStore } from '@/store/progress';
+import { CatHud } from './CatHud';
 import { ChaseBanner, chaseDay } from './ChaseBanner';
 
 describe('ChaseBanner', () => {
@@ -15,6 +16,8 @@ describe('ChaseBanner', () => {
       chasePatReady: false,
       statueReady: false,
       status: EMPTY_STATUS,
+      patMash: null,
+      levelUp: null,
     });
   });
   afterEach(() => {
@@ -57,5 +60,23 @@ describe('ChaseBanner', () => {
     useCatStore.setState({ chasedSince: null, status: { ...EMPTY_STATUS, demandedMe: true } });
     render(<ChaseBanner />);
     expect(screen.getByRole('status').textContent).toContain('이장님이 북어를 달라신다!');
+  });
+
+  test('연타하는 동안 같은 줄의 배너와 단계 상승 카드는 비켰다가 끝나면 돌아온다', () => {
+    useCatStore.setState({
+      chasedSince: 1,
+      status: { ...EMPTY_STATUS, chased: true },
+      patMash: { key: 1, reason: 'chase' },
+    });
+    render(<CatHud />);
+    expect(screen.getByTestId('pat-mash')).toBeTruthy();
+    expect(screen.queryByText(/쫓기는 중/)).toBeNull();
+    const levelUp = { key: 1, level: 2, name: '츄르 셔틀', unlocked: [], coin: 0 };
+    act(() => useCatStore.setState({ levelUp }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => useCatStore.setState({ patMash: null }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    act(() => useCatStore.setState({ levelUp: null }));
+    expect(screen.getByText(/쫓기는 중/)).toBeTruthy();
   });
 });
