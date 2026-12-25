@@ -94,9 +94,12 @@ export interface RenderPipeline {
 export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
   installChunks();
   renderer.info.autoReset = false;
-  renderer.initRenderTarget(staticTarget);
-  renderer.initRenderTarget(dynamicTarget);
-  renderer.initTexture(noise);
+  const upload = () => {
+    renderer.initRenderTarget(staticTarget);
+    renderer.initRenderTarget(dynamicTarget);
+    renderer.initTexture(noise);
+  };
+  upload();
 
   const depth = new ShaderMaterial({
     name: 'PsvDepth',
@@ -193,6 +196,13 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     shell.children = noChildren;
   };
 
+  // 텍스처와 지오메트리는 three가 다시 올리지만, GPU에서 구운 그림자 지도는 우리가 다시 구워야 한다
+  const onRestored = () => {
+    upload();
+    bakedScene = null;
+  };
+  renderer.domElement.addEventListener('webglcontextrestored', onRestored);
+
   return {
     render(scene, camera, dtMs) {
       seconds += dtMs / 1000;
@@ -270,6 +280,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       await renderer.compileAsync(scene, camera);
     },
     dispose() {
+      renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
       depth.dispose();
       staticTarget.dispose();
       dynamicTarget.dispose();
