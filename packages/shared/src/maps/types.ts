@@ -257,9 +257,10 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   xmas_arch: {
     w: 6,
     d: 1,
-    h: 4.8,
+    h: 6.7,
     walkable: true,
-    label: '"크리스마스 마을" 입구 아치(양면). 기둥(로컬 x ±2.5) 칸은 맵이 따로 막는다',
+    label:
+      '필기체 "Merry Christmas" 네온을 건 입구 아치(양면). 기둥(로컬 x ±2.5) 칸은 맵이 따로 막는다',
   },
   cabin: { w: 6, d: 5, h: 5.4, walkable: false, label: '눈 덮인 통나무 오두막' },
   campfire: { w: 2, d: 2, h: 1.6, walkable: false, label: '돌을 두른 큰 모닥불' },
