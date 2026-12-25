@@ -581,6 +581,27 @@ describe('눈사람', () => {
     expect(a.me.roll).toBe(0);
   });
 
+  test('크기는 눈에 띄게 커졌을 때만 상태에 쓰고, 놓을 때는 걸은 만큼 다 친다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    place(a.me, south(FIELD, -3));
+    await send(a, clock, 'rollSnow');
+    const sizes = new Set<number>();
+    // 폰이 보내는 간격만큼씩 0.2m
+    for (let i = 1; i <= 24; i++) {
+      await send(a, clock, 'move', { ...south(FIELD, -3 + i * 0.2), ry: 0 });
+      sizes.add(a.me.roll);
+    }
+    const grown = ROLL_MIN_RADIUS + 24 * 0.2 * ROLL_GROWTH_PER_M;
+    expect(sizes.size).toBeLessThanOrEqual(7);
+    expect(grown - a.me.roll).toBeLessThan(0.02);
+    await send(a, clock, 'dropSnow');
+    expect([...a.room.state.snowmen.values()][0]!.balls[0]).toBeCloseTo(grown, 5);
+    // 남은 걸음이 다음 덩이로 넘어가지 않는다
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
+  });
+
   test('여럿이 쌓고, 누구나 꾸미고, 만든 사람만 치운다. 원본 playerId는 상태에 없다', async () => {
     const a = await join({ nickname: '하나' });
     const b = await join({ nickname: '두리' });
