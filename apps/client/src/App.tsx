@@ -2,7 +2,7 @@ import { MINIGAME_IDS, type MinigameId } from '@psv/shared';
 import { Smartphone } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { playBgm } from '@/audio/audio';
+import { MAP_BGM, playBgm } from '@/audio/audio';
 import { requestLandscapeFullscreen } from '@/platform/fullscreen';
 import { installMobileGuards } from '@/platform/mobileGuards';
 import { PwaHint } from '@/platform/PwaHint';
@@ -34,6 +34,9 @@ export function App() {
   const size = useVisualViewportSize();
   const screen = useSessionStore((s) => s.screen);
   const ready = useProgressStore((s) => s.ready);
+  const inMinigame = screen === 'minigame' || screen === 'minigameResult';
+  const mapId = useSessionStore((s) => s.room?.mapId);
+  const bgm = (!inMinigame && mapId && MAP_BGM[mapId]) || 'village';
   useDevMinigameLink();
 
   // 포털로 body에 붙는 대화상자도 같은 크기를 쓰도록 문서 루트에 변수로 둔다
@@ -58,9 +61,10 @@ export function App() {
 
   useEffect(() => {
     // 첫 입력 전에는 오디오 모듈이 기억만 해 두었다가 첫 탭에 튼다
-    playBgm();
-    return startProgressSync();
-  }, []);
+    playBgm(bgm);
+  }, [bgm]);
+
+  useEffect(() => startProgressSync(), []);
 
   useEffect(() => {
     // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다
