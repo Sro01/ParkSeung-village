@@ -206,3 +206,21 @@ it('켜진 장식(캣타워)만 반투명해지고, 반투명한 채로 맵을 �
   expect(geometry).not.toHaveBeenCalled();
   expect(ghosts(view.root)).toEqual([]);
 });
+
+it('버텍스 컬러가 없는 장식 전구는 glb 재질의 색으로 켜진다(없으면 검게 나온다)', async () => {
+  const bulb = new Mesh(
+    new BoxGeometry(0.1, 0.1, 0.1),
+    new MeshBasicMaterial({ color: '#ffe0a0' }),
+  );
+  bulb.name = 'deco_1_glow';
+  (gltf.current as GLTF).scene.getObjectByName('deco_1')?.add(bulb);
+  const view = await buildMap(engine, MAPS.parkseung);
+  const shown = view.root.getObjectByName('deco_1_glow') as Mesh;
+  const color = shown.geometry.getAttribute('color');
+  expect(color?.count).toBe(shown.geometry.getAttribute('position').count);
+  const { r, g, b } = bulb.material.color;
+  expect(color.getX(0)).toBeCloseTo(r);
+  expect(color.getY(0)).toBeCloseTo(g);
+  expect(color.getZ(0)).toBeCloseTo(b);
+  view.dispose();
+});
