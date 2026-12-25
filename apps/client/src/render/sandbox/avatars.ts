@@ -2,6 +2,7 @@ import {
   AnimationClip,
   AnimationMixer,
   Bone,
+  BufferGeometry,
   Frustum,
   Group,
   InstancedMesh,
@@ -43,6 +44,7 @@ import {
   type SeatPlace,
 } from './seating';
 import { SWING_ROPE_X } from './swing';
+import { createCrowd, type Crowd } from './crowd';
 import {
   buildResidentGeometry,
   cloneRig,
@@ -420,9 +422,14 @@ export interface ResidentView {
 
 /**
  * 주민 한 명. glb는 앱 내내 캐시하고, 보이는 파츠만 합친 스킨 메시 하나(드로우콜 1)를 만든다.
+ * crowd를 주면 몸은 그쪽이 다른 주민들과 함께 그리고, 여기서는 뼈와 동작만 맡는다.
  * 그림자는 넣지 않는다(혼자 쓸 때는 createBlobShadow(0.4)를 root에 붙인다. AvatarManager는 한꺼번에 그린다).
  */
-export async function createResidentView(gender: Gender, outfit: Outfit): Promise<ResidentView> {
+export async function createResidentView(
+  gender: Gender,
+  outfit: Outfit,
+  crowd?: Crowd,
+): Promise<ResidentView> {
   const gltf = await loadGltf(residentUrl(gender));
   const template = residentTemplate(gltf);
   const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
@@ -444,15 +451,24 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
     .map((name) => rig.getObjectByName(name))
     .filter((b): b is Bone => b instanceof Bone);
 
-  const mesh = new SkinnedMesh(
-    buildResidentGeometry(template, outfitLook(outfit)),
-    residentMaterial(),
-  );
-  mesh.name = 'ResidentMesh';
-  root.add(mesh);
   // 루트가 원점일 때 묶어야 뼈 역행렬이 리그 기준이 된다
   root.updateMatrixWorld(true);
-  mesh.bind(new Skeleton(bones), mesh.matrixWorld);
+  const body = crowd?.join(root, bones, template);
+  const mesh = body ? null : new SkinnedMesh(new BufferGeometry(), residentMaterial());
+  if (mesh) {
+    mesh.name = 'ResidentMesh';
+    root.add(mesh);
+    mesh.bind(new Skeleton(bones), mesh.matrixWorld);
+  }
+  const wear = (next: Outfit) => {
+    const look = outfitLook(next);
+    body?.wear(look);
+    if (!mesh) return;
+    mesh.geometry.dispose();
+    mesh.geometry = buildResidentGeometry(template, look);
+    mesh.computeBoundingSphere();
+  };
+  wear(outfit);
 
   const anchors = {
     held: new Object3D(),
@@ -549,12 +565,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   return {
     root,
     gender,
-    setOutfit(next) {
-      const old = mesh.geometry;
-      mesh.geometry = buildResidentGeometry(template, outfitLook(next));
-      mesh.computeBoundingSphere();
-      old.dispose();
-    },
+    setOutfit: wear,
     get resting() {
       return resting;
     },
@@ -618,6 +629,7 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
       if (disposed) return;
       disposed = true;
       mixer.stopAllAction();
+      body?.leave();
       // 재질은 모든 주민이 공유(공유 표시)라 건너뛰고, 이 주민의 지오메트리·스켈레톤만 해제된다
       disposeObject(root);
     },
@@ -694,6 +706,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   const root = new Group();
   root.name = 'Avatars';
   const entries = new Map<string, Entry>();
+  const seen = new Set<string>();
   let blocked = new Set<string>();
   let disposed = false;
 
@@ -708,7 +721,8 @@ export function createAvatarManager(map: MapDef): AvatarManager {
     return im;
   };
   let blobs = makeBlobs(8);
-  root.add(blobs);
+  const crowd = createCrowd();
+  root.add(blobs, crowd.root);
 
   const frustum = new Frustum();
   const projScreen = new Matrix4();
@@ -723,7 +737,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   const spawn = (id: string, e: Entry) => {
     const { gender } = e.snap;
     const key = e.outfitKey;
-    void createResidentView(gender, outfitOf(e.snap)).then(
+    void createResidentView(gender, outfitOf(e.snap), crowd).then(
       (view) => {
         const now = entries.get(id);
         if (disposed || now !== e || now.view) {
@@ -750,7 +764,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
   return {
     root,
     sync(residents) {
-      const seen = new Set<string>();
+      seen.clear();
       for (const s of residents) {
         seen.add(s.id);
         let e = entries.get(s.id);
@@ -784,7 +798,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         if (clip) e.view?.play(clip);
         Object.assign(e.snap, s);
       }
-      for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
+      for (const id of entries.keys()) if (!seen.has(id)) remove(id);
     },
     setBlocked(ids) {
       blocked = new Set(ids);
@@ -832,7 +846,9 @@ export function createAvatarManager(map: MapDef): AvatarManager {
           const inst = Math.hypot(s.x - e.prev.x, s.z - e.prev.z) / (dtMs / 1000);
           e.speed += (inst - e.speed) * (1 - Math.exp(-dtMs / SPEED_TAU_MS));
         }
-        e.prev = { x: s.x, z: s.z };
+        e.prev ??= { x: 0, z: 0 };
+        e.prev.x = s.x;
+        e.prev.z = s.z;
         if (s.place) view.setLocomotion(0, s.place.activity);
         else view.setLocomotion(e.speed, s.rest ?? (s.pushing ? 'hold' : exclusiveOf(s.exclusive)));
 
@@ -853,11 +869,13 @@ export function createAvatarManager(map: MapDef): AvatarManager {
       blobs.count = n;
       blobs.visible = n > 0;
       blobs.instanceMatrix.needsUpdate = true;
+      crowd.update(camPos, frustum);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const id of [...entries.keys()]) remove(id);
+      crowd.dispose();
       disposeObject(root);
     },
   };

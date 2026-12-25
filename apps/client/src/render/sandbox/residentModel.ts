@@ -189,11 +189,161 @@ export function residentTemplate(gltf: GLTF): ResidentTemplate {
   return t;
 }
 
+/** near = 원래 모양, far = 깎은 모서리를 접은 모양, shadow = far에서 얼굴을 뺀 것 */
+export type ResidentDetail = 'near' | 'far' | 'shadow';
+
+const LIMB = /^(Arm|Leg|Sleeve|Pants)/;
+// 팔다리의 깎은 모서리는 이보다 짧고, 마디 길이는 이보다 길다(m)
+const LIMB_BEVEL = 0.05;
+const COVER_SLACK = 0.002;
+const farParts = new WeakMap<PartData, PartData>();
+
+/** 깎은 모서리의 꼭짓점들을 바깥 모서리 하나로 모으고 납작해진 면을 버린다. 윤곽은 그대로다 */
+function foldBevels(name: string, p: PartData): PartData {
+  const hit = farParts.get(p);
+  if (hit) return hit;
+  const n = p.pos.length / 3;
+  const at = (i: number, k: number) => p.pos[i * 3 + k] ?? 0;
+  const corner = (t: number) => p.index[t] ?? 0;
+  const sets = () => {
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (i: number): number => {
+      let r = i;
+      while (parent[r] !== r) r = parent[r] ?? r;
+      parent[i] = r;
+      return r;
+    };
+    return { find, join: (a: number, b: number) => void (parent[find(a)] = find(b)) };
+  };
+  const folded = sets();
+  const pieces = sets();
+  // 면마다 꼭짓점이 따로라서 같은 자리끼리 먼저 묶는다
+  const seen = new Map<string, number>();
+  const uses = new Uint16Array(n);
+  for (let i = 0; i < n; i++) {
+    const key = [0, 1, 2].map((k) => Math.round(at(i, k) * 2000)).join();
+    const same = seen.get(key);
+    if (same === undefined) seen.set(key, i);
+    else {
+      folded.join(i, same);
+      pieces.join(i, same);
+    }
+  }
+  for (const i of p.index) uses[i] = (uses[i] ?? 0) + 1;
+  for (let t = 0; t < p.index.length; t += 3) {
+    const tri = [corner(t), corner(t + 1), corner(t + 2)] as const;
+    // 상자 모서리의 작은 세모만 꼭짓점을 이웃 면과 나눠 쓰지 않는다
+    const isCorner = tri.every((i) => uses[i] === 1);
+    for (let e = 0; e < 3; e++) {
+      const a = corner(t + e);
+      const b = corner(t + ((e + 1) % 3));
+      pieces.join(a, b);
+      const length = Math.hypot(at(a, 0) - at(b, 0), at(a, 1) - at(b, 1), at(a, 2) - at(b, 2));
+      if (LIMB.test(name) ? length < LIMB_BEVEL : isCorner) folded.join(a, b);
+    }
+  }
+  const middle = new Map<number, { sum: [number, number, number]; n: number }>();
+  for (let i = 0; i < n; i++) {
+    const m = middle.get(pieces.find(i)) ?? { sum: [0, 0, 0], n: 0 };
+    middle.set(pieces.find(i), m);
+    for (const k of [0, 1, 2] as const) m.sum[k] += at(i, k);
+    m.n++;
+  }
+  const pos = p.pos.slice();
+  const outer = new Map<number, [number, number, number]>();
+  for (let i = 0; i < n; i++) {
+    const m = middle.get(pieces.find(i));
+    const o = outer.get(folded.find(i)) ?? [at(i, 0), at(i, 1), at(i, 2)];
+    outer.set(folded.find(i), o);
+    for (const k of [0, 1, 2] as const) {
+      const c = m ? m.sum[k] / m.n : 0;
+      if (Math.abs(at(i, k) - c) > Math.abs(o[k] - c)) o[k] = at(i, k);
+    }
+  }
+  // 무릎처럼 다른 뼈를 따르던 꼭짓점이 한데 접히면 굽힐 때 벌어지므로 뼈 가중치도 하나로 고른다
+  const pulls = new Map<number, Map<number, number>>();
+  for (let i = 0; i < n * 4; i++) {
+    const weight = p.skinWeight[i] ?? 0;
+    if (weight === 0) continue;
+    const key = folded.find(i >> 2);
+    const pull = pulls.get(key) ?? new Map<number, number>();
+    pulls.set(key, pull);
+    const bone = p.skinIndex[i] ?? 0;
+    pull.set(bone, (pull.get(bone) ?? 0) + weight);
+  }
+  const skinIndex = new Uint16Array(n * 4);
+  const skinWeight = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    pos.set(outer.get(folded.find(i)) ?? [], i * 3);
+    const top = [...(pulls.get(folded.find(i)) ?? [])].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const total = top.reduce((sum, [, w]) => sum + w, 0);
+    top.forEach(([bone, w], k) => {
+      skinIndex[i * 4 + k] = bone;
+      skinWeight[i * 4 + k] = w / total;
+    });
+  }
+  const index: number[] = [];
+  for (let t = 0; t < p.index.length; t += 3) {
+    const tri = [corner(t), corner(t + 1), corner(t + 2)] as const;
+    if (new Set(tri.map(folded.find)).size === 3) index.push(...tri);
+  }
+  const far = keepUsed({ ...p, pos, skinIndex, skinWeight, index: Uint32Array.from(index) });
+  farParts.set(p, far);
+  return far;
+}
+
+/** 면이 쓰지 않는 꼭짓점을 버린다 */
+function keepUsed(p: PartData): PartData {
+  const used = [...new Set(p.index)];
+  const to = new Map(used.map((from, i) => [from, i]));
+  const pick = <T extends Float32Array | Uint16Array>(src: T, size: number): T => {
+    const out = new (src.constructor as new (n: number) => T)(used.length * size);
+    used.forEach((from, i) => out.set(src.subarray(from * size, (from + 1) * size), i * size));
+    return out;
+  };
+  return {
+    material: p.material,
+    pos: pick(p.pos, 3),
+    nor: pick(p.nor, 3),
+    col: p.col && pick(p.col, 3),
+    skinIndex: pick(p.skinIndex, 4),
+    skinWeight: pick(p.skinWeight, 4),
+    index: p.index.map((i) => to.get(i) ?? 0),
+  };
+}
+
+/** 소매·바지에 통째로 덮여 보일 일이 없는 팔다리 면을 뺀다 */
+function uncovered(t: ResidentTemplate, name: string, p: PartData, look: OutfitLook): PartData {
+  const limb = /^(Arm|Leg)([LR])$/.exec(name);
+  if (!limb) return p;
+  const [, kind, side = ''] = limb;
+  const long = (kind === 'Leg' ? look.bottom : look.top).shape === 'long';
+  const cover = `${kind === 'Leg' ? 'Pants' : 'Sleeve'}${long ? '' : 'Short'}${side}`;
+  const cloth = t.parts.get(cover);
+  if (!cloth) return p;
+  let hem = Infinity;
+  for (let i = 1; i < cloth.pos.length; i += 3) hem = Math.min(hem, cloth.pos[i] ?? hem);
+  hem += COVER_SLACK;
+  const index: number[] = [];
+  for (let k = 0; k < p.index.length; k += 3) {
+    const tri = p.index.subarray(k, k + 3);
+    if (tri.some((i) => (p.pos[i * 3 + 1] ?? 0) < hem)) index.push(...tri);
+  }
+  return keepUsed({ ...p, index: Uint32Array.from(index) });
+}
+
 /** 보이는 파츠를 합친 지오메트리. 옷 색은 버텍스 컬러로 굽는다(주민마다 하나) */
-export function buildResidentGeometry(t: ResidentTemplate, look: OutfitLook): BufferGeometry {
-  const parts = visibleParts(look)
-    .map((name) => t.parts.get(name))
-    .filter((p): p is PartData => p !== undefined);
+export function buildResidentGeometry(
+  t: ResidentTemplate,
+  look: OutfitLook,
+  detail: ResidentDetail = 'near',
+): BufferGeometry {
+  const parts: PartData[] = [];
+  for (const name of visibleParts(look)) {
+    const part = t.parts.get(name);
+    if (!part || (detail === 'shadow' && name === 'Face')) continue;
+    parts.push(uncovered(t, name, detail === 'near' ? part : foldBevels(name, part), look));
+  }
   const vcount = parts.reduce((s, p) => s + p.pos.length / 3, 0);
   const icount = parts.reduce((s, p) => s + p.index.length, 0);
   const pos = new Float32Array(vcount * 3);

@@ -6,6 +6,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { NO_SHADOW_OPACITY } from '../noShadow';
 
 const CAPACITY = 160;
 const GRAVITY = 5;
@@ -21,7 +22,11 @@ export interface SnowPuffs {
 /** 눈가루 알갱이(꼬리·터짐·깨짐)를 모두 드로우콜 하나로 그린다. 상한을 넘으면 오래된 것부터 고쳐 쓴다 */
 export function createSnowPuffs(): SnowPuffs {
   // 밤에도 눈답게 보이도록 스스로 조금 빛난다
-  const material = new MeshLambertMaterial({ color: 0xffffff, emissive: 0x8fa6cc });
+  const material = new MeshLambertMaterial({
+    color: 0xffffff,
+    emissive: 0x8fa6cc,
+    opacity: NO_SHADOW_OPACITY,
+  });
   const mesh = new InstancedMesh(new IcosahedronGeometry(1, 0), material, CAPACITY);
   mesh.name = 'SnowPuffs';
   mesh.frustumCulled = false;

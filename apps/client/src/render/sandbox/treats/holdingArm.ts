@@ -9,7 +9,7 @@ const HANDS: Readonly<Record<HoldPose, readonly [number, number, number]>> = {
   roast: [0.36, 0.26, 0.36],
   bite: [0.3, 0.4, 0.36],
   mug: [0.25, 0.27, 0.36],
-  sip: [0.2, 0.46, 0.36],
+  sip: [0.2, 0.49, 0.29],
 };
 const ELBOW = new Vector3(0.6, -1, -0.1);
 // 아래팔 뼈에서 손바닥까지(m)

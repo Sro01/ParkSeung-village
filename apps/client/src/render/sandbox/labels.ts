@@ -118,7 +118,8 @@ interface Label {
   bubbleUntil: number;
   shown: boolean;
   bubbleShown: boolean;
-  transform: string;
+  /** 지금 transform에 쓴 값 */
+  at: { x: number; y: number; ax: number; ay: number; zoom: number; pinned: boolean };
   z: number;
 }
 
@@ -193,7 +194,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
       bubbleUntil: 0,
       shown: false,
       bubbleShown: false,
-      transform: '',
+      at: { x: NaN, y: 0, ax: 0, ay: 0, zoom: 0, pinned: false },
       z: -1,
     };
   };
@@ -268,12 +269,28 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
             ay += (1 + dy / len) * 50 * lie.amount;
           }
         }
-        const y = `${Math.round(screen.y)}px + ${ay.toFixed(0)}%`;
-        const top = pinned ? `max(${PIN_TOP_PX}px, ${y})` : `calc(${y})`;
-        const transform = `translate3d(${Math.round(screen.x)}px,0,0) translate(${ax.toFixed(0)}%,${top}) scale(${scale.toFixed(2)})`;
-        if (transform !== l.transform) {
-          l.el.style.transform = transform;
-          l.transform = transform;
+        const x = Math.round(screen.x);
+        const y = Math.round(screen.y);
+        ax = Math.round(ax);
+        ay = Math.round(ay);
+        const zoom = Math.round(scale * 100) / 100;
+        const at = l.at;
+        if (
+          x !== at.x ||
+          y !== at.y ||
+          ax !== at.ax ||
+          ay !== at.ay ||
+          zoom !== at.zoom ||
+          pinned !== at.pinned
+        ) {
+          at.x = x;
+          at.y = y;
+          at.ax = ax;
+          at.ay = ay;
+          at.zoom = zoom;
+          at.pinned = pinned;
+          const top = pinned ? `max(${PIN_TOP_PX}px, ${y}px + ${ay}%)` : `calc(${y}px + ${ay}%)`;
+          l.el.style.transform = `translate3d(${x}px,0,0) translate(${ax}%,${top}) scale(${zoom.toFixed(2)})`;
         }
         // 가까운 이름표가 위에
         const z = Math.max(0, 1000 - Math.round(screen.distance * 10));
