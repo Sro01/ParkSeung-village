@@ -433,11 +433,16 @@ async function changeRoom(
   }
 }
 
+// 화면이 갑자기 바뀐 까닭이라 보통 안내(2.5초)보다 오래 보인다
+const EVENT_ENDED_TOAST_MS = 5000;
+
 /** 이벤트가 끝났다: 같은 마을의 박승마을로 돌아간다 */
 async function leaveEvent(h: RoomHandle): Promise<void> {
   const village: RoomRequest = { ...villageOf(h), map: 'parkseung' };
   await changeRoom(village, village, 'eventEnded');
-  if (handle?.map === 'parkseung') showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요');
+  if (handle?.map === 'parkseung') {
+    showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요', EVENT_ENDED_TOAST_MS);
+  }
 }
 
 /** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */

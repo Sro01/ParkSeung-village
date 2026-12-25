@@ -25,6 +25,13 @@ import { useSessionStore } from './session';
 import { openSnowman, useSnowStore } from './snow';
 import { pressTreat } from './treats';
 
+interface CatToast {
+  key: number;
+  text: string;
+  /** 없으면 안내의 기본 시간 */
+  durationMs?: number | undefined;
+}
+
 /**
  * 씅질이 상호작용 흐름의 저장소. 화면이 읽는 값만 둔다(프레임 값 없음).
  * 서버 메시지 → 진행 반영은 `catFlow.reduceCatMessage` 한 곳에서 하고, 여기서는 그 결과를 저장소·알림에 옮긴다.
@@ -46,7 +53,7 @@ export interface CatFlowState {
   levelUp: { key: number; level: number; name: string; unlocked: string[]; coin: number } | null;
   gain: { key: number; amount: number } | null;
   /** 화면이 띄우고 비우는 짧은 안내 */
-  toasts: readonly { key: number; text: string }[];
+  toasts: readonly CatToast[];
 }
 
 const INITIAL: CatFlowState = {
@@ -75,17 +82,17 @@ let travel: ((map: PortalMap) => void) | null = null;
 let key = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
-function pushToast(text: string): void {
-  useCatStore.setState((s) => ({ toasts: [...s.toasts, { key: ++key, text }] }));
+function pushToast(text: string, durationMs?: number): void {
+  useCatStore.setState((s) => ({ toasts: [...s.toasts, { key: ++key, text, durationMs }] }));
 }
 
 /** 씅질이 말고 마을 일(장식·반전·이동)의 짧은 안내도 같은 줄로 띄운다 */
-export function showToast(text: string): void {
-  pushToast(text);
+export function showToast(text: string, durationMs?: number): void {
+  pushToast(text, durationMs);
 }
 
 /** 화면이 안내를 띄운 뒤 비운다 */
-export function takeCatToasts(): { key: number; text: string }[] {
+export function takeCatToasts(): CatToast[] {
   const { toasts } = useCatStore.getState();
   if (toasts.length) useCatStore.setState({ toasts: [] });
   return [...toasts];
