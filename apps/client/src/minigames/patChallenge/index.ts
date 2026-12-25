@@ -94,6 +94,10 @@ export function createPatChallenge(): PatChallengeGame {
   let canvas: HTMLElement | null = null;
   let offAct: (() => void) | null = null;
   let playStart = Number.POSITIVE_INFINITY;
+  // 엔진이 멈췄던 시간(앱 전환, 세로 안내)을 뺀 시계. 느린 기기에서도 10초가 늘어지지 않게 프레임 시간을 더하지 않는다
+  let pausedMs = 0;
+  let lastFrameMs = 0;
+  const clock = () => performance.now() - pausedMs;
   const tapTimes: number[] = [];
   let taps = 0;
   let reaction: PatReaction = 'calm';
@@ -127,7 +131,7 @@ export function createPatChallenge(): PatChallengeGame {
 
   const onTap = () => {
     if (disposed) return;
-    const t = performance.now();
+    const t = clock();
     if (t < playStart || t >= playStart + PAT_CHALLENGE_MS) return;
     tapTimes.push(t);
     taps = patChallengeScore(tapTimes, playStart);
@@ -246,6 +250,7 @@ export function createPatChallenge(): PatChallengeGame {
     start(input: ActionStream, nowMs: number) {
       if (disposed) return;
       playStart = nowMs + PAT_COUNTDOWN_MS;
+      lastFrameMs = nowMs;
       canvas = engine?.renderer.domElement ?? null;
       // 캔버스 탭은 이 게임이 직접 센다. 조이스틱·카메라 드래그가 끼어들지 않게 UI 표시를 붙인다
       canvas?.setAttribute(UI_ATTR, '');
@@ -267,7 +272,11 @@ export function createPatChallenge(): PatChallengeGame {
     update(dtMs) {
       if (disposed) return;
       animate(dtMs);
-      const now = performance.now();
+      const real = performance.now();
+      // 엔진은 멈췄다 다시 도는 첫 프레임에 0을 준다
+      if (dtMs === 0) pausedMs += real - lastFrameMs;
+      lastFrameMs = real;
+      const now = clock();
       if (now < playStart) {
         setHud({ countdown: Math.ceil((playStart - now) / 1000) });
         return;
