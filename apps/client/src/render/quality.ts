@@ -30,6 +30,7 @@ export const QUALITY_STEPS: readonly QualityStep[] = [
 export const LAST_FULL_STEP = QUALITY_STEPS.findIndex((s) => s.tier === 'bare') - 1;
 
 const PHONE_START = 3;
+const SOFTWARE_START = LAST_FULL_STEP + 1;
 const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = {
   high: 2,
   mid: 1.5,
@@ -56,6 +57,8 @@ const SLOW_WINDOWS = 3;
 /** 이보다 긴 프레임은 로딩·탭 복귀 같은 한 번의 끊김으로 보고 뺀다. 잦으면 진짜 느린 것이라 센다 */
 const HITCH_MS = 70;
 const MAX_HITCH_SHARE = 0.15;
+/** 한 번 길게 멈춘 것만으로 창 하나가 차지 않게 자르는 길이 */
+const MAX_SAMPLE_MS = WINDOW_MS / 2;
 /** 단계를 바꾼 뒤 캔버스와 셰이더가 자리 잡을 때까지 재지 않는다 */
 const SETTLE_MS = 700;
 /** 빠른 창이 이만큼 이어지면 한 칸 올려 본다(약 10초) */
@@ -180,8 +183,22 @@ export function createQualityGovernor(
   };
 }
 
-/** 손가락으로 쓰는 기기(폰)는 가운데 칸에서 시작해 여유가 있으면 올라간다 */
-function startStep(): number {
+/** GPU 없이 CPU로 그리는 브라우저인가(하드웨어 가속이 꺼졌거나 드라이버가 막혔을 때) */
+export function isSoftwareRenderer(name: string): boolean {
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+}
+
+function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+}
+
+/**
+ * 손가락으로 쓰는 기기(폰)는 가운데 칸에서 시작해 여유가 있으면 올라간다.
+ * GPU가 없으면 비싼 셰이더를 컴파일하는 데만 몇 초씩 멈추므로 처음부터 가장 싼 것으로 연다
+ */
+function startStep(engine: Engine): number {
+  if (isSoftwareRenderer(rendererName(engine.renderer.getContext()))) return SOFTWARE_START;
   return window.matchMedia?.('(pointer: coarse)').matches ? PHONE_START : 0;
 }
 
@@ -203,10 +220,14 @@ export function autoQuality(engine: Engine): () => void {
     const s = QUALITY_STEPS[i];
     if (s) engine.setQuality(s.tier, s.ratio);
   };
-  const governor = createQualityGovernor(startStep());
+  const governor = createQualityGovernor(startStep(engine));
   apply(governor.step);
+  // 엔진이 주는 dtMs는 100ms에서 잘려, 아주 느린 기기일수록 내리기까지 몇 배로 오래 걸린다
+  let last = 0;
   return engine.onFrame((dtMs) => {
-    const next = governor.sample(dtMs);
+    const now = performance.now();
+    const next = governor.sample(dtMs > 0 ? Math.min(now - last, MAX_SAMPLE_MS) : 0);
+    last = now;
     if (next !== null) apply(next);
   });
 }

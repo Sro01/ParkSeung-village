@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { createQualityGovernor, LAST_FULL_STEP, pixelRatioFor, QUALITY_STEPS } from './quality';
+import { describe, expect, it, vi } from 'vitest';
+import type { Engine } from './engine';
+import {
+  autoQuality,
+  createQualityGovernor,
+  isSoftwareRenderer,
+  LAST_FULL_STEP,
+  pixelRatioFor,
+  QUALITY_STEPS,
+} from './quality';
 
 const LAST = QUALITY_STEPS.length - 1;
 
@@ -117,5 +125,54 @@ describe('픽셀 비율', () => {
       expect(s.ratio).toBeLessThanOrEqual(prev.ratio);
       expect(cost[s.tier]).toBeLessThanOrEqual(cost[prev.tier]);
     });
+  });
+});
+
+/** 정해 둔 GPU 이름과 프레임 간격으로 도는 가짜 엔진. 엔진처럼 dtMs를 100에서 자른다 */
+function fakeEngine(gpu: string) {
+  let now = 0;
+  let frame = (_dtMs: number) => {};
+  const tiers: string[] = [];
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const gl = { getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => gpu };
+  const engine = {
+    renderer: { getContext: () => gl },
+    setQuality: (tier: string) => tiers.push(tier),
+    onFrame: (cb: (dtMs: number) => void) => {
+      frame = cb;
+      return () => {};
+    },
+  } as unknown as Engine;
+  return {
+    engine,
+    tiers,
+    run(ms: number, interval: number) {
+      frame(0);
+      for (let t = 0; t < ms; t += interval) {
+        now += interval;
+        frame(Math.min(interval, 100));
+      }
+    },
+  };
+}
+
+describe('autoQuality', () => {
+  it('GPU 없이 그리는 기기는 처음부터 가장 싼 단계로 연다', () => {
+    const { engine, tiers } = fakeEngine('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))');
+    autoQuality(engine);
+    expect(tiers).toEqual(['bare']);
+    expect(isSoftwareRenderer('Apple GPU')).toBe(false);
+    expect(isSoftwareRenderer('Adreno (TM) 610')).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it('한 프레임에 0.4초 걸리는 기기도 실제 시간으로 4초 안에 가장 싼 단계로 내린다', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { engine, tiers, run } = fakeEngine('Mali-G31');
+    autoQuality(engine);
+    run(4000, 400);
+    expect(tiers.at(-1)).toBe('bare');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });

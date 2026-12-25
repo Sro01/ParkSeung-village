@@ -327,6 +327,10 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       values.pulse[1] = level > 1 ? 90 : 36;
     },
     async prepare(scene, camera) {
+      // 단계에 맞는 셰이더를 고른 뒤 컴파일한다. 아니면 첫 프레임에 전부 다시 컴파일한다
+      scene.traverse((o) => {
+        if (o instanceof Mesh) setBare(o, level < 0);
+      });
       await renderer.compileAsync(scene, camera);
     },
     dispose() {
