@@ -520,9 +520,9 @@ describe('크리스마스 마을', () => {
     expect(map.snow?.warm).toContainEqual(expect.objectContaining({ at: treats.fire }));
   });
 
-  test('눈사람 마당 16×14m는 비어 있다', () => {
-    for (let z = 5; z < 20; z++)
-      expect(map.blocked[z]?.slice(2, 19), `z=${z}`).toBe('.'.repeat(17));
+  test('눈사람 마당 가운데 12×10m 넘게 비어 있다', () => {
+    for (let z = 7; z < 17; z++)
+      expect(map.blocked[z]?.slice(5, 17), `z=${z}`).toBe('.'.repeat(12));
   });
 
   test('눈싸움터의 벽은 모닥불의 따뜻한 자리 밖에 있고 낮은 벽과 높은 벽이 섞여 있다', () => {

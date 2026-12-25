@@ -11,7 +11,6 @@ export const SIGN_FACE_NODES = [
   'apt_101_sign',
   'monument_face',
   'sign_parkseung_face',
-  'xmas_arch_sign',
 ] as const;
 export type SignFaceNode = (typeof SIGN_FACE_NODES)[number];
 
@@ -127,16 +126,6 @@ export function signSpec(node: SignFaceNode, text?: string): SignSpec {
         color: '#f0dfa8',
         area: { u0: 0.08, u1: 0.92, v0: 0.06, v1: 0.94 },
         vertical: true,
-      };
-    case 'xmas_arch_sign':
-      return {
-        aspect: 4.4,
-        lines: ['크리스마스 마을'],
-        background: { kind: 'solid', color: '#b3202c' },
-        color: '#fff3d0',
-        stroke: '#6b0f18',
-        border: '#f2c14e',
-        area: { u0: 0.05, u1: 0.95, v0: 0.1, v1: 0.9 },
       };
   }
 }
