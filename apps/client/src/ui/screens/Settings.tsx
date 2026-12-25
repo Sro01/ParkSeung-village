@@ -6,10 +6,11 @@ import {
   type Outfit,
   type PlayerProgress,
 } from '@psv/shared';
-import { Copy, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { Copy, Gauge, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { getAudioSettings, setAudioSettings } from '@/audio/audio';
 import { useXmasOpen } from '@/platform/xmasEvent';
+import { usePrefsStore } from '@/store/prefs';
 import { issueTransferCode, useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { GameButton } from '@/ui/components/GameButton';
@@ -36,11 +37,11 @@ export function Settings() {
         <DialogContent className="w-[min(40rem,calc(var(--app-w,100vw)-var(--safe-left)-var(--safe-right)-2rem))] gap-2 p-4">
           <DialogTitle>설정</DialogTitle>
           <DialogDescription className="sr-only">
-            소리, 내 정보, 이전 코드, 도움말
+            소리와 화면, 내 정보, 이전 코드, 도움말
           </DialogDescription>
           <Tabs defaultValue="sound" orientation="vertical" className="flex-row gap-4">
             <TabsList className="h-fit shrink-0 flex-col">
-              <TabsTrigger value="sound">소리</TabsTrigger>
+              <TabsTrigger value="sound">소리·화면</TabsTrigger>
               <TabsTrigger value="profile">내 정보</TabsTrigger>
               <TabsTrigger value="transfer">이전 코드</TabsTrigger>
               <TabsTrigger value="home">홈 화면</TabsTrigger>
@@ -49,6 +50,7 @@ export function Settings() {
             <div className="min-w-0 flex-1">
               <TabsContent value="sound">
                 <SoundSettings />
+                <FpsSetting />
               </TabsContent>
               <TabsContent value="profile">
                 <ProfileSettings />
@@ -110,6 +112,22 @@ function SoundSettings() {
         />
       </div>
     </div>
+  );
+}
+
+function FpsSetting() {
+  const show = usePrefsStore((s) => s.showFps);
+  const setPref = usePrefsStore((s) => s.set);
+  return (
+    <GameButton
+      variant="secondary"
+      aria-pressed={show}
+      onClick={() => setPref('showFps', !show)}
+      className="mt-4 border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
+    >
+      <Gauge aria-hidden />
+      {show ? 'FPS 표시 켜짐' : 'FPS 표시 꺼짐'}
+    </GameButton>
   );
 }
 

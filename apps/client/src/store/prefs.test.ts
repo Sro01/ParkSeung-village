@@ -5,16 +5,24 @@ async function freshStore() {
   return import('./prefs');
 }
 
-const DEFAULTS = { showBiteMarks: true, cameraDistance: 6.5, recentHideSpots: [], seenHints: [] };
+const DEFAULTS = {
+  showBiteMarks: true,
+  showFps: true,
+  cameraDistance: 6.5,
+  recentHideSpots: [],
+  seenHints: [],
+};
 
 function values(s: {
   showBiteMarks: boolean;
+  showFps: boolean;
   cameraDistance: number;
   recentHideSpots: number[];
   seenHints: string[];
 }) {
   return {
     showBiteMarks: s.showBiteMarks,
+    showFps: s.showFps,
     cameraDistance: s.cameraDistance,
     recentHideSpots: s.recentHideSpots,
     seenHints: s.seenHints,
@@ -24,7 +32,7 @@ function values(s: {
 describe('usePrefsStore', () => {
   beforeEach(() => localStorage.clear());
 
-  test('처음에는 기본값(자국 보임, 줌 6.5, 최근 숨는 자리·본 안내 없음)', async () => {
+  test('처음에는 기본값(자국·fps 보임, 줌 6.5, 최근 숨는 자리·본 안내 없음)', async () => {
     const { usePrefsStore } = await freshStore();
     expect(values(usePrefsStore.getState())).toEqual(DEFAULTS);
   });
@@ -32,11 +40,13 @@ describe('usePrefsStore', () => {
   test('바꾼 값은 다른 키를 지우지 않고 한 JSON에 저장되어 다음 접속에도 남는다', async () => {
     const first = await freshStore();
     first.usePrefsStore.getState().set('showBiteMarks', false);
+    first.usePrefsStore.getState().set('showFps', false);
     first.usePrefsStore.getState().set('cameraDistance', 9);
     first.usePrefsStore.getState().set('recentHideSpots', [3, 1]);
     first.usePrefsStore.getState().set('seenHints', ['statue']);
     expect(JSON.parse(localStorage.getItem('psv.prefs.v1') ?? '{}')).toEqual({
       showBiteMarks: false,
+      showFps: false,
       cameraDistance: 9,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
@@ -44,6 +54,7 @@ describe('usePrefsStore', () => {
     const second = await freshStore();
     expect(values(second.usePrefsStore.getState())).toEqual({
       showBiteMarks: false,
+      showFps: false,
       cameraDistance: 9,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
@@ -66,6 +77,7 @@ describe('usePrefsStore', () => {
     '{"cameraDistance":-2,"recentHideSpots":[1.5]}',
     '{"cameraDistance":null,"recentHideSpots":[-1]}',
     '{"seenHints":"statue"}',
+    '{"showFps":1}',
     '{"seenHints":["statue",1]}',
   ])('손상된 값(%s)은 기본값으로 읽는다', async (raw) => {
     localStorage.setItem('psv.prefs.v1', raw);

@@ -14,8 +14,8 @@ export interface Lamp {
   flicker?: number;
 }
 
-/** 셰이더가 한 번에 더하는 점광원 수 */
-export const MAX_LAMPS = 6;
+/** 셰이더가 한 번에 더하는 점광원 수. 네 등씩 묶어 계산하므로 4의 배수 */
+export const MAX_LAMPS = 8;
 
 /** 장면 하나의 빛·공기·색. 맵마다 데이터로 둔다 */
 export interface Mood {
