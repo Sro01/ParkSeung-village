@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  canDecorate,
   dropSpot,
   DRY_BODY,
   dryBody,
@@ -46,7 +47,6 @@ export const SNOW_TICK_MS = 50;
 /** 눈사람이 바뀐 뒤 저장하기까지. 그 사이의 변경은 한 번에 저장한다 */
 const SAVE_DELAY_MS = 2_000;
 const MAX_SNOW_HITS = 65_535;
-const SNOWMAN_MIN_BALLS_TO_DECORATE = 2;
 // 마지막 이동이 서버에 늦게 닿을 수 있어 닿는 거리에 더해 주는 거리(m)
 const REACH_SLACK = 0.5;
 
@@ -310,7 +310,7 @@ export class SnowController {
 
   decorate(player: PlayerState, id: string, look: SnowmanLook): void {
     const snowman = this.reachable(player, id);
-    if (!snowman || snowman.balls.length < SNOWMAN_MIN_BALLS_TO_DECORATE) return;
+    if (!snowman || !canDecorate(snowman.balls)) return;
     Object.assign(snowman, look);
     this.saveSoon();
   }
