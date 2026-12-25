@@ -1,7 +1,6 @@
 import { Matrix4, Vector3, type Box3, type OrthographicCamera } from 'three';
 
 const DEPTH_PAD = 1;
-const ROLL_STEPS = 18;
 
 const right = new Vector3();
 const up = new Vector3();
@@ -9,15 +8,13 @@ const back = new Vector3();
 const p = new Vector3();
 const mid = new Vector3();
 
-/** 광원에서 보는 축. roll은 광원 방향을 축으로 돌린 각 */
-function basis(sun: Vector3, roll: number): void {
+/** 광원에서 보는 직각 축 */
+function basis(sun: Vector3): void {
   back.copy(sun).normalize();
   // 머리 위의 광원에서도 축이 정해지게 한다
   if (Math.abs(back.y) > 0.999) right.set(1, 0, 0);
   else right.set(0, 1, 0).cross(back).normalize();
   up.crossVectors(back, right);
-  right.applyAxisAngle(back, roll);
-  up.applyAxisAngle(back, roll);
 }
 
 function place(camera: OrthographicCamera, center: Vector3): void {
@@ -28,8 +25,15 @@ function place(camera: OrthographicCamera, center: Vector3): void {
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 }
 
-/** 상자의 여덟 꼭짓점을 광원 축에 비춘 범위 */
-function extent(box: Box3) {
+/**
+ * 상자 전체가 꼭 들어가게 광원 카메라를 맞춘다. 광원 방향으로 바닥(y=0)에 비춘 x·z를 그대로 지도의
+ * 가로·세로로 쓰는 비스듬한 투영이라, 축에 나란한 처마의 그림자 끝이 지도 칸과도 나란해 톱니가 생기지 않는다.
+ * 광원은 지평선 위에 있어야 한다
+ */
+export function fitToBox(camera: OrthographicCamera, sun: Vector3, box: Box3): void {
+  back.copy(sun).normalize();
+  right.set(1, -back.x / back.y, 0);
+  up.set(0, back.z / back.y, -1);
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);
   for (let i = 0; i < 8; i++) {
@@ -38,36 +42,10 @@ function extent(box: Box3) {
       i & 2 ? box.max.y : box.min.y,
       i & 4 ? box.max.z : box.min.z,
     );
-    const v = new Vector3(p.dot(right), p.dot(up), p.dot(back));
-    min.min(v);
-    max.max(v);
+    p.set(p.dot(right), p.dot(up), p.dot(back));
+    min.min(p);
+    max.max(p);
   }
-  return { min, max };
-}
-
-/**
- * 상자 전체가 꼭 들어가게 광원 카메라를 맞춘다. 긴 맵이 정사각형 지도를 대각선으로 가로지르며
- * 칸을 버리지 않게, 덮는 넓이가 가장 작은 각도를 고른다
- */
-export function fitToBox(camera: OrthographicCamera, sun: Vector3, box: Box3): void {
-  let best = 0;
-  let bestArea = Infinity;
-  for (let i = 0; i < ROLL_STEPS; i++) {
-    const roll = (i / ROLL_STEPS) * (Math.PI / 2);
-    basis(sun, roll);
-    const { min, max } = extent(box);
-    const area = (max.x - min.x) * (max.y - min.y);
-    if (area < bestArea) {
-      bestArea = area;
-      best = roll;
-    }
-  }
-  basis(sun, best);
-  const { min, max } = extent(box);
-  const center = new Vector3()
-    .addScaledVector(right, (min.x + max.x) / 2)
-    .addScaledVector(up, (min.y + max.y) / 2)
-    .addScaledVector(back, max.z + DEPTH_PAD);
   const w = (max.x - min.x) / 2 + 0.5;
   const h = (max.y - min.y) / 2 + 0.5;
   camera.left = -w;
@@ -77,7 +55,14 @@ export function fitToBox(camera: OrthographicCamera, sun: Vector3, box: Box3): v
   camera.near = 0;
   camera.far = max.z - min.z + DEPTH_PAD * 2;
   camera.updateProjectionMatrix();
-  place(camera, center);
+  camera.matrixAutoUpdate = false;
+  camera.matrixWorldAutoUpdate = false;
+  // 축이 서로 직각이 아니라 자리·회전으로 나타낼 수 없으므로 역행렬 쪽을 바로 쓴다
+  camera.matrixWorldInverse
+    .makeBasis(right, up, back)
+    .transpose()
+    .setPosition(-(min.x + max.x) / 2, -(min.y + max.y) / 2, -max.z - DEPTH_PAD);
+  camera.matrixWorld.copy(camera.matrixWorldInverse).invert();
 }
 
 /**
@@ -92,7 +77,7 @@ export function fitAround(
   texels: number,
   depth: number,
 ): void {
-  basis(sun, 0);
+  basis(sun);
   const cell = size / texels;
   const x = Math.round(focus.dot(right) / cell) * cell;
   const y = Math.round(focus.dot(up) / cell) * cell;

@@ -30,12 +30,18 @@ describe('그림자 카메라 맞춤', () => {
     }
   });
 
-  it('긴 맵은 대각선으로 놓지 않아 지도를 아낀다', () => {
-    const box = new Box3(new Vector3(0, 0, 0), new Vector3(100, 2, 40));
+  it('가로·세로로 놓인 처마는 높이가 달라도 그림자 지도의 칸과 나란하고, 광선을 따라가면 같은 칸이다', () => {
     const cam = new OrthographicCamera();
-    fitToBox(cam, SUN, box);
-    const area = (cam.right - cam.left) * (cam.top - cam.bottom);
-    expect(area).toBeLessThan(100 * 40);
+    fitToBox(cam, SUN, new Box3(new Vector3(0, 0, 0), new Vector3(100, 8, 40)));
+    const m = shadowMatrix(cam, new Matrix4());
+    const at = (x: number, y: number, z: number) => new Vector4(x, y, z, 1).applyMatrix4(m);
+    const from = at(20, 3, 9);
+    expect(at(26, 3, 9).y).toBeCloseTo(from.y, 9);
+    expect(at(20, 3, 15).x).toBeCloseTo(from.x, 9);
+    const lit = at(20 - SUN.x * 2, 3 - SUN.y * 2, 9 - SUN.z * 2);
+    expect(lit.x).toBeCloseTo(from.x, 9);
+    expect(lit.y).toBeCloseTo(from.y, 9);
+    expect(lit.z).toBeGreaterThan(from.z);
   });
 
   it('걸어서 조금 움직여도 고정된 점은 지도 한 칸의 정수배만큼만 옮겨진다', () => {
