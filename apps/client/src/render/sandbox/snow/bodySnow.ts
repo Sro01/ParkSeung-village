@@ -7,6 +7,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
+import { NO_SHADOW_OPACITY } from '../noShadow';
 import type { ResidentView } from '../avatars';
 
 const SNOW = new Color('#ffffff');
@@ -62,7 +63,8 @@ export interface BodySnow {
 
 /** 주민들 몸에 붙은 눈. 알갱이 하나를 늘이고 칠해 모두 드로우콜 하나로 그린다 */
 export function createBodySnow(): BodySnow {
-  const material = new MeshLambertMaterial();
+  // 몸이 이미 그림자를 드리운다
+  const material = new MeshLambertMaterial({ opacity: NO_SHADOW_OPACITY });
   const mesh = new InstancedMesh(new IcosahedronGeometry(1, 1), material, CAPACITY);
   // 색 버퍼는 첫 셰이더를 컴파일하기 전에 있어야 한다
   mesh.setColorAt(0, SNOW);
