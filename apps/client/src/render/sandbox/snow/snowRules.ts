@@ -5,7 +5,7 @@ import {
   type Snowman,
   type Vec2,
 } from '@psv/shared';
-import { PLAYER_RADIUS } from '../sandboxRules';
+import { PLAYER_RADIUS, wrapAngle } from '../sandboxRules';
 
 // 서버의 토큰 버킷보다 살짝 늦게 채워, 화면에서 던졌는데 서버가 버리는 일이 없게 한다
 export const REFILL_MS = SNOWBALL_REFILL_MS + 50;
@@ -67,6 +67,16 @@ export function blockBySnowmen(
       next.z = from.z;
     }
   }
+}
+
+// 내 캐릭터가 눈사람 얼굴을 가리지 않게 벌리는 각도
+const VIEW_GAP = 0.7;
+
+/** 꾸밀 때 눈사람의 앞면이 보이는 카메라 방향. 앞에 선 내 캐릭터는 옆으로 비켜 본다 */
+export function decorateYaw(snowman: Snowman, me: Vec2): number {
+  const side = wrapAngle(Math.atan2(me.x - snowman.x, me.z - snowman.z) - snowman.ry);
+  const dodge = Math.max(0, VIEW_GAP - Math.abs(side));
+  return snowman.ry + (side > 0 ? -dodge : dodge);
 }
 
 /** 손이 닿는 눈사람 가운데 fits인 가장 가까운 것 */

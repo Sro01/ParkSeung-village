@@ -1,6 +1,13 @@
 import type { Snowman } from '@psv/shared';
 import { expect, test } from 'vitest';
-import { blockBySnowmen, FULL_POUCH, refillPouch, snowmanNear, takeSnowball } from './snowRules';
+import {
+  blockBySnowmen,
+  decorateYaw,
+  FULL_POUCH,
+  refillPouch,
+  snowmanNear,
+  takeSnowball,
+} from './snowRules';
 
 const snowman = (x: number, z: number, balls = [0.5]): Snowman => ({
   id: `${x},${z}`,
@@ -48,6 +55,20 @@ test('눈사람과 겹쳐 서 있어도 바깥으로는 걸어 나온다', () =>
   const center = { x: 0.05, z: 0 };
   blockBySnowmen({ x: 0, z: 0 }, center, [snowman(0, 0)], () => false);
   expect(center).toEqual({ x: 0.05, z: 0 });
+});
+
+test('꾸밀 때 카메라는 앞면을 보되 앞에 선 나를 비켜 간다', () => {
+  const s = snowman(0, 0);
+  const gapTo = (x: number, z: number) => Math.abs(Math.atan2(x, z) - decorateYaw(s, { x, z }));
+  expect(decorateYaw(s, { x: 0, z: -1 })).toBeCloseTo(0, 5);
+  for (const [x, z] of [
+    [0, 1],
+    [0.3, 1],
+    [-0.3, 1],
+  ] as const) {
+    expect(gapTo(x, z)).toBeGreaterThanOrEqual(0.69);
+    expect(Math.abs(decorateYaw(s, { x, z }))).toBeLessThanOrEqual(0.71);
+  }
 });
 
 test('손이 닿는 것 가운데 조건에 맞는 가장 가까운 눈사람', () => {

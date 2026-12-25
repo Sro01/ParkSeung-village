@@ -15,6 +15,7 @@ import {
   MAPS,
   PLAYER_WALK_SPEED,
   PRESET_PHRASES,
+  ROLL_SPEED_FACTOR,
   ROOM_LIGHT_ID,
   groundHeight,
   type BodyPart,
@@ -23,6 +24,7 @@ import {
   type MapId,
   type Outfit,
   type PlacedFurniture,
+  type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
@@ -63,6 +65,7 @@ import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './r
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
+  canStand,
   entranceNear,
   floatsNear,
   houseNear,
@@ -93,8 +96,9 @@ export interface SandboxHooks extends HomeEditHooks {
   setStatus(status: SceneStatus): void;
   /** 내 눈 놀이 상태(눈 놀이 맵에서만). 바뀔 때만 불린다 */
   setSnow(status: SnowStatus): void;
-  /** 눈 던지기 키(F) */
+  /** 눈 던지기 키(F)와 굴리기·놓기 키(R) */
   pressThrow(): void;
+  pressRoll(): void;
   /** 가까운 물건 위에 띄울 버튼(가까운 순). 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
@@ -126,6 +130,8 @@ export interface SandboxHooks extends HomeEditHooks {
 export interface SandboxScene {
   /** 바라보는 쪽의 알맞은 사람에게 눈덩이를 던진다(눈 놀이 맵에서만) */
   throwSnow(): void;
+  /** 꾸미는 동안 고른 모습을 바로 보인다. null이면 서버 모습으로 돌아간다 */
+  previewSnowman(id: string, look: SnowmanLook | null): void;
   /** 숨길 주민(공개 id) */
   setBlocked(ids: readonly string[]): void;
   /**
@@ -159,6 +165,7 @@ export interface SandboxScene {
 const MINIMAP_INTERVAL_MS = 150;
 const SOUND_NEAR_M = 10;
 const TURN_TAU_MS = 70;
+const VIEW_TURN_TAU_MS = 180;
 const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
 const SPEED_TAU_MS = 120;
@@ -258,10 +265,24 @@ export async function createSandbox(
   });
 
   const snow = map.snow
-    ? createSnowPlay(map, handle, avatars, (id) => blocked.has(id), hooks.setSnow)
+    ? createSnowPlay(
+        map,
+        handle,
+        avatars,
+        (id) => blocked.has(id),
+        hooks.setSnow,
+        container,
+        camera,
+      )
     : null;
   if (snow) scene.add(snow.root);
-  const snowSelf: SnowSelf = { id: null, view: me, pose: { x: 0, z: 0, ry: 0 }, busy: true };
+  const snowSelf: SnowSelf = {
+    id: null,
+    view: me,
+    pose: { x: 0, z: 0, ry: 0 },
+    busy: true,
+    chased: false,
+  };
 
   let homeLayout: readonly PlacedFurniture[] = [];
   let homeStyle: HomeStyle | null = null;
@@ -297,6 +318,7 @@ export async function createSandbox(
     ),
   };
   const walkMap = home?.maps.walk ?? map;
+  const stands = (x: number, z: number) => canStand(walkMap, x, z);
   const maxDistance = home ? HOME_MAX_DISTANCE : Infinity;
 
   // ---- 상태(프레임 콜백에서 새 객체를 만들지 않도록 재사용) ----
@@ -603,6 +625,9 @@ export async function createSandbox(
     input.on('throw', () => {
       if (hooks.isActive()) hooks.pressThrow();
     }),
+    input.on('roll', () => {
+      if (hooks.isActive()) hooks.pressRoll();
+    }),
     input.on('minimap', () => {
       if (hooks.isActive()) hooks.toggleMinimap();
     }),
@@ -643,6 +668,7 @@ export async function createSandbox(
     snap.z = p.z;
     snap.ry = p.ry;
     snap.rest = restOf(id);
+    snap.pushing = (handle.state.players.get(id)?.roll ?? 0) > 0;
     snap.place = placeOf(handle.state.players.get(id)?.seat, snap.rest);
     remote.push(snap);
   };
@@ -731,8 +757,12 @@ export async function createSandbox(
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
-      const max = PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1);
+      const max =
+        PLAYER_WALK_SPEED *
+        (chased ? CHASE_SPEED_FACTOR : 1) *
+        (snow?.rolling ? ROLL_SPEED_FACTOR : 1);
       stepPlayer(walkMap, pos, dir, max, dt, next);
+      snow?.block(pos, next, stands);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
       const turn = 1 - Math.exp(-dt / TURN_TAU_MS);
       const facing = snow?.facing ?? null;
@@ -762,7 +792,11 @@ export async function createSandbox(
     myMotion.update(place, stand, dt, me.lying);
     const { at } = myMotion;
     if (place) me.setLocomotion(0, place.activity);
-    else me.setLocomotion(speed, restOf(selfId) ?? exclusiveOf(self?.exclusive));
+    else
+      me.setLocomotion(
+        speed,
+        restOf(selfId) ?? (snow?.rolling ? 'hold' : exclusiveOf(self?.exclusive)),
+      );
     here = place?.still ?? pos;
     me.root.position.set(at.x, at.y, at.z);
     me.root.rotation.set(at.tilt, at.ry, 0);
@@ -784,6 +818,9 @@ export async function createSandbox(
     if (cutscene) {
       if (cutscene.run.update(dt)) endCutscene();
     } else {
+      const viewYaw = snow?.viewYaw ?? null;
+      if (viewYaw !== null)
+        rig.yaw = turnToward(rig.yaw, viewYaw, 1 - Math.exp(-dt / VIEW_TURN_TAU_MS));
       rig.update(focus, dt, delta);
       home?.editor.updateCamera(dt);
     }
@@ -799,8 +836,10 @@ export async function createSandbox(
       snowSelf.id = selfId;
       snowSelf.view = me;
       snowSelf.pose = pose;
+      snowSelf.chased = chased;
       snowSelf.busy = place !== null || (self?.exclusive ?? '') !== '' || cutscene !== null;
       snow.update(dt, now, snowSelf, remote);
+      snow.updateTag(engine.size, onTop && !cutscene);
     }
 
     // 씅질이
@@ -851,6 +890,7 @@ export async function createSandbox(
     sample.exclusive = exclusiveOf(self?.exclusive);
     sample.mood = info?.mood ?? 'normal';
     sample.seated = place !== null;
+    sample.snowman = snow?.snowman ?? null;
     reportStatus(sample);
     sampleFloats(
       dt,
@@ -897,6 +937,7 @@ export async function createSandbox(
 
   return {
     throwSnow: () => snow?.throwSnow(),
+    previewSnowman: (id, look) => snow?.previewSnowman(id, look),
     setBlocked(ids) {
       blocked = new Set(ids);
       avatars.setBlocked(ids);

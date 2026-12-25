@@ -41,7 +41,7 @@ import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
 import { useSessionStore } from './session';
-import { bindSnow, setSnow, throwSnow } from './snow';
+import { bindSnow, pressRollSnow, setSnow, throwSnow } from './snow';
 
 export type { CloseReason, JoinFailure } from '@/net/room';
 export { useRoomStore, type ChatEntry, type RoomSummary } from './roomState';
@@ -136,6 +136,9 @@ function openSandbox(h: RoomHandle): void {
         pressThrow: () => {
           if (!floatsCovered()) throwSnow();
         },
+        pressRoll: () => {
+          if (!floatsCovered()) pressRollSnow();
+        },
         setFloats,
         floatEl,
         chatEl,
@@ -203,7 +206,7 @@ function openSandbox(h: RoomHandle): void {
           s.setOnTop(onTop());
         });
         const offHome = driveHomeScene(h, s);
-        const offSnow = bindSnow(s);
+        const offSnow = bindSnow(h, s, showToast);
         offStores = () => {
           offHome();
           offSnow();

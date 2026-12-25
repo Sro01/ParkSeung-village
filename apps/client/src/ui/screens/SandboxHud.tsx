@@ -10,6 +10,7 @@ import {
   House,
   LogOut,
   Menu,
+  Paintbrush,
   Settings as SettingsIcon,
   Shirt,
   Trophy,
@@ -24,6 +25,7 @@ import { bindSandboxMinimap, useSandboxHud, type SandboxAction } from '@/store/h
 import { useProgressStore } from '@/store/progress';
 import { leaveRoom, pressSandboxAction, useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
+import { useSnowStore } from '@/store/snow';
 import { cn } from '@/ui/cn';
 import { ActionButton } from '@/ui/components/ActionButton';
 import { HudChip, HudChipSep } from '@/ui/components/HudChip';
@@ -44,6 +46,7 @@ import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
 import { SnowControls } from './snow/SnowControls';
+import { SnowmanEditor } from './snow/SnowmanEditor';
 import { VillageChip } from './VillagePanel';
 
 /**
@@ -127,6 +130,7 @@ export function SandboxHud() {
       <FloatActions />
       <SnowControls />
       <ActionArea />
+      <SnowmanEditor />
       <PlayerMenuSlot />
       <CatHud />
       <HouseList />
@@ -242,6 +246,7 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
   minigame: Gamepad2,
   portal: DoorOpen,
   house: House,
+  snowman: Paintbrush,
   catMenu: Cat,
   giveBugeo: Fish,
   patMash: Hand,
@@ -252,7 +257,8 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
 function ActionArea() {
   const action = useSandboxHud((s) => s.action);
   const mashing = useCatStore((s) => s.patMash !== null);
-  if (mashing || !action) return null;
+  const decorating = useSnowStore((s) => s.editing !== null);
+  if (mashing || decorating || !action) return null;
   const Icon = ACTION_ICONS[action.kind];
   return (
     <div data-coin-source="action" className="absolute right-(--edge) bottom-(--edge)">

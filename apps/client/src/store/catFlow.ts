@@ -132,6 +132,7 @@ export type SandboxAction =
       hint: string | null;
     }
   | { kind: 'portal'; map: PortalMap; label: string; disabled: boolean; hint: string | null }
+  | { kind: 'snowman'; snowman: string; label: string; disabled: boolean; hint: string | null }
   | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
   | {
       kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
@@ -236,7 +237,7 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 집 > 석상 > 미니게임 입구
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 씅질이 메뉴 > 눈사람 꾸미기 > 집 > 석상 > 미니게임 입구
  * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
  * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
  * 앉아 있는 동안에는 씅질이 것만 남긴다(다른 것은 일어나서 한다).
@@ -279,6 +280,8 @@ export function decideAction(
   if (!s.chased && s.nearCat) {
     return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
   }
+  if (s.snowman !== null)
+    return { kind: 'snowman', snowman: s.snowman, label: '꾸미기', disabled: false, hint: null };
   if (s.house !== null && ctx.house)
     return houseButton(s.house, ctx.house, { chased: s.chased, claiming: ctx.claiming });
   if (s.statue) return statueAction(ctx.statueReady);
@@ -302,6 +305,7 @@ export function sameAction(a: SandboxAction | null, b: SandboxAction | null): bo
     a.hint === b.hint &&
     (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame)) &&
     (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map)) &&
+    (a.kind !== 'snowman' || (b.kind === 'snowman' && a.snowman === b.snowman)) &&
     (a.kind !== 'house' || (b.kind === 'house' && a.house === b.house))
   );
 }

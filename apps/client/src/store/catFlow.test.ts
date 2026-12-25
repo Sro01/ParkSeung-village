@@ -179,6 +179,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   exclusive: '',
   mood: 'normal',
   seated: false,
+  snowman: null,
   ...patch,
 });
 

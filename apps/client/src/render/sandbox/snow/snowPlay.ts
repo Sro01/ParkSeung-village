@@ -1,21 +1,40 @@
 import {
   aimSnowball,
   isWarm,
+  stackTarget,
   SNOW_BODY_HEIGHT,
   SNOW_BODY_RADIUS,
   throwPath,
   type AimTarget,
   type SnowTarget,
 } from '@psv/game-core';
-import { groundHeight, type MapDef } from '@psv/shared';
-import { Group } from 'three';
+import {
+  groundHeight,
+  type MapDef,
+  SNOWMAN_REACH_M,
+  type Snowman,
+  type SnowmanLook,
+  type Vec2,
+} from '@psv/shared';
+import { Group, type Camera } from 'three';
 import { snowSplat, snowThrow } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import type { AvatarManager, ResidentSnapshot, ResidentView } from '../avatars';
 import { createBodySnow } from './bodySnow';
+import { createRollingBalls } from './rollingBalls';
 import { createSnowballs } from './snowballs';
 import { createSnowPuffs } from './snowPuffs';
-import { FULL_POUCH, refillPouch, takeSnowball, type SnowPouch } from './snowRules';
+import { createSnowmanTag } from './snowmanTag';
+import { createSnowmenLayer } from './snowmenLayer';
+import {
+  blockBySnowmen,
+  decorateYaw,
+  FULL_POUCH,
+  refillPouch,
+  snowmanNear,
+  takeSnowball,
+  type SnowPouch,
+} from './snowRules';
 
 /** 화면이 읽는 내 눈 놀이 상태. 바뀔 때만 새 객체로 알린다 */
 export interface SnowStatus {
@@ -24,6 +43,13 @@ export interface SnowStatus {
   /** 다음 눈덩이가 채워지는 시각(performance.now). 다 찼으면 null */
   refillAt: number | null;
   canThrow: boolean;
+  canRoll: boolean;
+  /** 눈덩이를 굴리는 중 */
+  rolling: boolean;
+  /** 굴리던 덩이를 곁의 눈사람에 쌓을 수 있다 */
+  stackable: boolean;
+  /** 손이 닿는 꾸밀 수 있는 눈사람. 꾸미는 중이면 그 눈사람을 붙든다 */
+  snowman: string | null;
   frozen: boolean;
   /** 이 방에서 맞힌 횟수 */
   hits: number;
@@ -35,6 +61,10 @@ export const EMPTY_SNOW: SnowStatus = {
   balls: FULL_POUCH.count,
   refillAt: null,
   canThrow: false,
+  canRoll: false,
+  rolling: false,
+  stackable: false,
+  snowman: null,
   frozen: false,
   hits: 0,
   struck: 0,
@@ -48,22 +78,43 @@ export interface SnowSelf {
   pose: { x: number; z: number; ry: number };
   /** 앉거나 씅질이를 데리고 있거나 연출 중이라 눈을 만질 수 없다 */
   busy: boolean;
+  chased: boolean;
 }
 
 export interface SnowPlay {
   readonly root: Group;
   /** 눈사람이 되어 움직일 수 없다 */
   readonly frozen: boolean;
+  /** 눈덩이를 굴리는 중 */
+  readonly rolling: boolean;
+  /** 손이 닿는 꾸밀 수 있는 눈사람 */
+  readonly snowman: string | null;
   /** 던진 직후 바라볼 방향. 없으면 null */
   readonly facing: number | null;
+  /** 꾸미기를 막 열어 눈사람 앞면으로 카메라를 돌리는 중이면 그 방향 */
+  readonly viewYaw: number | null;
   throwSnow(): void;
+  /** 이번 걸음(next)이 눈사람을 뚫지 않게 고친다 */
+  block(from: Vec2, next: Vec2, stands: (x: number, z: number) => boolean): void;
+  /** 꾸미는 동안 고른 모습. null이면 서버 모습으로 돌아간다 */
+  previewSnowman(id: string, look: SnowmanLook | null): void;
   update(dtMs: number, nowMs: number, self: SnowSelf, remote: readonly ResidentSnapshot[]): void;
+  /** 카메라가 자리 잡은 뒤 만든 사람 이름표를 놓는다. shown이 false면 숨긴다 */
+  updateTag(size: { width: number; height: number }, shown: boolean): void;
   dispose(): void;
 }
 
 // 던진 뒤 이만큼은 걷는 방향 대신 던진 쪽을 본다
 const FACE_MS = 260;
+// 꾸미기를 열면 이만큼만 카메라를 돌리고, 그 뒤로는 손으로 돌릴 수 있다
+const TURN_VIEW_MS = 900;
 const SPEED_TAU_MS = 180;
+
+// 이름표를 읽을 만큼 가까운 거리
+const TAG_RANGE_M = 3.5;
+const ME = '';
+/** 꾸미기는 2단부터 */
+const decoratable = (s: Snowman) => s.balls.length >= 2;
 
 interface Seen extends AimTarget, SnowTarget {
   id: string;
@@ -75,28 +126,38 @@ interface Seen extends AimTarget, SnowTarget {
   fresh: boolean;
 }
 
-/** 눈 놀이 맵의 눈싸움. 판정은 서버가 하고 여기서는 겨누고 그린다 */
+/** 눈 놀이 맵의 눈싸움과 눈사람. 판정은 서버가 하고 여기서는 겨누고 그린다 */
 export function createSnowPlay(
   map: MapDef,
   handle: RoomHandle,
   avatars: Pick<AvatarManager, 'get'>,
   isBlocked: (id: string) => boolean,
   onStatus: (status: SnowStatus) => void,
+  container: HTMLElement,
+  camera: Camera,
 ): SnowPlay {
   const root = new Group();
   root.name = 'SnowPlay';
   const puffs = createSnowPuffs();
   const balls = createSnowballs(map, puffs, snowSplat);
   const bodies = createBodySnow();
-  root.add(puffs.mesh, balls.mesh);
+  const snowmen = createSnowmenLayer(map, puffs);
+  const rolls = createRollingBalls(map);
+  const tag = createSnowmanTag(container, camera);
+  root.add(puffs.mesh, balls.mesh, snowmen.root, rolls.mesh);
 
   const others = new Map<string, Seen>();
-  const targets: Seen[] = [];
+  /** 내 눈덩이가 맞을 수 있는 몸(다른 주민과 눈사람) */
+  const targets: SnowTarget[] = [];
+  /** 꾸미는 중인 눈사람 */
+  let held: string | null = null;
   let me: SnowSelf | null = null;
   const mySnow = { snowed: 0, frozen: false };
   let pouch: SnowPouch = FULL_POUCH;
   let faceYaw = 0;
   let faceUntil = 0;
+  let viewYaw = 0;
+  let viewUntil = 0;
   let status = EMPTY_SNOW;
   const sample = { ...EMPTY_SNOW };
   let struck = 0;
@@ -127,6 +188,12 @@ export function createSnowPlay(
     } else if (snowed > before.snowed) view?.play('bitten', { timeScale: 1.6 });
     before.snowed = snowed;
     before.frozen = frozen;
+  };
+
+  /** 꾸밀 수 있는 눈사람. 꾸미던 것은 조금 멀어져도 놓치지 않는다 */
+  const reachable = (at: Vec2): string | null => {
+    const kept = held && snowmanNear(at, snowmen.list, (s) => s.id === held, SNOWMAN_REACH_M + 0.3);
+    return (kept || snowmanNear(at, snowmen.list, decoratable))?.id ?? null;
   };
 
   const see = (snap: ResidentSnapshot, dt: number) => {
@@ -174,6 +241,8 @@ export function createSnowPlay(
         !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
     }
     if (view) bodies.sync(view, seen.snowed, seen.frozen);
+    if ((p.roll ?? 0) > 0 && !isBlocked(snap.id))
+      rolls.add(snap.id, snap.x, snap.z, snap.ry, p.roll ?? 0, dt);
     targets.push(seen);
   };
 
@@ -187,6 +256,7 @@ export function createSnowPlay(
       snowThrow(m);
     }),
     handle.onEvent('snowHit', (m) => balls.hit(m)),
+    handle.on('snowmen', snowmen.set),
   ];
 
   return {
@@ -194,8 +264,17 @@ export function createSnowPlay(
     get frozen() {
       return mySnow.frozen;
     },
+    get rolling() {
+      return status.rolling;
+    },
+    get snowman() {
+      return status.snowman;
+    },
     get facing() {
       return performance.now() < faceUntil ? faceYaw : null;
+    },
+    get viewYaw() {
+      return performance.now() < viewUntil ? viewYaw : null;
     },
     throwSnow() {
       const now = performance.now();
@@ -208,7 +287,7 @@ export function createSnowPlay(
       const aim = aimSnowball(
         from,
         pose.ry,
-        targets.filter((t) => t.aimable),
+        [...others.values()].filter((t) => t.aimable),
         (path, sec) => balls.reaches(pose, path, sec),
       );
       balls.throwMine(pose, throwPath(from, aim.ry, aim.lift), now);
@@ -221,6 +300,16 @@ export function createSnowPlay(
       sample.refillAt = pouch.refillAt;
       report();
     },
+    block: (from, next, stands) => blockBySnowmen(from, next, snowmen.list, stands),
+    previewSnowman(id, look) {
+      const opened = snowmen.list.find((s) => s.id === id);
+      if (look && held !== id && opened && me) {
+        viewYaw = decorateYaw(opened, me.pose);
+        viewUntil = performance.now() + TURN_VIEW_MS;
+      }
+      held = look ? id : null;
+      snowmen.preview(id, look);
+    },
     update(dt, now, self, remote) {
       me = self;
       const p = self.id ? handle.state.players.get(self.id) : undefined;
@@ -232,22 +321,40 @@ export function createSnowPlay(
       }
       targets.length = 0;
       for (const seen of others.values()) seen.fresh = false;
+      rolls.begin();
       for (const snap of remote) see(snap, dt);
+      const roll = p?.roll ?? 0;
+      if (roll > 0) rolls.add(ME, self.pose.x, self.pose.z, self.pose.ry, roll, dt);
+      rolls.end();
+      for (const body of snowmen.bodies) targets.push(body);
       for (const [id, seen] of others) if (!seen.fresh) others.delete(id);
       balls.update(dt, now, targets);
       puffs.update(dt);
+      snowmen.update(dt);
 
       pouch = refillPouch(pouch, now);
       sample.balls = pouch.count;
       sample.refillAt = pouch.refillAt;
       sample.frozen = mySnow.frozen;
-      sample.canThrow = p !== undefined && !self.busy && !mySnow.frozen && !isWarm(map, self.pose);
+      const free = p !== undefined && !self.busy && !mySnow.frozen;
+      sample.rolling = roll > 0;
+      sample.canThrow = free && roll === 0 && !isWarm(map, self.pose);
+      sample.canRoll = free && !self.chased;
+      sample.stackable = roll > 0 && stackTarget(snowmen.list, self.pose) !== null;
+      sample.snowman = free && roll === 0 ? reachable(self.pose) : null;
       sample.hits = p?.snowHits ?? 0;
       sample.struck = struck;
       report();
     },
+    updateTag(size, shown) {
+      const near = shown && me ? snowmanNear(me.pose, snowmen.list, () => true, TAG_RANGE_M) : null;
+      tag.update(near, near ? groundHeight(map, near) + snowmen.heightOf(near.id) + 0.12 : 0, size);
+    },
     dispose() {
       for (const off of offs) off();
+      tag.dispose();
+      snowmen.dispose();
+      rolls.dispose();
       onStatus(EMPTY_SNOW);
       balls.dispose();
       puffs.dispose();

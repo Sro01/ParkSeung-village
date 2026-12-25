@@ -1,9 +1,9 @@
 import { SNOWBALL_MAX } from '@psv/shared';
-import { Snowflake } from 'lucide-react';
+import { ArrowDownToLine, CircleDotDashed, Layers2, Snowflake } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { REFILL_MS } from '@/render/sandbox/snow/snowRules';
 import { useFloatsCovered } from '@/store/cat';
-import { throwSnow, useSnowStore } from '@/store/snow';
+import { pressRollSnow, throwSnow, useSnowStore } from '@/store/snow';
 import { cn } from '@/ui/cn';
 
 /**
@@ -19,6 +19,7 @@ export function SnowControls() {
       <FrostEdge struck={status.struck} />
       {!covered && (
         <div className="absolute right-[calc(var(--edge)+var(--snow-gap))] bottom-(--edge) flex items-end gap-3">
+          <RollButton />
           <ThrowButton />
         </div>
       )}
@@ -76,6 +77,32 @@ function ThrowButton() {
       </button>
       <span aria-hidden className={LABEL}>
         던지기
+      </span>
+    </div>
+  );
+}
+
+function RollButton() {
+  const canRoll = useSnowStore((s) => s.status?.canRoll ?? false);
+  const rolling = useSnowStore((s) => s.status?.rolling ?? false);
+  const stackable = useSnowStore((s) => s.status?.stackable ?? false);
+  const label = !rolling ? '굴리기' : stackable ? '쌓기' : '내려놓기';
+  const Icon = !rolling ? CircleDotDashed : stackable ? Layers2 : ArrowDownToLine;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <button
+        type="button"
+        data-ui
+        aria-label={`눈덩이 ${label}`}
+        disabled={!canRoll}
+        onClick={pressRollSnow}
+        className={cn(ROUND, 'size-14', rolling && 'border-accent text-accent')}
+      >
+        <Icon aria-hidden className="size-6" />
+        <KeyHint>R</KeyHint>
+      </button>
+      <span aria-hidden className={LABEL}>
+        {label}
       </span>
     </div>
   );

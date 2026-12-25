@@ -22,6 +22,7 @@ import { pressFloat, setFloatHandler, useSandboxHud, type FloatAction } from './
 import { useProgressStore } from './progress';
 import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
+import { openSnowman, useSnowStore } from './snow';
 
 /**
  * 씅질이 상호작용 흐름의 저장소. 화면이 읽는 값만 둔다(프레임 값 없음).
@@ -147,6 +148,7 @@ function actionCovered(): boolean {
     hud.travel !== null ||
     hud.menuOpen ||
     hud.villageOpen ||
+    useSnowStore.getState().editing !== null ||
     useHomeStore.getState().shopOpen ||
     listed !== null ||
     confirm !== null ||
@@ -174,6 +176,7 @@ const COVER_STORES = [
   useSessionStore,
   useCatStore,
   useRoomStore,
+  useSnowStore,
 ];
 
 function onCoverChange(cb: () => void): () => void {
@@ -363,6 +366,9 @@ export function pressSandboxAction(): void {
     case 'portal':
       if (handle?.map === 'myroom') leaveHome();
       else travel?.(action.map);
+      return;
+    case 'snowman':
+      openSnowman(action.snowman);
       return;
     case 'house':
       pressHouse(action.house);

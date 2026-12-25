@@ -162,6 +162,8 @@ export interface SceneStatus {
   mood: CatMood;
   /** 가구·벤치·그네에 앉거나 누워 있다 */
   seated: boolean;
+  /** 손이 닿는 꾸밀 수 있는 눈사람의 id */
+  snowman: string | null;
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -175,6 +177,7 @@ export const EMPTY_STATUS: SceneStatus = {
   exclusive: '',
   mood: 'normal',
   seated: false,
+  snowman: null,
 };
 
 /** 물건 위에 떠 있는 버튼 하나와 그 자리(물건 위 월드 좌표) */
