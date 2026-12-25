@@ -53,7 +53,32 @@ export const DONG101_PROP_KINDS = [
 ] as const;
 export type Dong101PropKind = (typeof DONG101_PROP_KINDS)[number];
 
-export const XMAS_PROP_KINDS = ['bench', 'fence'] as const;
+export const XMAS_PROP_KINDS = [
+  'xmas_tree',
+  'gift_pile',
+  'santa_sled',
+  'candy_cane',
+  'light_string',
+  'xmas_arch',
+  'cabin_red',
+  'cabin_green',
+  'campfire',
+  'log_seat',
+  'stump_seat',
+  'cocoa_stand',
+  'snow_wall_low',
+  'snow_wall_high',
+  'fort_flag_red',
+  'fort_flag_green',
+  'sample_snowman',
+  'snow_pine_l',
+  'snow_pine_m',
+  'snow_pine_s',
+  'lamp',
+  'bench',
+  'fence',
+  'sign_parkseung',
+] as const;
 export type XmasPropKind = (typeof XMAS_PROP_KINDS)[number];
 
 /** 3D 소품 glb의 노드 이름과 1:1. */
@@ -185,6 +210,44 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   exercise_twister: { w: 1.5, d: 1, h: 1.6, walkable: false, label: '야외 운동기구: 허리 돌리기' },
   exercise_pullup: { w: 1.5, d: 1, h: 2.4, walkable: false, label: '야외 운동기구: 철봉' },
   sign_parkseung: { w: 1.2, d: 0.3, h: 2.2, walkable: false, label: '"박승마을 ←" 표지판' },
+  xmas_tree: { w: 6, d: 6, h: 10, walkable: false, label: '광장의 큰 트리(전구·방울·별·선물)' },
+  gift_pile: { w: 2, d: 1, h: 1.2, walkable: false, label: '선물 상자 더미' },
+  santa_sled: { w: 2, d: 4.6, h: 2.2, walkable: false, label: '산타 썰매와 선물 자루' },
+  candy_cane: { w: 0.4, d: 0.4, h: 2.3, walkable: false, label: '큰 사탕 지팡이' },
+  light_string: {
+    w: 7.4,
+    d: 0.4,
+    h: 3.8,
+    walkable: true,
+    label: '기둥 둘 사이 꼬마전구 줄. 기둥(로컬 x ±3.5) 칸은 맵이 따로 막는다',
+  },
+  xmas_arch: {
+    w: 6,
+    d: 1,
+    h: 4.8,
+    walkable: true,
+    label: '"크리스마스 마을" 입구 아치(양면). 기둥(로컬 x ±2.5) 칸은 맵이 따로 막는다',
+  },
+  cabin_red: { w: 6, d: 5, h: 5.4, walkable: false, label: '눈 덮인 통나무 오두막(빨간 문)' },
+  cabin_green: { w: 6, d: 5, h: 5.4, walkable: false, label: '눈 덮인 통나무 오두막(초록 문)' },
+  campfire: { w: 2, d: 2, h: 1.6, walkable: false, label: '돌을 두른 큰 모닥불' },
+  log_seat: { w: 2, d: 0.6, h: 0.46, walkable: false, label: '통나무 의자(2인)' },
+  stump_seat: { w: 0.7, d: 0.7, h: 0.46, walkable: false, label: '그루터기 의자(1인)' },
+  cocoa_stand: {
+    w: 4,
+    d: 2,
+    h: 3.4,
+    walkable: false,
+    label: '핫초코 가판대(줄무늬 천막, 냄비, 머그컵)',
+  },
+  snow_wall_low: { w: 3, d: 1, h: 1.1, walkable: false, label: '눈 요새 낮은 벽(머리가 보임)' },
+  snow_wall_high: { w: 3, d: 1, h: 1.9, walkable: false, label: '눈 요새 높은 벽(키를 가림)' },
+  fort_flag_red: { w: 0.6, d: 0.6, h: 3.4, walkable: false, label: '눈 요새 빨간 깃발' },
+  fort_flag_green: { w: 0.6, d: 0.6, h: 3.4, walkable: false, label: '눈 요새 초록 깃발' },
+  sample_snowman: { w: 1, d: 1, h: 2.2, walkable: false, label: '본보기 눈사람' },
+  snow_pine_l: { w: 3, d: 3, h: 7, walkable: false, label: '눈 덮인 침엽수(큰 것)' },
+  snow_pine_m: { w: 2, d: 2, h: 5, walkable: false, label: '눈 덮인 침엽수(중간)' },
+  snow_pine_s: { w: 1, d: 1, h: 2.6, walkable: false, label: '눈 덮인 침엽수(작은 것)' },
 };
 
 export interface PropSeat {
@@ -203,6 +266,11 @@ export const PROP_SEATS: Partial<Readonly<Record<PropKind, readonly PropSeat[]>>
     { x: -0.5, z: 0.05, y: 0.48, pose: 'sit' },
     { x: 0.5, z: 0.05, y: 0.48, pose: 'sit' },
   ],
+  log_seat: [
+    { x: -0.5, z: 0, y: 0.46, pose: 'sit' },
+    { x: 0.5, z: 0, y: 0.46, pose: 'sit' },
+  ],
+  stump_seat: [{ x: 0, z: 0, y: 0.46, pose: 'sit' }],
   swing: [
     { x: -0.9, z: 0, y: 0.505, pose: 'swing' },
     { x: 0.9, z: 0, y: 0.505, pose: 'swing' },
