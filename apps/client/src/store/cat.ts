@@ -156,7 +156,7 @@ function actionCovered(): boolean {
 }
 
 /** 떠 있는 버튼을 숨기고 누름도 받지 않는 때 */
-function floatsCovered(): boolean {
+export function floatsCovered(): boolean {
   const hud = useSandboxHud.getState();
   return (
     actionCovered() ||

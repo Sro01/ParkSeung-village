@@ -2,9 +2,23 @@ import type { Vec2 } from '@psv/shared';
 import { TAP_SLOP_PX } from '@/platform/multiTouchTap';
 import { dragToCameraDelta } from './cameraDrag';
 import { createJoystickView, joystickVector } from './joystick';
-import { ACT_KEYS, MINIMAP_KEY, MOVE_KEYS, isTypingTarget, keysToMove } from './keyboard';
+import {
+  ACT_KEYS,
+  MINIMAP_KEY,
+  MOVE_KEYS,
+  ROLL_KEY,
+  THROW_KEY,
+  isTypingTarget,
+  keysToMove,
+} from './keyboard';
 
-export type ActionEvent = 'act' | 'minimap';
+export type ActionEvent = 'act' | 'minimap' | 'throw' | 'roll';
+
+const KEY_EVENTS: Readonly<Record<string, ActionEvent>> = {
+  [MINIMAP_KEY]: 'minimap',
+  [THROW_KEY]: 'throw',
+  [ROLL_KEY]: 'roll',
+};
 
 export interface ActionStream {
   /** 이동 입력. x 오른쪽 +, z 화면 아래(뒤) +, 길이 ≤ 1. 카메라 기준이므로 cameraRelativeMove로 월드 방향을 얻는다. */
@@ -60,7 +74,12 @@ interface Drag {
 export function createActionStream(target: HTMLElement, surface: Element = target): ActionStream {
   const keys = new Set<string>();
   const actKeys = new Set<string>();
-  const listeners: Record<ActionEvent, Set<() => void>> = { act: new Set(), minimap: new Set() };
+  const listeners: Record<ActionEvent, Set<() => void>> = {
+    act: new Set(),
+    minimap: new Set(),
+    throw: new Set(),
+    roll: new Set(),
+  };
   const view = createJoystickView(target);
   let joystick: Drag | null = null;
   let joyMove: Vec2 = { x: 0, z: 0 };
@@ -241,8 +260,9 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     if (ACT_KEYS.has(code)) {
       actKeys.add(code);
       emit('act');
-    } else if (code === MINIMAP_KEY) {
-      emit('minimap');
+    } else {
+      const event = KEY_EVENTS[code];
+      if (event) emit(event);
     }
   };
 
@@ -317,8 +337,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releaseAll);
       document.removeEventListener('visibilitychange', onVisibility);
-      listeners.act.clear();
-      listeners.minimap.clear();
+      for (const set of Object.values(listeners)) set.clear();
       view.dispose();
     },
   };

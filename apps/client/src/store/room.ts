@@ -18,6 +18,7 @@ import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import {
   bindCatFlow,
   closeCatMenu,
+  floatsCovered,
   pressActKey,
   setFloats,
   setSceneStatus,
@@ -40,6 +41,7 @@ import { usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
 import { useSessionStore } from './session';
+import { bindSnow, setSnow, throwSnow } from './snow';
 
 export type { CloseReason, JoinFailure } from '@/net/room';
 export { useRoomStore, type ChatEntry, type RoomSummary } from './roomState';
@@ -130,6 +132,10 @@ function openSandbox(h: RoomHandle): void {
           );
         },
         setStatus: setSceneStatus,
+        setSnow,
+        pressThrow: () => {
+          if (!floatsCovered()) throwSnow();
+        },
         setFloats,
         floatEl,
         chatEl,
@@ -197,8 +203,10 @@ function openSandbox(h: RoomHandle): void {
           s.setOnTop(onTop());
         });
         const offHome = driveHomeScene(h, s);
+        const offSnow = bindSnow(s);
         offStores = () => {
           offHome();
+          offSnow();
           offRoom();
           offSession();
           offProgress();

@@ -272,18 +272,56 @@ export function coinChime(): void {
   }
 }
 
-/** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
-export function hiss(): void {
-  const c = readyCtx();
-  if (!c || !master) return;
+function noise(c: AudioContext): AudioBuffer {
   if (!noiseBuffer) {
     noiseBuffer = c.createBuffer(1, c.sampleRate, c.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
+  return noiseBuffer;
+}
+
+/** 걸러 낸 잡음 한 번: 필터 주파수를 from에서 to로 옮기며 짧게 사그라든다 */
+function noiseBurst(
+  type: BiquadFilterType,
+  from: number,
+  to: number,
+  gain: number,
+  sec: number,
+  at?: Vec,
+): void {
+  const c = readyCtx();
+  const spatial = spatialGain(at);
+  if (!c || !master || spatial <= 0) return;
   const t0 = c.currentTime;
   const src = c.createBufferSource();
-  src.buffer = noiseBuffer;
+  src.buffer = noise(c);
+  const filter = c.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(from, t0);
+  filter.frequency.exponentialRampToValueAtTime(to, t0 + sec);
+  const env = c.createGain();
+  env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(gain * spatial, t0 + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.001, t0 + sec);
+  src.connect(filter).connect(env).connect(master);
+  src.start(t0, Math.random() * 0.5);
+  src.stop(t0 + sec);
+}
+
+/** 눈덩이 던지기: 휙 하고 올라가는 바람 소리 */
+export const snowThrow = (at?: Vec): void => noiseBurst('bandpass', 700, 2200, 0.35, 0.18, at);
+
+/** 눈덩이 터짐: 퍽 하고 가라앉는 낮은 소리 */
+export const snowSplat = (at?: Vec): void => noiseBurst('lowpass', 2600, 260, 0.8, 0.22, at);
+
+/** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
+export function hiss(): void {
+  const c = readyCtx();
+  if (!c || !master) return;
+  const t0 = c.currentTime;
+  const src = c.createBufferSource();
+  src.buffer = noise(c);
   const band = c.createBiquadFilter();
   band.type = 'bandpass';
   band.frequency.value = 5500;

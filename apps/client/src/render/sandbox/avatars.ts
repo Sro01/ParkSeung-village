@@ -229,6 +229,30 @@ function reachArm(shoulder: Vector3, hand: Vector3, pole: Vector3, upper: number
   return { arm: armQ, foreArm: new Quaternion().setFromUnitVectors(ARM_REST, foreDir) };
 }
 
+// 던지는 팔: 머리 뒤로 젖혔다가 앞으로 뻗는다(어깨에서 손으로 가는 방향)
+const THROW_MS = 380;
+const ARM_BACK = new Quaternion().setFromUnitVectors(
+  ARM_REST,
+  new Vector3(-0.25, 0.85, -0.5).normalize(),
+);
+const ARM_FRONT = new Quaternion().setFromUnitVectors(
+  ARM_REST,
+  new Vector3(0.1, 0.05, 1).normalize(),
+);
+const FORE_STRAIGHT = new Quaternion();
+const swingQ = new Quaternion();
+
+/**
+ * 클립이 정한 팔(arm·fore)에 던지는 동작을 덮는다(t 0~1). 던지기 클립이 glb에 없고 한 번짜리 클립은 걸으면 끊겨서 뼈를 직접 돌린다.
+ * 눈덩이가 누르는 즉시 나가므로 젖힌 자세에서 시작해 바로 휘두른다
+ */
+function poseThrow(arm: Quaternion, fore: Quaternion, t: number): void {
+  const swing = clamp(t / 0.35, 0, 1);
+  const weight = 1 - clamp((t - 0.55) / 0.45, 0, 1);
+  arm.slerp(swingQ.slerpQuaternions(ARM_BACK, ARM_FRONT, swing), weight);
+  fore.slerp(FORE_STRAIGHT, weight);
+}
+
 /** 그네에 탄 클립: 앉은 몸을 뒤로 젖히고 두 손으로 줄을 잡는다 */
 export function composeSwing(sit: AnimationClip): AnimationClip {
   const first = (name: string) => sit.tracks.find((t) => t.name === name)?.values ?? [];
@@ -378,6 +402,9 @@ export interface ResidentView {
   /** 한 번 하는 동작(이모트·give·pat·pet·bitten). 끝나면 이동 클립으로 돌아간다. 움직이기 시작하면 끊긴다. 앉아 있으면 상체만 움직이고, 누워 있으면 무시한다 */
   play(clip: ResidentClip, opts?: PlayOptions): void;
   update(dtMs: number): void;
+  /** 오른팔로 한 번 던진다. 걷는 중에도 이어지고, 앉거나 누워 있으면 무시한다 */
+  throwArm(): void;
+  bone(name: string): Object3D | undefined;
   /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥) */
   markNode(part: BodyPart): Object3D | undefined;
   /** 씅질이를 붙이는 자리: held = 안은 팔 위, lapSit = 앉은 무릎 위, bellyNap = 누운 배 위 */
@@ -463,6 +490,11 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
   let overlay: ResidentClip | null = null;
   let resting = false;
   let disposed = false;
+  const armR = rig.getObjectByName('B_ArmR');
+  const foreArmR = rig.getObjectByName('B_ForeArmR');
+  const clipArm = new Quaternion();
+  const clipForeArm = new Quaternion();
+  let throwMs = 0;
 
   const fadeFor = (a: ResidentClip, b: ResidentClip) => {
     if (a === 'lie' || b === 'lie') return 0.45;
@@ -551,8 +583,29 @@ export async function createResidentView(gender: Gender, outfit: Outfit): Promis
           switchTo(base.clip, base.timeScale, false);
         }
       }
+      const throwing = throwMs > 0 && armR && foreArmR;
+      // 믹서는 값이 그대로인 뼈를 다시 쓰지 않으므로, 덮었던 팔을 클립의 자세로 돌려놓고 넘긴다
+      if (throwing) {
+        armR.quaternion.copy(clipArm);
+        foreArmR.quaternion.copy(clipForeArm);
+      }
       mixer.update(dtMs / 1000);
+      if (throwing) {
+        clipArm.copy(armR.quaternion);
+        clipForeArm.copy(foreArmR.quaternion);
+        throwMs = Math.max(0, throwMs - dtMs);
+        poseThrow(armR.quaternion, foreArmR.quaternion, 1 - throwMs / THROW_MS);
+      }
     },
+    throwArm() {
+      if (resting || !armR || !foreArmR) return;
+      if (throwMs === 0) {
+        clipArm.copy(armR.quaternion);
+        clipForeArm.copy(foreArmR.quaternion);
+      }
+      throwMs = THROW_MS;
+    },
+    bone: (name) => rig.getObjectByName(name),
     markNode: (part) => rig.getObjectByName(MARK_NODES[part]),
     anchor: (kind) => anchors[kind],
     dispose() {
@@ -580,6 +633,8 @@ export interface ResidentSnapshot {
   ry: number;
   chased: boolean;
   exclusive: string;
+  /** 눈덩이를 미는 중 */
+  pushing: boolean;
   /** 씅질이를 무릎·배에 올리고 쉬는 중이면 그 자세 */
   rest: RestKind | null;
   /** 가구에 앉거나 누웠으면 그 자리 */
@@ -773,7 +828,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         }
         e.prev = { x: s.x, z: s.z };
         if (s.place) view.setLocomotion(0, s.place.activity);
-        else view.setLocomotion(e.speed, s.rest ?? exclusiveOf(s.exclusive));
+        else view.setLocomotion(e.speed, s.rest ?? (s.pushing ? 'hold' : exclusiveOf(s.exclusive)));
 
         sphere.center.set(at.x, at.y + 1, at.z);
         const tier = animationTier(

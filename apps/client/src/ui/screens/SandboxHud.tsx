@@ -1,4 +1,4 @@
-import { MAPS } from '@psv/shared';
+import { EVENT_MAP, MAPS } from '@psv/shared';
 import {
   BookOpen,
   Cat,
@@ -43,6 +43,7 @@ import { HouseList } from './home/HouseList';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
+import { SnowControls } from './snow/SnowControls';
 import { VillageChip } from './VillagePanel';
 
 /**
@@ -107,7 +108,8 @@ export function SandboxHud() {
           <MenuDrawer />
           <InfoChip />
         </div>
-        {!atHome && <VillageChip />}
+        {/* 이벤트 맵에는 마을 장식이 없다 */}
+        {!atHome && mapId !== EVENT_MAP && <VillageChip />}
         <ChatPanel />
         <HintBubble />
       </div>
@@ -123,6 +125,7 @@ export function SandboxHud() {
       {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
       {/* 뒤에 오는 패널·버튼이 떠 있는 버튼을 덮고, 말풍선보다는 위에 온다 */}
       <FloatActions />
+      <SnowControls />
       <ActionArea />
       <PlayerMenuSlot />
       <CatHud />

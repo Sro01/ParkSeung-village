@@ -52,6 +52,20 @@
   --animate-sheet-bottom: sheet-bottom 160ms ease-out;
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-coin-pop: coin-pop 420ms ease-out;
+  --animate-snow-refill: snow-refill 1s linear both;
+  --animate-frost: frost 900ms ease-out;
+
+  @keyframes snow-refill {
+    from {
+      transform: scale(0);
+    }
+  }
+
+  @keyframes frost {
+    from {
+      opacity: 1;
+    }
+  }
 
   @keyframes coin-pop {
     from {
@@ -97,6 +111,8 @@
   /* 오른쪽 아래 행동 버튼과 이름·이유 줄이 차지하는 폭·높이: 씅질이 메뉴가 이만큼 비켜 앉는다 */
   --cluster-w: 190px;
   --cluster-h: 120px;
+  /* 눈 놀이 버튼이 행동 버튼(이름표 폭 128px까지)을 비켜 앉는 거리 */
+  --snow-gap: 140px;
 
   /* 쌓임 층: 이름표 < HUD < 연출 덮개 < 서랍·시트 < 대화상자 < 가로 안내 < 토스트 */
   --z-labels: 0;
