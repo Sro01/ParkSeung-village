@@ -1,3 +1,5 @@
+import type { MapId } from '@psv/shared';
+
 export type MeowKind = 'welcome' | 'demand' | 'wail' | 'small';
 export type AudioSettings = { muted: boolean; volume: number };
 type Vec = { x: number; z: number };
@@ -5,7 +7,14 @@ export type MeowPlan = { rate: number; gain: number; delayMs: number };
 
 const SETTINGS_KEY = 'psv.audio.v1';
 const DEFAULTS: AudioSettings = { muted: false, volume: 0.7 };
-const BGM_URL = '/audio/bgm-village.m4a';
+const BGM_URLS = {
+  village: '/audio/bgm-village.m4a',
+  carol: '/audio/bgm-xmas.m4a',
+};
+export type BgmId = keyof typeof BGM_URLS;
+/** 맵 전용 배경음악. 없는 맵과 맵 밖에서는 village */
+export const MAP_BGM: Partial<Record<MapId, BgmId>> = { xmas: 'carol' };
+const BGM_FADE_SEC = 1.2;
 const MEOW_URL = '/audio/meow.mp3';
 const FULL_GAIN_DIST = 4;
 const SILENT_DIST = 30;
@@ -93,8 +102,18 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let meowBuffer: Promise<AudioBuffer | null> | null = null;
 let noiseBuffer: AudioBuffer | null = null;
-let bgmEl: HTMLAudioElement | null = null;
-let bgmWanted = false;
+interface BgmTrack {
+  el: HTMLAudioElement;
+  gain: GainNode;
+  /** 소리를 키워 둔 곡인지. 아직 한 번도 틀지 못했으면 null */
+  on: boolean | null;
+  stopTimer?: ReturnType<typeof setTimeout>;
+}
+const bgmTracks = new Map<BgmId, BgmTrack>();
+let bgmWanted: BgmId | null = null;
+let bgmLoad: AbortController | null = null;
+/** 맵 전용 곡을 받지 못했다. 다시 고를 때까지 village로 버틴다 */
+let bgmFailed = false;
 let unlocked = false;
 let listener: Vec = { x: 0, z: 0 };
 
@@ -138,37 +157,122 @@ function loadMeow(c: AudioContext): Promise<AudioBuffer | null> {
   return meowBuffer;
 }
 
-function startBgmElement(c: AudioContext): void {
-  if (!bgmEl) {
-    const el = new Audio(BGM_URL);
-    el.loop = true;
-    el.preload = 'auto';
-    // iOS는 요소 음량을 무시하므로 마스터 게인을 거치게 한다
-    try {
-      if (master) c.createMediaElementSource(el).connect(master);
-    } catch {
-      el.volume = getAudioSettings().volume;
-    }
-    bgmEl = el;
+function addBgmTrack(c: AudioContext, out: GainNode, id: BgmId, src: string): void {
+  const el = new Audio(src);
+  el.loop = true;
+  el.preload = 'auto';
+  // iOS는 요소 음량을 무시하므로 게인으로 키우고 줄인다
+  const gain = c.createGain();
+  gain.gain.value = 0;
+  c.createMediaElementSource(el).connect(gain).connect(out);
+  if (id !== 'village') el.onerror = () => failBgm(id);
+  bgmTracks.set(id, { el, gain, on: null });
+}
+
+/** village가 아닌 곡은 떠나면 통째로 버려 메모리를 돌려준다 */
+function dropBgmTrack(id: BgmId): void {
+  const track = bgmTracks.get(id);
+  if (!track) return;
+  bgmTracks.delete(id);
+  clearTimeout(track.stopTimer);
+  track.el.onerror = null;
+  track.el.pause();
+  track.gain.disconnect();
+  URL.revokeObjectURL(track.el.src);
+  track.el.removeAttribute('src');
+  track.el.load();
+}
+
+function failBgm(id: BgmId): void {
+  dropBgmTrack(id);
+  if (bgmWanted !== id) return;
+  bgmFailed = true;
+  syncBgm();
+}
+
+/** 다 받은 뒤에 틀어야 느린 연결에서도 앞 곡이 끊기지 않으므로 스트리밍하지 않고 통째로 받는다 */
+function loadBgm(c: AudioContext, out: GainNode, id: BgmId): void {
+  if (bgmLoad) return;
+  const load = new AbortController();
+  bgmLoad = load;
+  fetch(BGM_URLS[id], { signal: load.signal })
+    .then((r) => {
+      if (!r.ok) throw new Error(`배경음악 응답 ${r.status}`);
+      return r.blob();
+    })
+    .then((blob) => {
+      if (load.signal.aborted) return;
+      bgmLoad = null;
+      addBgmTrack(c, out, id, URL.createObjectURL(blob));
+      syncBgm();
+    })
+    .catch(() => {
+      if (load.signal.aborted) return;
+      bgmLoad = null;
+      failBgm(id);
+    });
+}
+
+/** 곡 하나만 남기고 나머지는 줄인 뒤 멈춘다 */
+function crossfadeTo(c: AudioContext, id: BgmId | null): void {
+  for (const [trackId, track] of bgmTracks) {
+    const on = trackId === id;
+    if (track.on === on) continue;
+    track.on = on;
+    const level = track.gain.gain;
+    const from = level.value;
+    level.cancelScheduledValues(c.currentTime);
+    level.setValueAtTime(from, c.currentTime);
+    level.linearRampToValueAtTime(on ? 1 : 0, c.currentTime + BGM_FADE_SEC);
+    clearTimeout(track.stopTimer);
+    if (on) continue;
+    track.stopTimer = setTimeout(() => {
+      if (trackId === 'village') track.el.pause();
+      else dropBgmTrack(trackId);
+    }, BGM_FADE_SEC * 1000);
   }
-  void bgmEl.play().catch(() => undefined);
+}
+
+const bgmTarget = (): BgmId | null => (bgmFailed ? 'village' : bgmWanted);
+
+/** 지금 나와야 할 곡을 튼다. 앞 곡은 새 곡이 실제로 나오기 시작해야 줄인다(iOS가 첫 재생을 막으면 다음 터치에 다시 온다) */
+function syncBgm(): void {
+  const id = bgmTarget();
+  if (!id || !unlocked || document.hidden) return;
+  const c = getCtx();
+  if (!c || !master) return;
+  if (c.state !== 'running') void c.resume().catch(() => undefined);
+  if (!bgmTracks.has(id)) {
+    if (id !== 'village') {
+      loadBgm(c, master, id);
+      return;
+    }
+    addBgmTrack(c, master, id, BGM_URLS[id]);
+  }
+  const track = bgmTracks.get(id);
+  if (!track) return;
+  if (track.on && !track.el.paused) {
+    crossfadeTo(c, id);
+    return;
+  }
+  track.el.play().then(
+    () => {
+      if (bgmTarget() === id) crossfadeTo(c, id);
+    },
+    () => undefined,
+  );
 }
 
 function onUserInput(): void {
   unlocked = true;
   const c = getCtx();
-  if (!c) return;
-  if (c.state !== 'running') void c.resume().catch(() => undefined);
-  if (bgmWanted && !document.hidden && (!bgmEl || bgmEl.paused)) startBgmElement(c);
+  if (c && c.state !== 'running') void c.resume().catch(() => undefined);
+  syncBgm();
 }
 
 function onVisibility(): void {
-  if (!bgmEl) return;
-  if (document.hidden) bgmEl.pause();
-  else if (bgmWanted && unlocked && ctx) {
-    void ctx.resume().catch(() => undefined);
-    void bgmEl.play().catch(() => undefined);
-  }
+  if (document.hidden) for (const { el } of bgmTracks.values()) el.pause();
+  else syncBgm();
 }
 
 if (typeof window !== 'undefined') {
@@ -178,16 +282,22 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', onVisibility);
 }
 
-export function playBgm(): void {
-  bgmWanted = true;
-  if (!unlocked) return;
-  const c = getCtx();
-  if (c) startBgmElement(c);
+export function playBgm(id: BgmId = 'village'): void {
+  if (bgmWanted !== id) {
+    bgmLoad?.abort();
+    bgmLoad = null;
+    bgmFailed = false;
+  }
+  bgmWanted = id;
+  syncBgm();
 }
 
 export function stopBgm(): void {
-  bgmWanted = false;
-  bgmEl?.pause();
+  bgmLoad?.abort();
+  bgmLoad = null;
+  bgmFailed = false;
+  bgmWanted = null;
+  if (ctx) crossfadeTo(ctx, null);
 }
 
 export function setListener(pos: Vec): void {
