@@ -14,7 +14,7 @@ import type { SnowStatus } from '@/render/sandbox/snow/snowPlay';
 export interface SnowState {
   /** 눈 놀이 맵의 씬이 알려 준 내 상태. 다른 맵이면 null */
   status: SnowStatus | null;
-  /** 꾸미는 중인 눈사람과 고른 모습. mine = 내가 만들어 치울 수 있다 */
+  /** 꾸미는 중인 눈사람과 고른 모습. mine = 내가 처음 세워 치울 수 있다 */
   editing: { id: string; look: SnowmanLook; mine: boolean } | null;
 }
 
@@ -123,7 +123,7 @@ export function closeSnowman(): void {
   room?.scene.previewSnowman(editing.id, null);
 }
 
-/** 내가 만든 눈사람을 치운다 */
+/** 내가 처음 세운 눈사람을 치운다 */
 export function removeSnowman(): void {
   const { editing } = useSnowStore.getState();
   if (!editing?.mine) return;

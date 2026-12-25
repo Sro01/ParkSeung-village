@@ -104,7 +104,7 @@ export class SnowController {
   #nextBallId = 1;
   /** 눈이 묻었거나 막 풀린 주민. 공개 id → 몸 */
   readonly #bodies = new Map<string, SnowBody>();
-  /** 눈사람 id → 만든 사람들(굴린 순서). playerId가 비밀이라 상태와 따로 든다 */
+  /** 눈사람 id → 만든 사람들(굴린 순서, 첫 번째가 처음 세운 사람). playerId가 비밀이라 상태와 따로 든다 */
   readonly #makers = new Map<string, SnowmanMaker[]>();
   /** 굴리고 있지만 아직 `roll`에 더하지 않은 걸음(m). 공개 id → 거리 */
   readonly #unrolled = new Map<string, number>();
@@ -325,9 +325,7 @@ export class SnowController {
   }
 
   remove(publicId: string, player: PlayerState, id: string): void {
-    if (!this.reachable(player, id)) return;
-    const playerId = this.#port.members.get(publicId)?.playerId;
-    if (!this.#makers.get(id)?.some((m) => m.playerId === playerId)) return;
+    if (!this.reachable(player, id)?.owners.includes(publicId)) return;
     this.melt(id);
     this.saveSoon();
   }
@@ -396,7 +394,7 @@ export class SnowController {
   private showMakers(snowman: SnowmanState): void {
     const makers = this.#makers.get(snowman.id) ?? [];
     const owners = [...this.#port.members]
-      .filter(([, member]) => makers.some((m) => m.playerId === member.playerId))
+      .filter(([, member]) => member.playerId === makers[0]?.playerId)
       .map(([publicId]) => publicId);
     replaceAll(snowman.builders, [...new Set(makers.map((m) => m.nickname))]);
     replaceAll(snowman.owners, owners);

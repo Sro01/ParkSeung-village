@@ -602,7 +602,7 @@ describe('눈사람', () => {
     expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
   });
 
-  test('여럿이 쌓고, 누구나 꾸미고, 만든 사람만 치운다. 원본 playerId는 상태에 없다', async () => {
+  test('여럿이 쌓고, 누구나 꾸미고, 처음 세운 사람만 치운다. 원본 playerId는 상태에 없다', async () => {
     const a = await join({ nickname: '하나' });
     const b = await join({ nickname: '두리' });
     const c = await join({ nickname: '세찌' });
@@ -624,7 +624,7 @@ describe('눈사람', () => {
     expect(snowmen.size).toBe(1);
     expect([...s.balls].map((r) => Number(r.toFixed(3)))).toEqual([0.6, 0.51, 0.3]);
     expect([...s.builders]).toEqual(['하나', '두리']);
-    expect([...s.owners]).toEqual([a.client.sessionId, b.client.sessionId]);
+    expect([...s.owners]).toEqual([a.client.sessionId]);
     // 앞면은 만든 사람을 본다
     expect(Math.abs(s.ry)).toBeCloseTo(Math.PI, 3);
 
@@ -634,16 +634,46 @@ describe('눈사람', () => {
     expect(s.hat).toBe('santa');
     expect(JSON.stringify(a.room.state.toJSON())).not.toContain('snow-secret');
 
-    await send(c, clock, 'removeSnowman', { id: s.id });
+    // 쌓은 사람도 치우지는 못한다: 남의 것에 덩이를 얹고 바로 지울 수 있다
+    for (const j of [b, c]) await send(j, clock, 'removeSnowman', { id: s.id });
     expect(snowmen.size).toBe(1);
-    place(b.me, south(FIELD, -4));
-    await send(b, clock, 'removeSnowman', { id: s.id });
+    place(a.me, south(FIELD, -4));
+    await send(a, clock, 'removeSnowman', { id: s.id });
     expect(snowmen.size).toBe(1);
-    a.client.reconnection.enabled = false;
-    await a.client.leave();
-    await vi.waitFor(() => expect([...s.owners]).toEqual([b.client.sessionId]));
+    place(a.me, FIELD);
+    await send(a, clock, 'removeSnowman', { id: s.id });
+    expect(snowmen.size).toBe(0);
+  });
+
+  test('저장했다 다시 열어도 처음 세운 사람만 치운다', async () => {
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    const founder = { kind: 'friend', code, playerId: 'z-founder' } as const;
+    const stacker = { kind: 'friend', code, playerId: 'a-stacker' } as const;
+    const first = [await join(founder), await join(stacker)];
+    const before = handClock(first[0]!.room);
+    for (const j of first) {
+      place(j.me, FIELD);
+      j.me.roll = 0.5;
+      await send(j, before, 'dropSnow');
+    }
+    await first[0]!.room.disconnect();
+    expect(villageSnowmen(db, code)[0]?.makers.map((m) => m.playerId)).toEqual([
+      'z-founder',
+      'a-stacker',
+    ]);
+
+    const b = await join(stacker);
+    const clock = handClock(b.room);
+    const { snowmen } = b.room.state;
+    const [s] = [...snowmen.values()];
+    expect([...s!.owners]).toEqual([]);
     place(b.me, FIELD);
-    await send(b, clock, 'removeSnowman', { id: s.id });
+    await send(b, clock, 'removeSnowman', { id: s!.id });
+    expect(snowmen.size).toBe(1);
+    const a = await join(founder);
+    expect([...s!.owners]).toEqual([a.client.sessionId]);
+    place(a.me, FIELD);
+    await send(a, clock, 'removeSnowman', { id: s!.id });
     expect(snowmen.size).toBe(0);
   });
 
