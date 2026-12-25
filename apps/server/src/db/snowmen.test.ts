@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { getDb, type Db } from './database';
-import { moveSnowmen, saveVillageSnowmen, villageSnowmen, type SavedSnowman } from './snowmen';
+import {
+  mergeMakers,
+  moveSnowmen,
+  saveVillageSnowmen,
+  villageSnowmen,
+  type SavedSnowman,
+} from './snowmen';
 
 let db: Db;
 beforeEach(() => (db = getDb(':memory:')));
@@ -49,4 +55,15 @@ test('사람이 합쳐지면 만든 사람도 옮기고, 둘이 함께 만든 �
     villageSnowmen(db, code).map((s) => s.makers.map((m) => m.playerId));
   expect(makers('AAAAAA')).toEqual([['new'], ['older']]);
   expect(makers('BBBBBB')).toEqual([['new']]);
+});
+
+test('세운 사람과 쌓은 사람이 합쳐져도 처음 세운 자리는 그대로다', () => {
+  const { makers } = snowman('s', [
+    ['founder', '하나'],
+    ['friend', '두리'],
+    ['stacker', '세찌'],
+  ]);
+  const ids = (from: string, to: string) => mergeMakers(makers, from, to).map((m) => m.playerId);
+  expect(ids('founder', 'stacker')).toEqual(['stacker', 'friend']);
+  expect(ids('stacker', 'founder')).toEqual(['founder', 'friend']);
 });

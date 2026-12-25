@@ -184,7 +184,7 @@ export const clientMessageSchemas = {
   eatTreat: noBody,
   /** 들고 있는 간식을 치운다 */
   stowTreat: noBody,
-  /** 만든 사람만: 곁의 눈사람을 치운다 */
+  /** 처음 세운 사람만: 곁의 눈사람을 치운다 */
   removeSnowman: z.object({ id: z.string().max(32) }),
 } as const;
 /** 클라이언트가 보내는 모양. */

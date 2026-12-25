@@ -94,6 +94,6 @@ export interface Snowman extends SnowmanLook {
   balls: readonly number[];
   /** 만든 사람들의 닉네임(굴린 순서, 겹치지 않게) */
   builders: readonly string[];
-  /** 만든 사람 가운데 지금 이 방에 있는 사람의 공개 id. 이 사람만 치울 수 있다 */
+  /** 처음 세운 사람이 지금 이 방에 있으면 그 공개 id. 이 사람만 치울 수 있다(쌓은 사람은 꾸미기만) */
   owners: readonly string[];
 }
