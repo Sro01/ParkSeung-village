@@ -69,7 +69,7 @@ const DAY: Mood = {
   bounce: { color: '#c9bd98', power: 1.45 },
   rim: { color: '#d6e6ff', power: 0.55 },
   fill: { color: '#fff4e2', power: 0.5 },
-  fur: { color: '#b4ccff', power: 0.3 },
+  fur: { color: '#b4ccff', power: 0.16 },
   fog: { near: 34, far: 165 },
   air: {
     zenith: '#3f9bf0',
@@ -98,7 +98,7 @@ const STUDIO: Mood = {
   bounce: { color: '#d0b795', power: 1.3 },
   rim: { color: '#c4dcff', power: 1.1 },
   fill: { color: '#fff4e6', power: 0.4 },
-  fur: { color: '#b4ccff', power: 0.24 },
+  fur: { color: '#b4ccff', power: 0.16 },
   air: { ...DAY.air, clouds: 0.4, glowPower: 0.3 },
   grade: { exposure: 1.16, saturation: 1.12, knee: 0.74 },
   wind: 0,
@@ -123,7 +123,7 @@ export const ROOM_DARK: Mood = {
   bounce: { ...ROOM.bounce, power: ROOM.bounce.power * 0.34 },
   rim: { ...ROOM.rim, power: ROOM.rim.power * 0.6 },
   fill: { ...ROOM.fill, power: 0.25 },
-  fur: { ...ROOM.fur, power: 0.3 },
+  fur: { ...ROOM.fur, power: 0.2 },
 };
 
 /** 달 밝은 밤의 눈 마을 */
@@ -133,7 +133,7 @@ const SNOW_NIGHT: Mood = {
   bounce: { color: '#5c6fb4', power: 0.95 },
   rim: { color: '#b4ccff', power: 1.15 },
   fill: { color: '#c3d2ff', power: 0.95 },
-  fur: { color: '#a9c6ff', power: 0.42 },
+  fur: { color: '#a9c6ff', power: 0.15 },
   fog: { near: 38, far: 150 },
   air: {
     zenith: '#0b1338',

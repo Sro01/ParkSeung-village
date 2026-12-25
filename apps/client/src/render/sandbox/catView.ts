@@ -224,11 +224,23 @@ function addRim(material: MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
-      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.2);
-      totalEmissiveRadiance += psvFur * (furRim + 0.045 * (normal.y * 0.5 + 0.5));`,
+      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
+      totalEmissiveRadiance += psvFur * (furRim + 0.1 * (normal.y * 0.5 + 0.5));`,
     );
   };
   material.customProgramCacheKey = () => 'psvCatRim';
+}
+
+/** 밤에도 눈의 초록이 푸른 달빛에 묻히지 않게 제 색으로 조금 빛난다(까만 눈동자는 그대로) */
+function lightEyes(material: MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vColor.rgb * vec3(0.3, 0.55, 0.22);`,
+    );
+  };
+  material.customProgramCacheKey = () => 'psvCatEyes';
 }
 
 export async function createCatView(opts: { costume?: CatCostume } = {}): Promise<CatView> {
@@ -242,13 +254,18 @@ export async function createCatView(opts: { costume?: CatCostume } = {}): Promis
   root.name = 'CatView';
   const body = cloneSkinned(gltf.scene);
   body.name = 'Seungjil';
-  // 털 재질만 복제해 테두리 셰이더를 단다(원본은 미니게임과 공유)
+  // 털과 눈 재질만 복제해 셰이더를 단다(원본은 미니게임과 공유)
   body.traverse((o) => {
     if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
-    if (o.material.name !== 'SeungjilFur') return;
-    const fur = o.material.clone();
-    addRim(fur);
-    o.material = fur;
+    const light =
+      o.material.name === 'SeungjilFur'
+        ? addRim
+        : o.material.name === 'SeungjilEye'
+          ? lightEyes
+          : null;
+    if (!light) return;
+    o.material = o.material.clone();
+    light(o.material);
   });
   costume?.wear(body);
   body.scale.setScalar(CAT_VIEW_SCALE);

@@ -130,7 +130,8 @@ void main() {
   // 빛나는 면 자신에게 반쯤 파묻히지 않게 카메라 쪽으로 당긴다
   mv.xyz -= normalize( mv.xyz ) * min( size * 0.6, 0.5 );
   gl_Position = projectionMatrix * mv;
-  float shown = psvAir.x * ( tint.a < 0.0 ? 1.0 : psvBlink( tint.a, psvWorld.x ) );
+  // 늘 켜진 것(네온 글자·창문)은 크기가 커서 같은 세기면 글자가 뭉개진다
+  float shown = psvAir.x * ( tint.a < 0.0 ? 0.55 : psvBlink( tint.a, psvWorld.x ) );
   vTint = tint.rgb * shown * ( size / max( size, far * 0.009 ) ) * ( 1.0 - smoothstep( 40.0, 110.0, far ) );
 }
 `;
@@ -144,6 +145,9 @@ void main() {
 }
 `;
 
+/** 번짐이 겹치는 것으로 볼 한 칸(m) */
+const CROWD_M = 0.5;
+
 /** 빛 번짐 전부를 한 번의 드로우콜로 그린다. 자리가 없으면 null */
 export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
   if (spots.length === 0) return null;
@@ -154,9 +158,15 @@ export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
   const at = new Float32Array(spots.length * 3);
   const tint = new Float32Array(spots.length * 4);
   const size = new Float32Array(spots.length);
+  // 전구가 빽빽한 곳(순록 머리)은 번짐이 겹쳐 하얗게 타므로, 한 칸에 모인 수만큼 나눠 갖는다
+  const crowd = new Map<string, number>();
+  const cell = (s: GlowSpot) => [s.x, s.y, s.z].map((v) => Math.floor(v / CROWD_M)).join();
+  for (const s of spots) crowd.set(cell(s), (crowd.get(cell(s)) ?? 0) + 1);
   spots.forEach((s, i) => {
     at.set([s.x, s.y, s.z], i * 3);
-    tint.set([Math.sqrt(s.r), Math.sqrt(s.g), Math.sqrt(s.b), s.phase], i * 4);
+    const share = Math.min(1, 1.6 / (crowd.get(cell(s)) ?? 1));
+    const [r = 0, g = 0, b = 0] = [s.r, s.g, s.b].map((v) => Math.sqrt(v) * share);
+    tint.set([r, g, b, s.phase], i * 4);
     size[i] = Math.min(1.7, 0.16 + s.radius * 2.1);
   });
   g.setAttribute('spot', new InstancedBufferAttribute(at, 3));
