@@ -19,9 +19,12 @@ import {
 import { Group, type Camera } from 'three';
 import { snowSplat, snowThrow } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
+import type { QualityTier } from '../../quality';
 import type { AvatarManager, ResidentSnapshot, ResidentView } from '../avatars';
 import { createBodySnow } from './bodySnow';
+import { createFootprints } from './footprints';
 import { createRollingBalls } from './rollingBalls';
+import { createSnowfall } from './snowfall';
 import { createSnowballs } from './snowballs';
 import { createSnowPuffs } from './snowPuffs';
 import { createSnowmanTag } from './snowmanTag';
@@ -98,7 +101,13 @@ export interface SnowPlay {
   block(from: Vec2, next: Vec2, stands: (x: number, z: number) => boolean): void;
   /** 꾸미는 동안 고른 모습. null이면 서버 모습으로 돌아간다 */
   previewSnowman(id: string, look: SnowmanLook | null): void;
-  update(dtMs: number, nowMs: number, self: SnowSelf, remote: readonly ResidentSnapshot[]): void;
+  update(
+    dtMs: number,
+    nowMs: number,
+    self: SnowSelf,
+    remote: readonly ResidentSnapshot[],
+    quality: QualityTier,
+  ): void;
   /** 카메라가 자리 잡은 뒤 만든 사람 이름표를 놓는다. shown이 false면 숨긴다 */
   updateTag(size: { width: number; height: number }, shown: boolean): void;
   dispose(): void;
@@ -143,8 +152,10 @@ export function createSnowPlay(
   const bodies = createBodySnow();
   const snowmen = createSnowmenLayer(map, puffs);
   const rolls = createRollingBalls(map);
+  const snowfall = createSnowfall();
+  const steps = createFootprints(map);
   const tag = createSnowmanTag(container, camera);
-  root.add(puffs.mesh, balls.mesh, snowmen.root, rolls.mesh);
+  root.add(snowfall.points, steps.mesh, puffs.mesh, balls.mesh, snowmen.root, rolls.mesh);
 
   const others = new Map<string, Seen>();
   /** 내 눈덩이가 맞을 수 있는 몸(다른 주민과 눈사람) */
@@ -237,6 +248,7 @@ export function createSnowPlay(
       seen.frozen = p.frozen ?? false;
     } else {
       react(view, seen, p, seen);
+      if (snap.place === null) steps.walk(snap.id, snap.x, snap.z);
       seen.aimable =
         !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
     }
@@ -310,11 +322,14 @@ export function createSnowPlay(
       held = look ? id : null;
       snowmen.preview(id, look);
     },
-    update(dt, now, self, remote) {
+    update(dt, now, self, remote, quality) {
+      snowfall.update(dt, camera, quality);
+      steps.update(dt);
       me = self;
       const p = self.id ? handle.state.players.get(self.id) : undefined;
       if (p) {
         const { pose, view } = self;
+        steps.walk(ME, pose.x, pose.z);
         if ((p.snowed ?? 0) > mySnow.snowed) struck += 1;
         react(view, mySnow, p, { x: pose.x, y: groundHeight(map, pose), z: pose.z });
         bodies.sync(view, mySnow.snowed, mySnow.frozen);
@@ -327,7 +342,11 @@ export function createSnowPlay(
       if (roll > 0) rolls.add(ME, self.pose.x, self.pose.z, self.pose.ry, roll, dt);
       rolls.end();
       for (const body of snowmen.bodies) targets.push(body);
-      for (const [id, seen] of others) if (!seen.fresh) others.delete(id);
+      for (const [id, seen] of others)
+        if (!seen.fresh) {
+          others.delete(id);
+          steps.forget(id);
+        }
       balls.update(dt, now, targets);
       puffs.update(dt);
       snowmen.update(dt);
@@ -358,6 +377,8 @@ export function createSnowPlay(
       onStatus(null);
       balls.dispose();
       puffs.dispose();
+      snowfall.dispose();
+      steps.dispose();
       bodies.dispose();
     },
   };
