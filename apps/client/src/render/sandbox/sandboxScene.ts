@@ -7,16 +7,14 @@ import {
   seatByKey,
   seatsBlockedByCat,
   treatNear,
+  walkSpeed,
   type GuestSpot,
 } from '@psv/game-core';
 import {
-  CHASE_SPEED_FACTOR,
   EMOTES,
   INTERACT_RANGE,
   MAPS,
-  PLAYER_WALK_SPEED,
   PRESET_PHRASES,
-  ROLL_SPEED_FACTOR,
   ROOM_LIGHT_ID,
   groundHeight,
   type BodyPart,
@@ -776,10 +774,7 @@ export async function createSandbox(
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
-      const max =
-        PLAYER_WALK_SPEED *
-        (chased ? CHASE_SPEED_FACTOR : 1) *
-        (snow?.rolling ? ROLL_SPEED_FACTOR : 1);
+      const max = walkSpeed(chased, snow?.rolling ?? false);
       stepPlayer(walkMap, pos, dir, max, dt, next);
       snow?.block(pos, next, stands);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);

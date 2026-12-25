@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { APPEASE_PAT_TAPS, APPEASE_PAT_WINDOW_MS, CHASE_GIVEUP_MS } from '@psv/shared';
-import { chaseOutcome } from './chase';
+import {
+  APPEASE_PAT_TAPS,
+  APPEASE_PAT_WINDOW_MS,
+  CHASE_GIVEUP_MS,
+  PLAYER_WALK_SPEED,
+} from '@psv/shared';
+import { chaseOutcome, walkSpeed } from './chase';
 import type { ChaseState } from './chase';
 
 const state: ChaseState = { targetId: 'a', startedAt: 1_000 };
@@ -50,4 +55,12 @@ describe('chaseOutcome', () => {
       'gaveUp',
     );
   });
+});
+
+test('쫓기거나 눈을 굴리면 느려지고, 둘이 겹치면 배율이 곱해진다', () => {
+  expect(walkSpeed(false, false)).toBe(PLAYER_WALK_SPEED);
+  const [chased, rolling] = [walkSpeed(true, false), walkSpeed(false, true)];
+  expect(chased).toBeLessThan(PLAYER_WALK_SPEED);
+  expect(rolling).toBeLessThan(PLAYER_WALK_SPEED);
+  expect(walkSpeed(true, true)).toBeCloseTo((chased * rolling) / PLAYER_WALK_SPEED);
 });
