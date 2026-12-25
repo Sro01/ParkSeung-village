@@ -77,3 +77,6 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
 
 /** 밑으로 지나다니는 문. 몸을 안 가려도 가로대가 머리 위 화면을 덮으면 옅어진다 */
 export const OVERHEAD: ReadonlySet<PropKind> = new Set(['gate_arch', 'xmas_arch']);
+
+/** 카메라가 바짝 붙으면 아예 안 보이는 것. 입장 자리의 카메라 바로 앞이라 옅어도 가로대가 화면을 가로지르는 띠로 남는다 */
+export const VANISH_NEAR: ReadonlySet<PropKind> = new Set(['gate_arch']);

@@ -1,10 +1,13 @@
 import {
+  Box3,
+  MathUtils,
   Matrix4,
   Mesh,
   type BufferGeometry,
   type InstancedMesh,
   type Material,
   type Object3D,
+  Vector3,
 } from 'three';
 import { createBlocker, createBodySight, HEADROOM_ROWS, type Blocker } from './occlusion';
 
@@ -13,6 +16,9 @@ export const FADED_OPACITY = 0.3;
 export const MAX_GHOSTS = 8;
 const FADE_MS = 150;
 const JUDGE_MS = 100;
+// 카메라에서 이 거리(m) 안이면 vanishNear 소품이 다 사라지고, 멀어지며 FADED_OPACITY까지 돌아온다
+const VANISH_M = 3;
+const VANISH_END_M = 5;
 // 나무 사이를 걸을 때 깜빡이지 않게, 이만큼 이어서 가리지 않아야 되돌린다
 const CLEAR_JUDGES = 2;
 // 몸의 점 12개 가운데 이만큼(머리 전체, 또는 몸을 세로로 가르는 줄기) 가려져야 옅어진다
@@ -46,6 +52,8 @@ export interface FadeTarget {
   readonly parts: readonly FadePart[];
   /** 캐릭터의 머리 위를 가려도 옅어진다(밑으로 지나다니는 문) */
   readonly overhead?: boolean;
+  /** 옅어진 채 카메라가 바짝 붙으면 아예 안 보인다 */
+  readonly vanishNear?: boolean;
 }
 
 export interface PropFader {
@@ -96,6 +104,13 @@ export function blockersOf(parent: Object3D, parts: readonly FadePart[]): Blocke
     .map((p) => createBlocker(p.geometry, parent.matrixWorld.clone().multiply(p.matrix)));
 }
 
+function worldBox(blockers: readonly Blocker[]): Box3 {
+  const all = new Box3();
+  for (const { box, toLocal } of blockers)
+    all.union(box.clone().applyMatrix4(toLocal.clone().invert()));
+  return all;
+}
+
 interface Slot {
   target: FadeTarget | null;
   wanted: boolean;
@@ -115,7 +130,17 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
   const headroom = createBodySight(HEADROOM_ROWS);
   const slots: Slot[] = [];
   const depthOnly = new Map<Material, Material>();
+  const vanishBoxes = new Map(
+    targets.filter((t) => t.vanishNear).map((t) => [t, worldBox(t.blockers)]),
+  );
+  const eyeAt = new Vector3();
   let sinceJudge = JUDGE_MS;
+
+  const fadedOpacity = (target: FadeTarget) => {
+    const box = vanishBoxes.get(target);
+    if (!box) return FADED_OPACITY;
+    return FADED_OPACITY * MathUtils.smoothstep(box.distanceToPoint(eyeAt), VANISH_M, VANISH_END_M);
+  };
 
   const hides = (t: FadeTarget, points: number) =>
     t.parent.visible &&
@@ -227,6 +252,7 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
     },
     update(dtMs, eye, feet) {
       sinceJudge += dtMs;
+      if (eye) eyeAt.set(eye.x, eye.y, eye.z);
       if (!eye) {
         for (const s of slots) s.wanted = false;
         sinceJudge = JUDGE_MS;
@@ -239,13 +265,13 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
       const step = ((1 - FADED_OPACITY) * dtMs) / FADE_MS;
       for (const s of slots) {
         if (!s.target) continue;
-        s.opacity = s.wanted
-          ? Math.max(FADED_OPACITY, s.opacity - step)
-          : Math.min(1, s.opacity + step);
+        const goal = s.wanted ? fadedOpacity(s.target) : 1;
+        s.opacity += MathUtils.clamp(goal - s.opacity, -step, step);
         if (!s.wanted && s.opacity >= 1) release(s);
         else {
           for (const m of s.active) m.opacity = s.opacity;
-          for (const { mesh, part } of s.ghosts) mesh.visible = part.present?.() ?? true;
+          for (const { mesh, part } of s.ghosts)
+            mesh.visible = s.opacity > 0 && (part.present?.() ?? true);
         }
       }
     },

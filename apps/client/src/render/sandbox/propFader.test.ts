@@ -82,6 +82,17 @@ describe('createPropFader', () => {
     expect(Array.from(mesh.instanceMatrix.array)).toEqual(before);
   });
 
+  it('vanishNear 소품은 카메라가 바짝 붙으면 안 보이고, 떨어지면 옅은 모습으로 돌아온다', () => {
+    const { root, targets } = row(1);
+    const fader = createPropFader([{ ...(targets[0] as FadeTarget), vanishNear: true }]);
+    fader.update(300, { x: 0, y: 1, z: -3 }, FEET);
+    expect(fader.ghostCount).toBe(1);
+    expect(ghostsIn(root).some((g) => g.visible)).toBe(false);
+    fader.update(300, BEHIND, FEET);
+    expect(ghostsIn(root).every((g) => g.visible)).toBe(true);
+    expect(visibleGhost(root).map((g) => colorOf(g).opacity)).toEqual([FADED_OPACITY]);
+  });
+
   it('100ms마다 판정한다', () => {
     const { targets } = row(1);
     const fader = createPropFader(targets);
