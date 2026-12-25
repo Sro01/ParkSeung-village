@@ -10,6 +10,8 @@ import { useProgressStore } from '@/store/progress';
 import type * as roomStore from '@/store/room';
 import { useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
+import { EMPTY_SNOW } from '@/render/sandbox/snow/snowPlay';
+import { useSnowStore } from '@/store/snow';
 import { SandboxHud } from './SandboxHud';
 
 const press = vi.hoisted(() => vi.fn());
@@ -260,6 +262,19 @@ describe('SandboxHud', () => {
       position: 'bottom-center',
       style: { pointerEvents: 'none' },
     });
+  });
+
+  test('눈 놀이 맵에서는 안내 토스트가 눈 버튼을 덮지 않게 왼쪽 아래에 띄운다', () => {
+    useSnowStore.setState({ status: EMPTY_SNOW });
+    render(<SandboxHud />);
+    act(() =>
+      useCatStore.setState({ toasts: [{ key: 2, text: '조금 더 굴려야 세울 수 있어요' }] }),
+    );
+    expect(toast).toHaveBeenCalledWith('조금 더 굴려야 세울 수 있어요', {
+      position: 'bottom-left',
+      style: { pointerEvents: 'none' },
+    });
+    useSnowStore.setState({ status: null });
   });
 
   test('이름표를 탭한 주민 메뉴를 띄운다', () => {
