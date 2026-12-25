@@ -268,6 +268,8 @@ function buildGround(map: MapDef, mood: Mood, glows: readonly GlowSpot[]): Mesh 
   );
   const mesh = new Mesh(m.build(), material);
   mesh.name = 'Ground';
+  // 바닥 셰이더가 가장 비싸다. 소품을 먼저 그려 가려질 바닥은 칠하지 않는다
+  mesh.renderOrder = 900;
   freeze(mesh);
   return mesh;
 }

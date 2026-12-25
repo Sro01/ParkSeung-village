@@ -159,6 +159,8 @@ void main() {
 }
 `;
 
+export const HALO_NAME = 'GlowHalos';
+
 /** 번짐이 겹치는 것으로 볼 한 칸(m) */
 const CROWD_M = 0.5;
 const CROWD_MAX = 3;
@@ -216,7 +218,7 @@ export function createHalos(all: readonly GlowSpot[]): Mesh | null {
       blendDst: OneMinusSrcColorFactor,
     }),
   );
-  mesh.name = 'GlowHalos';
+  mesh.name = HALO_NAME;
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
   return mesh;

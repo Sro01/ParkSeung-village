@@ -11,9 +11,13 @@ uniform vec3 psvHorizon;
 uniform vec3 psvAirGlow;
 uniform vec4 psvAir;
 vec3 psvHorizonAt( vec3 ray ) {
+#ifdef PSV_BARE
+  return psvHorizon;
+#else
   float toward = max( dot( ray, psvSunDir ) * 0.5 + 0.5, 0.0 );
   toward *= toward;
   return mix( psvHorizon, psvAirGlow, toward * toward * psvAir.w );
+#endif
 }
 #endif
 `;
@@ -38,6 +42,9 @@ uniform vec4 psvGrade;
 float psvStaticShadow( vec3 p, vec3 n ) {
   vec3 c = ( psvStaticMatrix * vec4( p + n * psvShadowP.x, 1.0 ) ).xyz;
   if ( psvTexel.x == 0.0 || any( greaterThan( abs( c - 0.5 ), vec3( 0.5 ) ) ) ) return 1.0;
+#ifdef PSV_BARE
+  return texture( psvStaticMap, c );
+#else
   vec2 t = psvTexel.xy;
   if ( psvShadowP.z < 0.5 ) return texture( psvStaticMap, c );
   // 비스듬히 놓인 네 점 × 하드웨어 2×2: 네 번 읽어 열여섯 칸을 섞는다
@@ -51,6 +58,7 @@ float psvStaticShadow( vec3 p, vec3 n ) {
     + texture( psvStaticMap, vec3( c.xy + t * vec2( 1.7, -1.3 ), c.z ) )
     + texture( psvStaticMap, vec3( c.xy + t * vec2( -1.3, -1.7 ), c.z ) );
   return s * 0.125;
+#endif
 }
 
 float psvDynamicShadow( vec3 p, vec3 n ) {
@@ -65,8 +73,12 @@ float psvDynamicShadow( vec3 p, vec3 n ) {
 }
 
 float psvShadow( vec3 p, vec3 n ) {
+#ifdef PSV_BARE
+  return psvStaticShadow( p, n );
+#else
   float s = psvStaticShadow( p, n );
   return s > 0.01 ? s * psvDynamicShadow( p, n ) : s;
+#endif
 }
 
 vec3 psvAmbient( vec3 n ) {
@@ -75,6 +87,12 @@ vec3 psvAmbient( vec3 n ) {
 
 /** 점광원 하나가 더하는 빛. 뒷면도 조금 물들어 눈밭과 사람이 함께 따뜻해진다 */
 vec3 psvLamps( vec3 p, vec3 n ) {
+#ifdef PSV_BARE
+  // 맨 앞 자리(모닥불)만, 방향 없이
+  vec3 near = psvLampAt[ 0 ].xyz - p;
+  float fade = max( 0.0, 1.0 - dot( near, near ) * psvLampAt[ 0 ].w );
+  return psvLampColor[ 0 ] * ( fade * fade * 0.2 * min( psvGrade.x, 1.0 ) );
+#else
   vec3 sum = vec3( 0.0 );
   int count = int( psvGrade.x );
   for ( int i = 0; i < ${MAX_LAMPS}; i ++ ) {
@@ -87,6 +105,7 @@ vec3 psvLamps( vec3 p, vec3 n ) {
     sum += psvLampColor[ i ] * ( k * k * facing / ( 1.0 + d2 * 0.25 ) );
   }
   return sum;
+#endif
 }
 
 /** 밝은 쪽만 부드럽게 누르고 채도를 조금 올린다(후처리 패스 없이) */
@@ -121,7 +140,7 @@ const DIRECT = /* glsl */ `
     directLight.color = psvSunColor * psvShadow( psvP, psvN );
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
-  #ifndef PSV_FUR
+  #if ! defined( PSV_FUR ) && ! defined( PSV_BARE )
     directLight.direction = psvRimDir;
     directLight.color = psvRim;
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );

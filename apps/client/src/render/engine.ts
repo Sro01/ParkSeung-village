@@ -196,7 +196,7 @@ function blobShared() {
 
 /** 진짜 그림자가 있으면 블롭은 발밑이 닿은 자리만 짚는다 */
 function setBlobStrength(tier: QualityTier): void {
-  blobShared().material.opacity = tier === 'low' ? 0.38 : 0.2;
+  blobShared().material.opacity = tier === 'low' || tier === 'bare' ? 0.38 : 0.2;
 }
 
 /** 바닥에 까는 둥근 그림자. 지오메트리·재질은 모든 블롭이 공유하므로 disposeObject가 건너뛴다. */
