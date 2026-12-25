@@ -3,7 +3,7 @@ import type { PropKind } from '@psv/shared';
 /**
  * 카메라와 내 캐릭터 사이에서 몸을 가리면 반투명해지는 소품인가. 카메라는 당기지 않는다.
  * 새 소품 종류를 더하면 여기가 타입 오류로 알려 준다.
- * false = 지형(계단), 허리 높이 아래라 머리와 가슴을 가릴 수 없는 것, 뼈대뿐인 그네·전구 줄·깃대, 폭 좁은 눈사람
+ * false = 지형(계단), 허리 높이 아래라 머리와 가슴을 가릴 수 없는 것, 뼈대뿐인 그네·전구 장식·깃대, 작은 눈사람·순록·썰매
  */
 export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   house_a: true,
@@ -30,14 +30,13 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   exercise_twister: true,
   exercise_pullup: true,
   xmas_tree: true,
-  santa_sled: true,
   xmas_arch: true,
   cabin: true,
   cocoa_stand: true,
   snow_wall_high: true,
   snow_pine_l: true,
   snow_pine_m: true,
-  snow_pine_s: true,
+  snow_pine_lit: true,
   bench: false,
   hedge: false,
   flowerbed: false,
@@ -50,7 +49,22 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   stairs: false,
   swing: false,
   gift_pile: false,
-  sample_snowman: false,
+  light_canopy: false,
+  light_arch: false,
+  light_deer: false,
+  light_star: false,
+  light_snowflake: false,
+  light_gift: false,
+  pond_lights: false,
+  santa_sled: false,
+  snow_pine_s: false,
+  snowman_dad: false,
+  snowman_mom: false,
+  snowman_kid: false,
+  dress_up_cart: false,
+  snow_drift: false,
+  reindeer: false,
+  firewood: false,
   candy_cane: false,
   light_string: false,
   campfire: false,
