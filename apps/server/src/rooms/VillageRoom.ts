@@ -82,6 +82,7 @@ import {
 } from '../rateLimit';
 import { CAT_TICK_MS, CatController } from './catController';
 import { HouseResidentState, PlayerState, RoomState } from './state';
+import { TreatController } from './treatController';
 
 // 클라이언트는 원격 주민을 100ms 버퍼로 보간한다. 15Hz면 버퍼 안에 패치가 늘 들어온다.
 export const PATCH_RATE_MS = 66;
@@ -309,6 +310,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   autoTick = true;
   /** 방 하나의 씅질이(onCreate에서 만든다) */
   cat!: CatController;
+  /** 마시멜로·핫초코(onCreate에서 만든다) */
+  treats!: TreatController;
 
   kind: RoomKind = 'public';
   mapId: MapId = 'parkseung';
@@ -331,6 +334,16 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (o.map === 'myroom') this.openHome(o.home, o.homeOwnerId);
     else this.openVillage(o.map, o.kind === 'friend' ? (o.code ?? null) : null);
     this.cat = this.createCat();
+    this.treats = new TreatController(
+      {
+        state: this.state,
+        now: () => this.now(),
+        bodyOf: (player) => this.seatOf(player) ?? player,
+        broadcast: (type, message) => this.broadcast(type, message),
+      },
+      MAPS[this.mapId].treats,
+      REACH_SLACK,
+    );
 
     // 모르는 메시지 종류는 연결을 끊지 않고 조용히 버린다.
     this.onMessage('*', () => undefined);
@@ -388,6 +401,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.handle('switchLight', (_client, _member, _player, msg) => {
       this.switchLight(msg.id, msg.on);
     });
+    this.handle('takeTreat', (client, _member, _player, msg) => {
+      this.treats.take(client.sessionId, msg.kind);
+    });
+    this.handle('eatTreat', (client) => this.treats.eat(client.sessionId));
+    this.handle('stowTreat', (client) => this.treats.stow(client.sessionId));
     this.handle('inviteCat', (client, member, player, msg) => {
       if (!this.isHomeOwner(member)) return;
       if (msg.here && player.level < AFFINITY_LEVELS.length) return;
@@ -684,6 +702,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       playerIdOf: (publicId: string) => this.members.get(publicId)?.playerId,
       bodyOf: (player: PlayerState) => this.seatOf(player) ?? player,
       standUp: (player: PlayerState, keep: readonly SeatPose[] = []) => {
+        // 앉은 채 할 수 없는 일(추격·안기·산책)은 손도 비워야 한다
+        if (keep.length === 0) this.treats.stow(player.id);
         const seat = this.seatOf(player);
         if (seat && !keep.includes(seat.pose)) this.setSeat(player, '');
       },
@@ -767,6 +787,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.cat.playerLeft(client.sessionId, this.now());
     const player = this.state.players.get(client.sessionId);
     if (player) this.setSeat(player, '');
+    this.treats.stow(client.sessionId);
     this.presenceChanged();
     const reconnection = this.allowReconnection(client, this.reconnectGraceSec);
     // 아직 완전히 들어오기 전이면 거절된 약속이 온다. 그 경우는 onLeave가 정리한다.
@@ -800,6 +821,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     }
     if (this.#catTimer !== undefined) clearInterval(this.#catTimer);
     this.#catTimer = undefined;
+    this.treats.dispose();
     if (this.#channel > 0) usedChannels.get(this.mapId)?.delete(this.#channel);
     for (const sessionId of [...this.members.keys()]) this.removeMember(sessionId);
   }
@@ -841,6 +863,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (!member) return;
     this.#reconnections.delete(sessionId);
     this.cat.playerLeft(sessionId, this.now());
+    this.treats.stow(sessionId);
     this.members.delete(sessionId);
     if (this.state.homeOwner === sessionId) this.state.homeOwner = '';
     this.state.players.delete(sessionId);
