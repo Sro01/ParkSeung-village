@@ -11,7 +11,8 @@ import {
   Scene,
   ShaderMaterial,
   Vector3,
-  type InstancedMesh,
+  InstancedMesh,
+  SkinnedMesh,
   type Material,
   type Object3D,
   type PerspectiveCamera,
@@ -125,10 +126,15 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     polygonOffsetUnits: 3,
     colorWrite: false,
   });
+  // 메시 종류가 다른 것이 재질 하나를 같이 쓰면 three가 그릴 때마다 셰이더 키를 다시 만든다
+  const skinnedDepth = depth.clone();
+  const instancedDepth = depth.clone();
+  const depthFor = (o: Mesh) =>
+    o instanceof SkinnedMesh ? skinnedDepth : o instanceof InstancedMesh ? instancedDepth : depth;
+
   // 본 장면의 자식을 그대로 가리키는 껍데기. 장면이 달라야 three가 조명 상태를 섞지 않는다
   const shell = new Scene();
   shell.matrixWorldAutoUpdate = false;
-  shell.overrideMaterial = depth;
   const noChildren = shell.children;
 
   const staticCamera = new OrthographicCamera();
@@ -155,8 +161,9 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
   const matrix = new Matrix4();
 
   // ---- 장면 훑기: 그림자를 드리우는 것을 정적·동적으로 나누고, 정적인 것이 바뀌었는지 숫자 하나로 안다 ----
-  let staticCount = 0;
-  let movingCount = 0;
+  const fixtures: Mesh[] = [];
+  const movers: Mesh[] = [];
+  const worn: Mesh['material'][] = [];
   let sign = 0;
   const mix = (v: number) => {
     sign = (Math.imul(sign, 31) + v) | 0;
@@ -172,9 +179,9 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       const cast = casts(o);
       const bits = !cast ? 0 : fixed ? 1 << STATIC_LAYER : 1 << DYNAMIC_LAYER;
       o.layers.mask = (o.layers.mask & ~LAYER_BITS) | bits;
-      if (cast && !fixed) movingCount++;
+      if (cast && !fixed) movers.push(o);
       if (cast && fixed) {
-        staticCount++;
+        fixtures.push(o);
         // 유령은 원본과 같은 그림자라 다시 구울 까닭이 아니다
         if (o.name !== 'PropGhost') {
           mix(o.id);
@@ -204,13 +211,26 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     for (const c of o.children) growBounds(c);
   };
 
-  const drawShadow = (scene: Scene, camera: OrthographicCamera, target: typeof staticTarget) => {
+  const drawShadow = (
+    scene: Scene,
+    casters: readonly Mesh[],
+    camera: OrthographicCamera,
+    target: typeof staticTarget,
+  ) => {
+    worn.length = 0;
+    for (const o of casters) {
+      worn.push(o.material);
+      o.material = depthFor(o);
+    }
     shell.children = scene.children;
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(shell, camera);
     renderer.setRenderTarget(before);
     shell.children = noChildren;
+    casters.forEach((o, i) => {
+      o.material = worn[i] ?? o.material;
+    });
   };
 
   // 텍스처와 지오메트리는 three가 다시 올리지만, GPU에서 구운 그림자 지도는 우리가 다시 구워야 한다
@@ -247,7 +267,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
 
       scene.updateMatrixWorld();
       if (!camera.parent) camera.updateMatrixWorld();
-      staticCount = movingCount = sign = 0;
+      fixtures.length = movers.length = sign = 0;
       scan(scene, false);
 
       const moved = scene !== bakedScene || mood.sun !== bakedMood?.sun;
@@ -257,7 +277,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
         bakedSign = sign;
         sinceBake = 0;
         values.texel[0] = values.texel[1] = 0;
-        if (staticCount > 0) {
+        if (fixtures.length > 0) {
           bounds.makeEmpty();
           growBounds(scene);
           fitToBox(staticCamera, sun.fromArray(values.sunDir), bounds);
@@ -265,7 +285,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           const tall = staticCamera.top * 2;
           const [w, h] = mapShape(wide, tall, STATIC_TEXELS);
           staticTarget.setSize(w, h);
-          drawShadow(scene, staticCamera, staticTarget);
+          drawShadow(scene, fixtures, staticCamera, staticTarget);
           writeMatrix(values.staticMatrix, shadowMatrix(staticCamera, matrix));
           values.texel[0] = 1 / w;
           values.texel[1] = 1 / h;
@@ -274,7 +294,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
         }
       }
 
-      const live = level > 0 && movingCount > 0;
+      const live = level > 0 && movers.length > 0;
       values.texel[2] = values.texel[3] = live ? 1 / DYNAMIC_TEXELS : 0;
       if (live) {
         camera.getWorldDirection(look);
@@ -288,7 +308,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           DYNAMIC_TEXELS,
           DYNAMIC_DEPTH,
         );
-        drawShadow(scene, dynamicCamera, dynamicTarget);
+        drawShadow(scene, movers, dynamicCamera, dynamicTarget);
         writeMatrix(values.dynamicMatrix, shadowMatrix(dynamicCamera, matrix));
         values.shadow[1] = (span / DYNAMIC_TEXELS) * 1.6;
       }
@@ -308,7 +328,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     },
     dispose() {
       renderer.domElement.removeEventListener('webglcontextrestored', onRestored);
-      depth.dispose();
+      for (const m of [depth, skinnedDepth, instancedDepth]) m.dispose();
       staticTarget.dispose();
       dynamicTarget.dispose();
       noise.dispose();

@@ -642,7 +642,13 @@ export async function buildMap(
     _glow: new GlowMaterial({ vertexColors: true }),
     _twinkle: new TwinkleMaterial({ vertexColors: true }),
   };
-  const leafy = { ...layers, _body: new LeafMaterial({ vertexColors: true }) };
+  // 한 재질을 일반 메시와 인스턴스 메시가 같이 쓰면 three가 매 프레임 셰이더 키를 다시 만든다
+  const repeated: Record<PropLayer, Material> = {
+    _body: propMat.clone(),
+    _glow: new GlowMaterial({ vertexColors: true }),
+    _twinkle: new TwinkleMaterial({ vertexColors: true }),
+  };
+  const leafy = { ...repeated, _body: new LeafMaterial({ vertexColors: true }) };
   const batches = planPropBatches(map.props);
   const fadeParts: FadeParts = new Map(
     map.props.filter((p) => PROP_FADES[p.kind]).map((p) => [p, []]),
@@ -657,7 +663,14 @@ export async function buildMap(
   }
   for (const b of batches.instanced)
     root.add(
-      ...instanceBodies(gltf, map, b.kind, b.props, LEAFY.has(b.kind) ? leafy : layers, fadeParts),
+      ...instanceBodies(
+        gltf,
+        map,
+        b.kind,
+        b.props,
+        LEAFY.has(b.kind) ? leafy : repeated,
+        fadeParts,
+      ),
     );
 
   const swings = createSwings(map, gltf, propMat);
@@ -678,7 +691,7 @@ export async function buildMap(
   const portalGroup = new Group();
   portalGroup.name = 'Portal';
   for (const p of batches.portal) {
-    portalGroup.add(...instanceBodies(gltf, map, p.kind, [p], layers, fadeParts));
+    portalGroup.add(...instanceBodies(gltf, map, p.kind, [p], repeated, fadeParts));
     placeFaces(gltf, map, p, faces, portalGroup, fadeParts);
   }
 
@@ -804,7 +817,8 @@ export async function buildMap(
       markerGeo.dispose();
       eventMat.dispose();
       // 이 맵에 그 층이 없으면 어느 메시에도 달리지 않은 재질이다
-      for (const m of [...Object.values(layers), leafy._body]) m.dispose();
+      for (const m of [...Object.values(layers), ...Object.values(repeated), leafy._body])
+        m.dispose();
       photo?.dispose();
       decorations.clear();
       releaseProps(url);
