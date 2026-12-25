@@ -89,6 +89,13 @@ describe('놓을 자리', () => {
     ).toBeNull();
   });
 
+  test('씅질이가 머무는 자리에는 놓지 않는다', () => {
+    const cat = { x: 11.5, z: 10.5 };
+    const map = { ...field(), catSpots: { plaza: cat } };
+    const spot = dropSpot(map, at, Math.PI / 2, 0.5, [])!;
+    expect(dist(spot, cat)).toBeGreaterThanOrEqual(1.7);
+  });
+
   test('맵 가장자리 밖으로 걸치지 않는다', () => {
     expect(snowmanFits(field(), { x: 0.4, z: 10 }, 0.5)).toBe(false);
     expect(snowmanFits(field(), { x: 0.6, z: 10 }, 0.5)).toBe(true);

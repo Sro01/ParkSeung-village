@@ -15,6 +15,8 @@ import type { SnowTarget } from './snowFight';
 export const DROP_GAP_M = 0.5;
 /** 포털과 스폰 둘레에서 비워 두는 거리(m, 덩이 겉면까지) */
 export const SNOWMAN_KEEP_CLEAR_M = PORTAL_RADIUS - 0.5;
+/** 씅질이가 머무는 자리 둘레에서 비워 두는 거리(m, 덩이 겉면까지) */
+export const CAT_SPOT_CLEAR_M = 1.2;
 /** 윗단은 바로 아랫단의 이 배를 넘지 않는다 */
 export const STACK_RATIO = 0.85;
 const SNOWMAN_SPACING_M = 0.1;
@@ -42,7 +44,7 @@ export function stackedRadius(balls: readonly number[], radius: number): number 
   return Math.min(radius, (balls.at(-1) ?? Infinity) * STACK_RATIO);
 }
 
-/** 그 맵에 눈사람이 서도 되는 자리인지(막힌 칸·맵 밖·포털 앞·스폰 앞이 아닌지) */
+/** 그 맵에 눈사람이 서도 되는 자리인지(막힌 칸·맵 밖·포털 앞·스폰 앞·씅질이 자리가 아닌지) */
 export function snowmanFits(map: MapDef, at: Vec2, radius: number): boolean {
   const s = map.cellSize;
   for (let cz = Math.floor((at.z - radius) / s); cz * s < at.z + radius; cz++)
@@ -52,8 +54,11 @@ export function snowmanFits(map: MapDef, at: Vec2, radius: number): boolean {
       const dz = Math.max(cz * s - at.z, 0, at.z - (cz + 1) * s);
       if (Math.hypot(dx, dz) < radius) return false;
     }
-  return [map.spawn, ...map.portals.map((p) => p.at)].every(
-    (p) => Math.hypot(p.x - at.x, p.z - at.z) >= radius + SNOWMAN_KEEP_CLEAR_M,
+  const clearOf = (spots: readonly Vec2[], gap: number) =>
+    spots.every((p) => Math.hypot(p.x - at.x, p.z - at.z) >= radius + gap);
+  return (
+    clearOf([map.spawn, ...map.portals.map((p) => p.at)], SNOWMAN_KEEP_CLEAR_M) &&
+    clearOf(Object.values(map.catSpots), CAT_SPOT_CLEAR_M)
   );
 }
 

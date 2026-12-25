@@ -15,6 +15,7 @@ export * from './seats';
 export { guestSpotByKey, guestSpots, type GuestSpot } from './guestSpots';
 export * from './snacks';
 export * from './snow';
+export * from './snowAim';
 export * from './snowFight';
 export * from './snowmen';
 export { findPath } from './pathfinding';
