@@ -100,8 +100,7 @@ const props: MapProp[] = [
   at('light_string', 34.5, 30, E),
   at('light_string', 30, 9.5),
   // 가로등 사이와 연못 북쪽
-  at('light_string', 22, 39.5),
-  at('light_string', 37, 41.5),
+  at('light_string', 20, 39.5),
   at('light_string', 10, 37.5),
   at('light_string', 48, 32.5),
   // 눈사람 마당 테두리. 동쪽은 전구 아치로 드나든다

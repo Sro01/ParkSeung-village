@@ -35,13 +35,13 @@ WARM = "#ffd27a"  # 아치·창틀·가로등 전구. 머리 위 줄과 나무�
 BULBS = ["#ffd56b", "#ff5a4d", "#58d68d", "#5ab8ff", "#ff8be0"]
 
 
-def tetra(loc, r, flip=False):
-    """사면체 전구의 (꼭짓점, 면). 번갈아 뒤집어 쓰면 세모가 줄지어 보이지 않는다."""
+def tetra(loc, r, turn):
+    """삼각형 4개짜리 전구의 (꼭짓점, 면). 세로 모서리와 가로 모서리를 엇걸어 어느 쪽에서도 마름모에 가깝게 보인다."""
+    c, s = math.cos(turn), math.sin(turn)
     x, y, z = loc
-    up = -1 if flip else 1
-    vs = [(x, y, z + up * r * 1.3)]
-    vs += [(x + r * math.cos(a), y + up * r * math.sin(a), z - up * r * 0.6) for a in (0.5, 2.6, 4.7)]
-    return vs, [(0, 1, 2), (0, 2, 3), (0, 3, 1), (3, 2, 1)]
+    vs = [(x + r * (u * c - v * s), y + r * (u * s + v * c), z + r * w)
+          for u, v, w in ((0, -0.4, 1.25), (0, -0.4, -1.25), (1, 0.4, 0), (-1, 0.4, 0))]
+    return vs, [(0, 1, 2), (0, 3, 1), (0, 2, 3), (1, 3, 2)]
 
 
 class XKind(P.Kind):
@@ -54,7 +54,7 @@ class XKind(P.Kind):
         """작은 사면체 전구(삼각형 4개). 가까이서 볼 일이 적은 곳에 쓴다."""
         self._bulbs += 1
         self.twinkle.alpha = (self._bulbs * GOLDEN) % 1.0
-        self.twinkle.poly(*tetra(loc, r, self._bulbs % 2), color or BULBS[self._bulbs % len(BULBS)])
+        self.twinkle.poly(*tetra(loc, r, self._bulbs * 2.4), color or BULBS[self._bulbs % len(BULBS)])
 
     def spark_line(self, a, b, n, r=0.07, color=WARM):
         a, b = V(a), V(b)
@@ -190,7 +190,8 @@ def build_xmas_tree(k):
         for i in range(m):
             p.sphere(0.17, on_tier(rings, (i + 0.25 + 0.5 * (t % 2)) / m, 0.19, 0.08),
                      ["xred", "xgold", "#4aa3e8", "#f3f0ff"][(i + t) % 4], subdiv=1, smooth=True)
-    star(k.glow, (0, 0, 9.3), 0.7)
+    k.twinkle.alpha = 0.0
+    star(k.twinkle, (0, 0, 9.3), 0.7)  # 전구와 한 메시에 두어 드로우콜을 아낀다
     boxes = [(-1.9, -1.9, 1.0, 0.8, "xred", "xgold", 12), (-0.75, -2.35, 0.75, 0.55, "#4aa3e8", "snow", -8),
              (0.45, -2.2, 0.95, 0.95, "xgreen", "xred", 6), (1.75, -2.0, 0.8, 0.6, "xgold", "xred", -18),
              (2.3, -0.8, 0.8, 0.75, "#9c6ade", "xgold", 80), (2.2, 0.8, 0.9, 0.6, "xred", "snow", 95),
@@ -271,9 +272,9 @@ def build_light_string(k):
     def sag(x):
         return 4.24 + 0.5 * (x / 3.5) ** 2
     wire(k.body, [(x, 0, sag(x)) for x in [-3.5 + 7 * i / 8 for i in range(9)]])
-    for i in range(32):
-        x = -3.5 + 7 * (i + 0.5) / 32
-        k.spark((x, 0, sag(x) - 0.1 - 0.05 * (i % 2)), 0.085, None)
+    for i in range(28):
+        x = -3.5 + 7 * (i + 0.5) / 28
+        k.spark((x, 0, sag(x) - 0.12), 0.08, None)
 
 
 def build_light_canopy(k):
@@ -289,9 +290,9 @@ def build_light_canopy(k):
         def line(t):
             return start.lerp(end, t) - V((0, 0, 2.2 * t * (1 - t)))
         wire(k.body, [line(i / 9) for i in range(10)])
-        n = 46
+        n = 40
         for i in range(n):
-            k.spark(line((i + 0.5) / n) - V((0, 0, 0.1 + 0.05 * (i % 2))), 0.095, None)
+            k.spark(line((i + 0.5) / n) - V((0, 0, 0.13)), 0.09, None)
 
 
 def build_light_arch(k):
@@ -830,7 +831,7 @@ def build_lamp(k):
     wreath(p, 0, -0.1, 2.75, 0.2)
     for i in range(26):  # 기둥을 감은 전구
         a, z = i * 0.75, 0.33 + i * 0.086
-        k.glow.poly(*tetra((0.12 * math.cos(a), 0.12 * math.sin(a), z), 0.055, i % 2), BULBS[i % 5] if i % 2 else WARM)
+        k.glow.poly(*tetra((0.12 * math.cos(a), 0.12 * math.sin(a), z), 0.06, a), BULBS[i % 5] if i % 2 else WARM)
 
 
 def build_bench(k):
