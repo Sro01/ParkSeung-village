@@ -34,7 +34,7 @@ function progressFor(nickname: string, gender: 'male' | 'female') {
   };
 }
 
-async function resident(browser: Browser, nickname: string, gender: 'male' | 'female') {
+async function resident(browser: Browser, nickname: string, gender: 'male' | 'female', query = '') {
   const { baseURL, viewport, hasTouch, isMobile, userAgent, deviceScaleFactor } =
     test.info().project.use;
   const context = await browser.newContext({
@@ -61,7 +61,7 @@ async function resident(browser: Browser, nickname: string, gender: 'male' | 'fe
     progressFor(nickname, gender),
   );
   await markHintsSeen(page);
-  await page.goto('/?mute=1');
+  await page.goto(`/?mute=1${query}`);
   await expect(page.getByText(`${nickname}님, 어서 와요!`)).toBeVisible();
   return { page, errors };
 }
@@ -181,7 +181,8 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
   test.setTimeout(150_000);
-  const a = await resident(browser, '팡팡주민', 'female');
+  // 화질 단계마다 쓰는 텍스처 수가 달라, 도중에 단계가 바뀌면 누수가 아니어도 값이 다르다
+  const a = await resident(browser, '팡팡주민', 'female', '&quality=bare');
   await a.page.getByRole('button', { name: '마을 만들기' }).tap();
   await a.page.getByRole('dialog').getByRole('button', { name: '이 마을로 입장' }).tap();
   await expect(a.page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
