@@ -27,6 +27,8 @@ const RADIUS = 0.13;
 const TRAIL_MS = 45;
 // 서버가 받지 않은 던지기(끊김 등)를 잊는 시간
 const UNCLAIMED_MS = 1500;
+// 끝난 지 이보다 오래된 것은 조용히 뺀다. 가린 탭은 화면이 멈춘 채 던지기만 받아, 돌아온 순간 한꺼번에 터진다
+const STALE_MS = 150;
 
 interface Ball {
   /** 서버가 붙인 번호. 내가 던지고 아직 답을 못 받았으면 null */
@@ -72,7 +74,14 @@ export function createSnowballs(
   const at = { x: 0, y: 0, z: 0 };
   let balls: Ball[] = [];
 
+  const sinceEnd = (b: Ball, nowMs: number) => nowMs - b.startedAt - b.end.t * 1000;
+  /** 아직 날거나, 막 끝나 터질 차례거나, 서버 번호를 기다리는 내 것 */
+  const alive = (b: Ball, nowMs: number) =>
+    sinceEnd(b, nowMs) <= (b.id === null ? UNCLAIMED_MS : STALE_MS);
+
   const launch = (ball: Omit<Ball, 'checkedSec' | 'burst' | 'trailMs'>) => {
+    // 가린 동안에는 update가 오지 않으니 여기서도 비운다
+    balls = balls.filter((b) => alive(b, ball.startedAt));
     balls.push({ ...ball, checkedSec: 0, burst: false, trailMs: 0 });
     if (balls.length > CAPACITY) balls.shift();
   };
@@ -81,10 +90,6 @@ export function createSnowballs(
     puffs.burst(p.x, p.y, p.z, 14, 2.6, 0.06);
     onBurst(p);
   };
-
-  /** 터진 내 것이 아직 서버 번호를 기다리는지 */
-  const waiting = (b: Ball, nowMs: number) =>
-    b.id === null && nowMs - b.startedAt <= b.end.t * 1000 + UNCLAIMED_MS;
 
   const turnGap = (a: SnowballPath, b: SnowballPath) =>
     (a.vx - b.vx) ** 2 + (a.vy - b.vy) ** 2 + (a.vz - b.vz) ** 2;
@@ -133,9 +138,10 @@ export function createSnowballs(
         return;
       }
       let n = 0;
-      let done = false;
+      balls = balls.filter((b) => alive(b, nowMs));
       for (const ball of balls) {
         const flown = (nowMs - ball.startedAt) / 1000;
+        if (sinceEnd(ball, nowMs) > STALE_MS) ball.burst = true;
         if (!ball.burst) {
           const until = Math.min(flown, ball.end.t);
           const body = ball.mine
@@ -147,10 +153,7 @@ export function createSnowballs(
             burst(body?.at ?? ball.end.at);
           }
         }
-        if (ball.burst) {
-          done ||= !waiting(ball, nowMs);
-          continue;
-        }
+        if (ball.burst) continue;
         snowballAt(ball.path, flown, at);
         mesh.setMatrixAt(n++, m.makeTranslation(at.x, at.y, at.z));
         ball.trailMs += dtMs;
@@ -159,7 +162,8 @@ export function createSnowballs(
           puffs.burst(at.x, at.y, at.z, 1, 0.25, 0.05);
         }
       }
-      if (done) balls = balls.filter((b) => !b.burst || waiting(b, nowMs));
+      // 번호를 받은 것은 짝지을 일이 없다
+      balls = balls.filter((b) => !b.burst || b.id === null);
       mesh.count = n;
       mesh.visible = n > 0;
       mesh.instanceMatrix.needsUpdate = true;
