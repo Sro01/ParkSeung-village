@@ -83,7 +83,9 @@ async function enterNewVillage(a: Page, b: Page) {
 
 const rendererMemory = (page: Page) =>
   page.evaluate(() => {
-    const w = window as Window & { __psvRendererMemory?: () => unknown };
+    const w = window as Window & {
+      __psvRendererMemory?: () => { geometries: number; textures: number };
+    };
     return w.__psvRendererMemory?.() ?? null;
   });
 
@@ -200,7 +202,7 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   await a.page.waitForTimeout(500);
   const before = await probe(a.page);
   const memory = await rendererMemory(a.page);
-  expect(memory).not.toBeNull();
+  if (!memory) throw new Error('GPU 자원 수를 읽지 못했다');
   await action.tap();
   const pat = a.page.getByRole('button', { name: '팡팡!' });
   await expect(pat).toBeVisible({ timeout: 20_000 });
@@ -219,7 +221,7 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   // 이 판으로 마을 발전도가 1이 되어 첫 장식(메시 하나)이 놓인다. 맵 전체의 그림자를 구우므로 화면 밖에 있어도 센다
   await expect
     .poll(() => rendererMemory(a.page))
-    .toEqual({ ...memory, geometries: (memory?.geometries ?? NaN) + 1 });
+    .toEqual({ ...memory, geometries: memory.geometries + 1 });
   const after = await probe(a.page);
   expect(after?.x).toBeCloseTo(before?.x ?? NaN, 3);
   expect(after?.z).toBeCloseTo(before?.z ?? NaN, 3);
