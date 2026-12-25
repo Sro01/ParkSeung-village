@@ -204,7 +204,7 @@ export async function createSandbox(
     homeLoad?.then((h) => h.view) ??
       buildMap(engine, map, { housePlates: handle.kind === 'friend' }),
     createResidentView(look.gender, look.outfit),
-    createCatView(),
+    createCatView(map.id === 'xmas' ? { costume: 'santa' } : {}),
   ] as const);
   const [mapLoad, meLoad, catLoad] = loads;
   if (
