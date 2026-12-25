@@ -1,0 +1,644 @@
+"""크리스마스 마을(이벤트 맵 xmas) 소품을 처음부터 만든다.
+
+    blender -b -P assets/blender/props_xmas.py -- \
+        --out apps/client/public/models/props-xmas.glb --renders assets/blender/renders
+
+노드·원점·앞면 규칙은 props.py와 같고, 빛나는 자식이 둘 더 있다(둘 다 버텍스 컬러가 화면 색).
+`<kind>_glow` = 계속 켜진 빛, `<kind>_twinkle` = 반짝이는 전구(알파 = 전구마다 다른 위상 0~1).
+"""
+
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy  # noqa: E402
+from mathutils import Vector  # noqa: E402
+
+import common as C  # noqa: E402
+import props as P  # noqa: E402
+
+V = Vector
+TAU = 2 * math.pi
+GOLDEN = 0.618034
+
+P.COL.update({
+    "snow": "#f1f6ff", "snow_shade": "#d5e2f3", "ice": "#c4e3f7",
+    "fir": "#1f6b45", "fir_light": "#2c8354", "fir_dark": "#174f36",
+    "xred": "#d0242f", "xred_dark": "#9a1722", "xgreen": "#1f8a4c", "xgold": "#f0b93a",
+    "log": "#8a5836", "log_light": "#a06a42", "log_dark": "#5d3a24", "cut": "#dcb27c",
+    "warm": "#ffd27a", "cream": "#fff1d6", "coal": "#26262c", "cocoa": "#5a2f1b",
+})
+BULBS = ["#ffd56b", "#ff5a4d", "#58d68d", "#5ab8ff", "#ff8be0"]
+
+
+class XKind(P.Kind):
+    def __init__(self, name, mats):
+        super().__init__(name, mats)
+        self.twinkle = P.Part()
+        self._bulbs = 0
+
+    def bulb(self, loc, r=0.09, color=None):
+        """사각뿔 두 개를 맞댄 전구(삼각형 8개)."""
+        self._bulbs += 1
+        x, y, z = loc
+        vs = [(x + r, y, z), (x, y + r, z), (x - r, y, z), (x, y - r, z), (x, y, z + r * 1.2), (x, y, z - r * 1.2)]
+        fs = [(i, (i + 1) % 4, 4) for i in range(4)] + [((i + 1) % 4, i, 5) for i in range(4)]
+        self.twinkle.alpha = (self._bulbs * GOLDEN) % 1.0
+        self.twinkle.poly(vs, fs, color or BULBS[self._bulbs % len(BULBS)])
+
+    def bulb_line(self, a, b, n, r=0.07, color=None):
+        a, b = V(a), V(b)
+        for i in range(n):
+            self.bulb(a.lerp(b, (i + 0.5) / n), r, color)
+
+    def finish(self):
+        for suffix in ("body", "glow", "twinkle"):
+            part = getattr(self, suffix)
+            if part.bm.faces:
+                part.to_object(f"{self.name}_{suffix}", self.mats[suffix], self.node)
+            else:
+                part.bm.free()
+        return self.node
+
+
+# ---------- 공용 조각 ----------
+
+def rng(i, salt=0):
+    """자리마다 정해진 0~1 값."""
+    v = math.sin(i * 127.1 + salt * 311.7) * 43758.5453
+    return v - math.floor(v)
+
+
+def ring(r, z, seg, phase=0.0):
+    return [V((r * math.cos(TAU * i / seg + phase), r * math.sin(TAU * i / seg + phase), z)) for i in range(seg)]
+
+
+def tier(p, r, z, h, r_top, seg, green, salt, snow=0.62):
+    """침엽수 한 층: 가지 끝이 들쭉날쭉한 원뿔 + 위를 덮은 눈."""
+    phase = rng(salt) * TAU
+    base = ring(1, 0, seg, phase)
+    lower = [V((b.x * k, b.y * k, z + dz)) for i, b in enumerate(base)
+             for k, dz in [(r, 0.0) if i % 2 == 0 else (r * 0.8, h * 0.13)]]
+    upper = [V((b.x * r_top, b.y * r_top, z + h)) for b in base]
+    vs = lower + upper + [V((0, 0, z + h * 0.22))]
+    fs = [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)]
+    p.poly(vs, fs, green)
+    p.poly(vs, [((i + 1) % seg, i, 2 * seg) for i in range(seg)], "fir_dark")
+    cap_low, cap_up = [], []
+    for i in range(seg):
+        t = 1 - snow * (0.75 + 0.5 * rng(i, salt)) if i % 2 else 1 - snow * 1.18
+        q = lower[i].lerp(upper[i], max(0.12, t))
+        out = V((q.x, q.y, 0)).normalized()
+        cap_low.append(q + out * 0.035 + V((0, 0, 0.03)))
+        cap_up.append(upper[i] + out * 0.05 + V((0, 0, 0.05)))
+    p.poly(cap_low + cap_up, fs + [tuple(range(seg, 2 * seg))], "snow")
+
+
+def snow_cap(p, w, d, loc, h=0.12):
+    p.box((w, d, h), (loc[0], loc[1], loc[2] + h / 2), "snow", taper=(0.88, 0.82))
+
+
+def gift(p, x, y, z, size, color, ribbon, rot=0.0):
+    sx, sy, sz = size
+    c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+    p.box(size, (x, y, z + sz / 2), color, rot=(0, 0, rot))
+    p.box((sx + 0.03, sy * 0.2, sz + 0.03), (x, y, z + sz / 2), ribbon, rot=(0, 0, rot))
+    p.box((sx * 0.2, sy + 0.03, sz + 0.03), (x, y, z + sz / 2), ribbon, rot=(0, 0, rot))
+    for side in (-1, 1):
+        o = side * min(sx, 0.7) * 0.17
+        p.box((min(sx, 0.7) * 0.34, 0.09, 0.13), (x + o * c, y + o * s, z + sz + 0.08), ribbon,
+              rot=(0, side * -28, rot))
+
+
+def icicle(p, x, y, z, length):
+    p.cyl(0.045, length, (x, y, z), "ice", seg=4, r2=0.0, rot=(180, 0, 0), smooth=False)
+
+
+def star(p, center, r, color="#ffe066", thick=0.16):
+    cx, cy, cz = center
+    rim = [V((cx + (r if i % 2 == 0 else r * 0.45) * math.sin(TAU * i / 10), cy,
+              cz + (r if i % 2 == 0 else r * 0.45) * math.cos(TAU * i / 10))) for i in range(10)]
+    vs = rim + [V((cx, cy - thick, cz)), V((cx, cy + thick, cz))]
+    fs = [(i, 10, (i + 1) % 10) for i in range(10)] + [((i + 1) % 10, 11, i) for i in range(10)]
+    # 앞뒤 면이 바깥을 보게: 위에서 시계 방향으로 도는 테두리라 앞(-Y)은 (다음, 가운데, 지금)이 아니라 이 순서다
+    p.poly(vs, fs, lambda f: color if f.normal.x + f.normal.z > 0 else "#ffc93c")
+
+
+def stripes(p, x, y, z0, z1, r, n, colors=("snow", "xred"), seg=8):
+    h = (z1 - z0) / n
+    for i in range(n):
+        p.cyl(r, h, (x, y, z0 + h * i), colors[i % 2], seg=seg)
+
+
+def wreath(p, x, y, z, r, bow=True):
+    for i in range(8):
+        a = TAU * i / 8
+        p.box((r * 0.72, 0.1, r * 0.5), (x + r * math.cos(a), y, z + r * math.sin(a)),
+              "fir_light" if i % 2 else "fir", rot=(0, -math.degrees(a) + 90, 0))
+    if bow:
+        for s in (-1, 1):
+            p.box((r * 0.6, 0.08, r * 0.35), (x + s * r * 0.3, y - 0.07, z - r), "xred", rot=(0, s * 24, 0))
+
+
+# ---------- 트리 광장 ----------
+
+def build_xmas_tree(k):
+    p = k.body
+    p.cyl(0.42, 1.6, (0, 0, 0), "log_dark", seg=8)
+    p.cyl(2.2, 0.22, (0, 0, 0), "snow", seg=14, r2=1.7, smooth=False)
+    tiers = [(3.35, 1.15, 2.35, 1.5), (2.85, 2.65, 2.15, 1.2), (2.3, 4.1, 1.95, 0.9),
+             (1.75, 5.45, 1.75, 0.6), (1.2, 6.7, 1.5, 0.3), (0.72, 7.8, 1.25, 0.06)]
+    for t, (r, z, h, top) in enumerate(tiers):
+        tier(p, r, z, h, top, 18, "fir" if t % 2 else "fir_light", t + 3, snow=0.4)
+        # 가지 끝을 따라 도는 전구 줄과 그 위 한 줄
+        for n, f, lift in ((round(r * 8), 0.0, 0.02), (round(r * 4.5), 0.42, 0.1)):
+            rr = r + (top - r) * f
+            for i in range(n):
+                a = TAU * (i + 0.5 * (t % 2)) / n + f
+                wave = 0.5 + 0.5 * math.cos(a * 9 - rng(t + 3) * 9 * TAU)
+                edge = rr * (0.86 + 0.14 * wave) + 0.08
+                k.bulb((edge * math.cos(a), edge * math.sin(a), z + h * (f + 0.07) + lift), 0.1)
+        m = max(4, round(r * 3))
+        for i in range(m):
+            a = TAU * (i + 0.25 + 0.5 * (t % 2)) / m
+            rr = r + (top - r) * 0.24
+            p.sphere(0.17, (rr * math.cos(a), rr * math.sin(a), z + h * 0.2),
+                     ["xred", "xgold", "#4aa3e8", "#f3f0ff"][(i + t) % 4], subdiv=1, smooth=True)
+    star(k.glow, (0, 0, 9.3), 0.7)
+    boxes = [(-1.9, -1.9, 1.0, 0.8, "xred", "xgold", 12), (-0.75, -2.35, 0.75, 0.55, "#4aa3e8", "snow", -8),
+             (0.45, -2.2, 0.95, 0.95, "xgreen", "xred", 6), (1.75, -2.0, 0.8, 0.6, "xgold", "xred", -18),
+             (2.3, -0.8, 0.8, 0.75, "#9c6ade", "xgold", 80), (2.2, 0.8, 0.9, 0.6, "xred", "snow", 95),
+             (-2.35, -0.4, 0.75, 0.6, "snow", "xgreen", 88), (-2.2, 1.0, 0.95, 0.8, "xgold", "xgreen", 100),
+             (-0.9, 2.2, 0.9, 0.7, "xgreen", "xgold", 5), (0.8, 2.25, 0.8, 0.9, "#4aa3e8", "xgold", -10)]
+    for x, y, w, h, color, ribbon, rot in boxes:
+        gift(p, x, y, 0, (w, w * 0.85, h), color, ribbon, rot)
+
+
+def build_gift_pile(k):
+    p = k.body
+    gift(p, -0.5, 0.02, 0, (0.85, 0.8, 0.65), "xgreen", "xgold", 4)
+    gift(p, 0.42, 0.05, 0, (0.8, 0.75, 0.5), "xred", "snow", -6)
+    gift(p, -0.42, 0.05, 0.65, (0.5, 0.5, 0.38), "#4aa3e8", "snow", 24)
+    gift(p, 0.45, 0.02, 0.5, (0.55, 0.5, 0.4), "xgold", "xred", 14)
+
+
+def build_santa_sled(k):
+    p = k.body
+    for x in (-0.72, 0.72):
+        path = [(x, 2.1, 0.08), (x, -1.4, 0.08), (x, -1.95, 0.22), (x, -2.22, 0.55), (x, -2.1, 0.88), (x, -1.85, 0.95)]
+        for a, b in zip(path, path[1:]):
+            p.beam(a, b, 0.09, "xgold", depth=0.12)
+        for y in (-1.0, 0.3, 1.5):
+            p.beam((x, y, 0.1), (x * 0.86, y, 0.5), 0.08, "xgold")
+        # 옆판: 뒤가 높고 가운데가 낮은 곡선
+        side = [(-1.75, 0.5), (1.95, 0.5), (2.1, 1.65), (1.5, 1.5), (0.5, 1.02), (-0.7, 0.98), (-1.5, 1.35), (-1.95, 1.3)]
+        s = 1 if x > 0 else -1
+        rings = [[V((s * w, y, z)) for y, z in side] for w in (0.72, 0.84)]
+        verts, faces = C.loft(rings)
+        p.poly(verts, faces if s > 0 else [tuple(reversed(f)) for f in faces], "xred")
+        for a, b in zip(side[2:], side[3:]):
+            p.beam((s * 0.78, a[0], a[1] + 0.03), (s * 0.78, b[0], b[1] + 0.03), 0.16, "xgold", depth=0.09)
+    p.box((1.5, 3.7, 0.12), (0, 0.1, 0.52), "log_dark")
+    p.box((1.5, 0.12, 0.85), (0, -1.78, 0.9), "xred_dark", rot=(14, 0, 0))
+    p.box((1.5, 0.12, 1.2), (0, 2.0, 1.1), "xred_dark", rot=(-7, 0, 0))
+    p.box((1.44, 0.7, 0.3), (0, -0.55, 0.75), "cream", bevel=0.05)
+    p.sphere(0.72, (0, 1.05, 1.15), "#a8402f", subdiv=2, scale=(1, 0.95, 1.0))
+    p.cyl(0.24, 0.3, (0, 1.05, 1.75), "#a8402f", seg=8, r2=0.42)
+    p.cyl(0.27, 0.1, (0, 1.05, 1.74), "xgold", seg=8)
+    gift(p, -0.3, 0.2, 0.58, (0.55, 0.5, 0.5), "xgreen", "xgold", 10)
+    gift(p, 0.35, 0.18, 0.58, (0.5, 0.5, 0.65), "#4aa3e8", "snow", -12)
+    gift(p, 0.05, 1.05, 1.98, (0.3, 0.3, 0.12), "xgold", "xred", 20)
+
+
+def build_candy_cane(k):
+    p = k.body
+    pts = [V((-0.18, 0, z)) for z in (0, 0.27, 0.54, 0.81, 1.08, 1.35, 1.62, 1.89)]
+    pts += [V((0.09 - 0.27 * math.cos(math.pi * i / 6), 0, 1.89 + 0.27 * math.sin(math.pi * i / 6))) for i in range(1, 7)]
+    pts.append(V((0.36, 0, 1.72)))
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        p.tube([a, b + (b - a) * 0.06], 0.115, "xred" if i % 2 else "snow", seg=7)
+    p.cyl(0.34, 0.16, (-0.1, 0, 0), "snow", seg=8, r2=0.2, smooth=False)
+    for s in (-1, 1):
+        p.box((0.24, 0.1, 0.16), (-0.18 + s * 0.13, -0.13, 1.5), "xgreen", rot=(0, s * 25, 0))
+
+
+def build_light_string(k):
+    p = k.body
+    for x in (-3.5, 3.5):
+        p.box((0.4, 0.4, 0.2), (x, 0, 0.1), "snow", taper=0.7)
+        p.cyl(0.075, 3.55, (x, 0, 0.1), "log_dark", seg=6)
+        snow_cap(p, 0.26, 0.26, (x, 0, 3.65), 0.13)
+    sag = [V((x, 0, 2.75 + 0.8 * (x / 3.5) ** 2)) for x in [-3.5 + 7 * i / 10 for i in range(11)]]
+    for a, b in zip(sag, sag[1:]):
+        p.beam(a, b, 0.03, "coal")
+    for i in range(18):
+        x = -3.5 + 7 * (i + 0.5) / 18
+        k.bulb((x, 0, 2.75 + 0.8 * (x / 3.5) ** 2 - 0.13), 0.1)
+
+
+def build_xmas_arch(k):
+    p = k.body
+    for x in (-2.5, 2.5):
+        p.box((0.85, 0.85, 0.3), (x, 0, 0.15), "snow", taper=0.8)
+        stripes(p, x, 0, 0.25, 4.25, 0.2, 10)
+        p.sphere(0.27, (x, 0, 4.4), "xgold", subdiv=1, smooth=True)
+        wreath(p, x, -0.27, 2.2, 0.3)
+    quads = P.framed_panel(p, 5.0, 1.3, 0.4, (0.16, 0.12), (0, 0, 3.55), "xgold", "xred_dark")
+    k.face("xmas_arch_sign", "XmasArchSign", quads)
+    snow_cap(p, 5.1, 0.55, (0, 0, 4.2), 0.2)
+    star(k.glow, (0, 0, 4.55), 0.3, thick=0.1)
+    for y in (-0.25, 0.25):
+        for z in (2.96, 4.14):
+            k.bulb_line((-2.4, y, z), (2.4, y, z), 12, 0.06)
+
+
+# ---------- 오두막 ----------
+
+def cabin_window(k, x, y, z, w, h, axis="y", normal=-1):
+    """따뜻한 창(빛나는 유리 + 틀 + 창턱의 눈)."""
+    def put(part, u, v, su, sv, depth, off, color):
+        size = (su, depth, sv) if axis == "y" else (depth, su, sv)
+        loc = (x + u, y + normal * off, z + v) if axis == "y" else (x + normal * off, y + u, z + v)
+        part.box(size, loc, color)
+    put(k.body, 0, 0, w + 0.2, h + 0.2, 0.1, 0.02, "cream")
+    put(k.glow, 0, 0, w, h, 0.1, 0.05, "warm")
+    put(k.body, 0, 0, 0.07, h, 0.1, 0.08, "cream")
+    put(k.body, 0, 0.02, w, 0.07, 0.1, 0.08, "cream")
+    put(k.body, 0, -h / 2 - 0.1, w + 0.3, 0.13, 0.24, 0.1, "snow")
+
+
+def build_cabin(k, door, accent):
+    p = k.body
+    p.box((5.5, 4.4, 0.3), (0, 0, 0.15), "stone_dark")
+    for i in range(7):  # 통나무 벽: 층마다 폭을 엇갈려 모서리가 맞물려 보인다
+        a = 0.12 if i % 2 else 0.0
+        p.box((5.3 - a, 4.1 + a, 0.38), (0, 0, 0.49 + i * 0.38), "log" if i % 2 else "log_light")
+    eave, ridge, hw, hd = 2.75, 4.7, 3.0, 2.5
+    tri = [(-2.62, eave), (0, ridge - 0.28), (2.62, eave)]
+    verts, faces = C.loft([[V((x, y, z)) for x, z in tri] for y in (-2.02, 2.02)])
+    p.poly(verts, faces, "log")
+
+    def roof(lo, hi, w, d, color):
+        sec = [(-w, eave - 0.18 + lo), (0, ridge - 0.12 + lo), (w, eave - 0.18 + lo),
+               (w, eave - 0.18 + hi), (0, ridge - 0.12 + hi), (-w, eave - 0.18 + hi)]
+        vs, fs = C.loft([[V((x, y, z)) for x, z in reversed(sec)] for y in (-d, d)])
+        p.poly(vs, fs, color)
+    roof(-0.12, 0.06, hw - 0.06, hd - 0.06, "log_dark")
+    roof(0.06, 0.36, hw, hd, lambda f: "snow" if f.normal.z > 0.2 else "snow_shade")
+
+    slope = (ridge - eave + 0.06) / hw
+    for i in range(9):
+        x = -2.7 + i * 0.675
+        z = ridge - 0.22 - abs(x) * slope
+        icicle(p, x, -hd + 0.06, z, 0.16 + 0.22 * rng(i, 1))
+    for s in (-1, 1):
+        for i in range(8):
+            icicle(p, s * (hw - 0.1), -2.2 + i * 0.63, eave - 0.25, 0.18 + 0.3 * rng(i, 2 + s))
+        k.bulb_line((0, -hd - 0.05, ridge - 0.06), (s * hw, -hd - 0.05, eave - 0.12), 9)
+        k.bulb_line((s * (hw + 0.04), -2.4, eave - 0.14), (s * (hw + 0.04), 2.4, eave - 0.14), 8)
+
+    # 문·차양·리스
+    p.box((1.3, 0.12, 2.15), (0, -2.08, 1.35), "cream")
+    p.box((1.06, 0.14, 2.0), (0, -2.12, 1.3), door)
+    k.glow.box((0.42, 0.1, 0.34), (0, -2.17, 2.0), "warm")
+    wreath(p, 0, -2.24, 1.42, 0.24)
+    p.box((0.09, 0.09, 0.09), (0.4, -2.22, 1.15), "xgold")
+    p.box((1.6, 0.42, 0.16), (0, -2.28, 0.08), "stone")
+    snow_cap(p, 1.5, 0.34, (0, -2.24, 2.42), 0.14)
+    for s in (-1, 1):
+        cabin_window(k, s * 1.7, -2.05, 1.6, 0.95, 0.95)
+        cabin_window(k, s * 2.65, 0.0, 1.6, 1.1, 0.95, axis="x", normal=s)
+        p.box((0.2, 0.24, 0.32), (s * 0.88, -2.2, 2.05), "coal")  # 문 옆 등
+        k.glow.box((0.22, 0.26, 0.18), (s * 0.88, -2.2, 2.05), "#ffe29a")
+        p.box((1.2, 0.3, 0.22), (s * 1.7, -2.24, 0.78), accent)
+    cabin_window(k, 0, 2.05, 1.6, 1.1, 0.95, normal=1)
+    k.glow.cyl(0.3, 0.1, (0, -2.0, 3.35), "warm", seg=8, rot=(90, 0, 0), smooth=False)  # 다락 둥근 창
+    p.box((0.6, 0.08, 0.06), (0, -2.12, 3.35), "cream")
+    p.box((0.06, 0.08, 0.6), (0, -2.12, 3.35), "cream")
+
+    p.box((0.75, 0.75, 2.2), (1.5, 0.9, 4.1), "stone_dark")
+    for i, z in enumerate((3.95, 4.35, 4.75)):
+        p.box((0.8, 0.8, 0.12), (1.5, 0.9, z), "stone" if i % 2 else "brick")
+    p.box((0.9, 0.9, 0.12), (1.5, 0.9, 5.17), "stone")
+    snow_cap(p, 0.92, 0.92, (1.5, 0.9, 5.23), 0.17)
+
+
+# ---------- 모닥불·핫초코 ----------
+
+def flame(p, x, y, z, r, h, lean, spin):
+    """아래 노랑 → 위 주황빨강으로 색이 바뀌는 불꽃 한 갈래."""
+    seg = 6
+    prof = [(0.6, 0.0), (1.0, 0.22), (0.72, 0.52), (0.34, 0.8)]
+    rings = []
+    for rr, t in prof:
+        bend = lean * t * t
+        rings.append([V((x + bend * math.cos(spin) + rr * r * math.cos(TAU * i / seg + t * 1.4),
+                         y + bend * math.sin(spin) + rr * r * math.sin(TAU * i / seg + t * 1.4), z + h * t))
+                      for i in range(seg)])
+    cols = ["#fff2a8", "#ffc744", "#ff8f2a"]
+    for a, b, c in zip(rings, rings[1:], cols):
+        p.poly(a + b, [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)], c)
+    tip = V((x + lean * math.cos(spin), y + lean * math.sin(spin), z + h))
+    p.poly(rings[-1] + [tip], [(i, (i + 1) % seg, seg) for i in range(seg)], "#ff5a1f")
+
+
+def build_campfire(k):
+    p = k.body
+    p.cyl(0.92, 0.06, (0, 0, 0), "#4a4038", seg=14, smooth=False)
+    for i in range(11):
+        a = TAU * i / 11
+        s = 0.21 + 0.05 * rng(i, 5)
+        p.sphere(s, (0.8 * math.cos(a), 0.8 * math.sin(a), 0.14), ["stone_dark", "gray", "stone"][i % 3],
+                 subdiv=1, scale=(1, 1, 0.85), rot=(0, 0, i * 40))
+        if i % 3 == 0:
+            p.sphere(s * 0.75, (0.83 * math.cos(a), 0.83 * math.sin(a), 0.24), "snow", subdiv=1, scale=(1, 1, 0.5))
+    for i in range(6):
+        a = TAU * i / 6 + 0.3
+        c, s = math.cos(a), math.sin(a)
+        p.beam((0.62 * c, 0.62 * s, 0.1), (-0.12 * c, -0.12 * s, 0.86), 0.17, "log_dark" if i % 2 else "log", bevel=0.03)
+    for i in range(7):
+        a = i * 2.4
+        k.glow.box((0.17, 0.15, 0.1), (0.42 * math.cos(a), 0.42 * math.sin(a), 0.1), "#ff5a1f", rot=(0, 0, i * 31))
+    flame(k.glow, 0, 0, 0.14, 0.36, 1.46, 0.12, 0.4)
+    for i in range(5):
+        a = TAU * i / 5 + 0.5
+        flame(k.glow, 0.33 * math.cos(a), 0.33 * math.sin(a), 0.12, 0.2 + 0.04 * rng(i, 9),
+              0.75 + 0.35 * rng(i, 8), 0.1, a + 2)
+
+
+def build_log_seat(k):
+    p = k.body
+    p.cyl(0.25, 2.0, (-1.0, 0, 0.21), "log", seg=10, rot=(0, 90, 0))
+    for x in (-1.005, 0.985):
+        p.cyl(0.2, 0.02, (x, 0, 0.21), "cut", seg=10, rot=(0, 90, 0), smooth=False)
+    for x in (-0.62, 0.62):  # 구르지 않게 받친 돌
+        p.box((0.24, 0.58, 0.14), (x, 0, 0.07), "stone_dark", taper=0.8)
+    p.box((0.18, 0.24, 0.05), (0, -0.1, 0.44), "log_light")
+    p.sphere(0.2, (-0.8, 0.24, 0.06), "snow", subdiv=1, scale=(1.6, 0.6, 0.6))
+
+
+def build_stump_seat(k):
+    p = k.body
+    p.cyl(0.35, 0.44, (0, 0, 0), "log", seg=9, r2=0.3)
+    p.cyl(0.27, 0.02, (0, 0, 0.44), "cut", seg=9, smooth=False)
+    p.cyl(0.13, 0.01, (0, 0, 0.455), "log_light", seg=7, smooth=False)
+
+
+def mug(p, x, y, z, color, s=1.0):
+    p.cyl(0.085 * s, 0.17 * s, (x, y, z), color, seg=7)
+    p.cyl(0.068 * s, 0.012 * s, (x, y, z + 0.165 * s), "cocoa", seg=7, smooth=False)
+    p.box((0.07 * s, 0.03 * s, 0.1 * s), (x + 0.115 * s, y, z + 0.085 * s), color)
+
+
+def build_cocoa_stand(k):
+    p = k.body
+    # 카운터(앞 -Y)
+    p.box((3.6, 0.7, 0.95), (0, -0.55, 0.475), "log")
+    for i in range(9):
+        p.box((0.36, 0.06, 0.8), (-1.6 + i * 0.4, -0.92, 0.45), "xred" if i % 2 else "cream")
+    p.box((3.9, 0.95, 0.1), (0, -0.52, 1.0), "log_light")
+    p.box((3.7, 0.1, 1.9), (0, 0.9, 0.95), "log_dark")
+    p.box((3.5, 0.32, 0.07), (0, 0.72, 1.5), "log_light")
+    for i in range(7):
+        mug(p, -1.35 + i * 0.45, 0.7, 1.535, ["xred", "cream", "xgreen"][i % 3])
+    for x in (-1.85, 1.85):
+        p.box((0.14, 0.14, 2.45), (x, -0.88, 1.22), "cream")
+        p.box((0.14, 0.14, 2.95), (x, 0.88, 1.47), "cream")
+    # 줄무늬 천막
+    n = 10
+    w = 4.0 / n
+    for i in range(n):
+        x0, x1 = -2.0 + i * w, -2.0 + (i + 1) * w
+        color = "snow" if i % 2 else "xred"
+        sec = [(-1.0, 2.42), (0.98, 3.0), (0.98, 3.1), (-1.0, 2.52)]
+        verts, faces = C.loft([[V((x, y, z)) for y, z in sec] for x in (x0, x1)])
+        p.poly(verts, faces, color)
+        p.poly([(x0, -1.0, 2.5), (x0, -1.0, 2.24), ((x0 + x1) / 2, -1.0, 2.12), (x1, -1.0, 2.24), (x1, -1.0, 2.5)],
+               [(0, 1, 2, 3, 4)], color)
+        p.poly([(x0, -0.98, 2.5), (x0, -0.98, 2.24), ((x0 + x1) / 2, -0.98, 2.12), (x1, -0.98, 2.24), (x1, -0.98, 2.5)],
+               [(4, 3, 2, 1, 0)], color)
+        k.bulb(((x0 + x1) / 2, -1.06, 2.5), 0.07)
+    snow = [(0.15, 2.84), (0.98, 3.08), (0.92, 3.28), (0.3, 3.0)]
+    verts, faces = C.loft([[V((x, y, z)) for y, z in snow] for x in (-2.0, 2.0)])
+    p.poly(verts, faces, "snow")
+    # 큰 냄비와 국자
+    p.cyl(0.3, 0.06, (-0.95, -0.5, 1.05), "coal", seg=10)
+    p.cyl(0.33, 0.46, (-0.95, -0.5, 1.1), "xred_dark", seg=12, r2=0.37)
+    p.cyl(0.39, 0.05, (-0.95, -0.5, 1.54), "xgold", seg=12)
+    p.cyl(0.33, 0.012, (-0.95, -0.5, 1.59), "cocoa", seg=12, smooth=False)
+    for s in (-1, 1):
+        p.box((0.12, 0.18, 0.06), (-0.95 + s * 0.42, -0.5, 1.42), "xgold")
+    p.beam((-0.88, -0.45, 1.5), (-0.62, -0.3, 2.0), 0.045, "gray")
+    # 카운터 위 머그컵·마시멜로 병
+    for x, y, c in ((-0.25, -0.75, "cream"), (0.05, -0.72, "xred"), (0.35, -0.76, "xgreen")):
+        mug(p, x, y, 1.05, c, 1.25)
+    p.cyl(0.17, 0.34, (0.95, -0.55, 1.05), "ice", seg=8)
+    for i in range(5):
+        p.box((0.11, 0.11, 0.1), (0.95 + 0.07 * math.cos(i * 1.3), -0.55 + 0.07 * math.sin(i * 1.3), 1.42), "snow", rot=(0, 0, i * 25))
+    gift(p, 1.5, -0.5, 1.05, (0.32, 0.3, 0.26), "xgreen", "xgold", 15)
+    # 머그컵 간판
+    p.box((1.0, 0.1, 0.62), (0, -0.92, 2.95), "log_dark", bevel=0.03)
+    p.box((0.34, 0.06, 0.32), (-0.04, -0.98, 2.92), "cream")
+    p.box((0.34, 0.07, 0.08), (-0.04, -0.98, 3.06), "cocoa")
+    p.box((0.12, 0.05, 0.18), (0.18, -0.97, 2.92), "cream")
+    p.box((0.1, 0.1, 0.5), (0, -0.88, 2.6), "log_dark")
+    # 천막 아래 등
+    for x in (-1.35, 0, 1.35):
+        p.beam((x, -0.2, 2.72), (x, -0.2, 2.42), 0.025, "coal")
+        p.box((0.24, 0.24, 0.05), (x, -0.2, 2.42), "coal")
+        k.glow.box((0.18, 0.18, 0.24), (x, -0.2, 2.28), "#ffdf94", bevel=0.04)
+
+
+# ---------- 눈싸움터 ----------
+
+def snow_wall(k, courses, h):
+    p = k.body
+    salt = len(courses)
+    z = 0.0
+    for j, n in enumerate(courses):
+        w = 3.0 / 3
+        xs = [-1.0, 0.0, 1.0] if n == 3 else ([-1.0, 1.0] if n == 2 else [-1.25, -0.5, 0.5, 1.25])
+        for i, x in enumerate(xs):
+            bw = (0.5 if abs(x) > 1.2 else w) if n == 4 else w
+            d = 0.96 - j * 0.05
+            p.box((bw - 0.03, d, h + 0.02), (x, 0.02 * (rng(i + j * 5, salt) - 0.5), z + h / 2),
+                  "snow" if (i + j) % 2 else "#e3edf9", bevel=0.06)
+        z += h
+    for i, (x, s) in enumerate(((-1.2, 0.3), (0.4, 0.24), (1.25, 0.28))):
+        for y in (-0.36, 0.36):
+            p.sphere(s, (x, y, 0.02), "snow", subdiv=1, scale=(1.0, 0.5, 0.6), rot=(0, 0, i * 30))
+
+
+def build_fort_flag(k, color, dark):
+    p = k.body
+    p.cyl(0.3, 0.3, (0, 0, 0), "snow", seg=8, r2=0.18, smooth=False)
+    stripes(p, 0, 0, 0.2, 3.25, 0.06, 8, ("cream", color), seg=6)
+    p.sphere(0.11, (0, 0, 3.29), "xgold", subdiv=1)
+    prev = None
+    for i in range(4):  # 물결치는 깃발
+        x = 0.06 + i * 0.4
+        y = 0.09 * math.sin(i * 1.7)
+        half = 0.42 - i * 0.05
+        cur = [V((x, y, 2.72 - half)), V((x, y, 2.72 + half))]
+        if prev:
+            quad = [prev[0], cur[0], cur[1], prev[1]]
+            p.poly(quad, [(0, 1, 2, 3)], color if i != 2 else dark)
+            p.poly([q + V((0, 0.01, 0)) for q in quad], [(3, 2, 1, 0)], color if i != 2 else dark)
+        prev = cur
+
+
+# ---------- 나무·작은 것 ----------
+
+def build_sample_snowman(k):
+    p = k.body
+    for r, z in ((0.52, 0.42), (0.38, 1.08), (0.28, 1.6)):
+        p.sphere(r, (0, 0, z), "snow", subdiv=2, smooth=True)
+    p.cyl(0.33, 0.13, (0, 0, 1.27), "xred", seg=10)
+    p.box((0.15, 0.08, 0.45), (0.15, -0.36, 1.08), "xred", rot=(8, 0, 6))
+    for s in (-1, 1):
+        p.sphere(0.04, (s * 0.1, -0.26, 1.67), "coal", subdiv=1)
+        p.beam((s * 0.3, 0, 1.12), (s * 0.78, -0.05, 1.42), 0.045, "log_dark")
+        p.beam((s * 0.62, -0.03, 1.32), (s * 0.66, -0.05, 1.5), 0.035, "log_dark")
+    p.cyl(0.05, 0.28, (0, -0.24, 1.59), "#ff8a2a", seg=6, r2=0.0, rot=(90, 0, 0))
+    for z in (0.98, 1.16):
+        p.sphere(0.04, (0, -0.375, z), "coal", subdiv=1)
+    p.cyl(0.34, 0.05, (0, 0, 1.8), "coal", seg=10)
+    p.cyl(0.22, 0.33, (0, 0, 1.84), "coal", seg=10)
+    p.cyl(0.227, 0.08, (0, 0, 1.86), "xred", seg=10)
+
+
+def build_pine(k, h, r, n, seg, salt):
+    p = k.body
+    trunk = h * 0.11
+    p.cyl(r * 0.13, trunk + 0.3, (0, 0, 0), "log_dark", seg=6)
+    p.cyl(r * 0.62, 0.12, (0, 0, 0), "snow", seg=8, r2=r * 0.35, smooth=False)
+    span = (h - trunk) / (n * 0.62 + 0.38)
+    for i in range(n):
+        f = i / n
+        tier(p, r * (1 - f * 0.72), trunk + span * 0.62 * i, span, r * (1 - f) * 0.3 if i < n - 1 else 0.03,
+             seg, "fir_light" if i % 2 else "fir", salt + i, snow=0.6)
+
+
+def build_lamp(k):
+    p = k.body
+    p.box((0.4, 0.4, 0.24), (0, 0, 0.12), "coal", bevel=0.03)
+    p.cyl(0.07, 3.1, (0, 0, 0.2), "coal", seg=6)
+    p.box((0.3, 0.3, 0.06), (0, 0, 3.3), "coal")
+    k.glow.box((0.26, 0.26, 0.4), (0, 0, 3.53), "#ffe09a", taper=1.15)
+    for x in (-0.15, 0.15):
+        for y in (-0.15, 0.15):
+            p.box((0.035, 0.035, 0.42), (x, y, 3.53), "coal")
+    p.box((0.42, 0.42, 0.1), (0, 0, 3.78), "coal", taper=0.7)
+    snow_cap(p, 0.4, 0.4, (0, 0, 3.83), 0.15)
+    wreath(p, 0, -0.1, 2.75, 0.2)
+
+
+def build_bench(k):
+    P.build_bench_wood(k)
+    snow_cap(k.body, 1.9, 0.14, (0, 0.26, 0.9), 0.07)
+
+
+def build_fence(k):
+    P.build_fence(k, "log_light", "log_dark")
+    for x in (-0.94, 0.94):
+        snow_cap(k.body, 0.18, 0.18, (x, 0, 0.98), 0.08)
+    k.body.box((1.75, 0.09, 0.05), (0, 0.04, 0.785), "snow")
+
+
+def build_all(mats):
+    makers = {
+        "xmas_tree": build_xmas_tree, "gift_pile": build_gift_pile, "santa_sled": build_santa_sled,
+        "candy_cane": build_candy_cane, "light_string": build_light_string, "xmas_arch": build_xmas_arch,
+        "cabin_red": lambda k: build_cabin(k, "xred", "xgreen"),
+        "cabin_green": lambda k: build_cabin(k, "xgreen", "xred"),
+        "campfire": build_campfire, "log_seat": build_log_seat, "stump_seat": build_stump_seat,
+        "cocoa_stand": build_cocoa_stand,
+        "snow_wall_low": lambda k: snow_wall(k, [3, 4], 0.55),
+        "snow_wall_high": lambda k: snow_wall(k, [3, 4, 3, 2], 0.475),
+        "fort_flag_red": lambda k: build_fort_flag(k, "xred", "xred_dark"),
+        "fort_flag_green": lambda k: build_fort_flag(k, "xgreen", "#146437"),
+        "sample_snowman": build_sample_snowman,
+        "snow_pine_l": lambda k: build_pine(k, 7.0, 1.75, 5, 10, 11),
+        "snow_pine_m": lambda k: build_pine(k, 5.0, 1.3, 4, 10, 23),
+        "snow_pine_s": lambda k: build_pine(k, 2.6, 0.8, 3, 8, 37),
+        "lamp": build_lamp, "bench": build_bench, "fence": build_fence,
+        "sign_parkseung": lambda k: (
+            P.build_arrow_sign(k, "sign_parkseung_face", "SignParkseungFace", "#2e7d32", -1),
+            snow_cap(k.body, 1.0, 0.16, (0.09, -0.03, 2.075), 0.08)),
+    }
+    nodes = []
+    for name, fn in makers.items():
+        k = XKind(name, mats)
+        fn(k)
+        nodes.append(k.finish())
+    return nodes
+
+
+def make_materials():
+    mats = P.make_materials("xmas")
+    bpy.data.materials.remove(mats["glow"])
+    for name in ("glow", "twinkle"):
+        mats[name] = C.make_material("Prop" + name.capitalize(), (1, 1, 1), roughness=1.0, vertex_color="Color")
+    # 알파(위상)는 재질이 써야 glb에 실린다
+    tree = mats["twinkle"].node_tree
+    vc = next(n for n in tree.nodes if n.type == "VERTEX_COLOR")
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    tree.links.new(vc.outputs["Alpha"], bsdf.inputs["Alpha"])
+    return mats
+
+
+def render_night(nodes, m, out_dir):
+    """달빛 + 스스로 빛나는 부분만으로 찍는다(게임의 밤 분위기 확인용)."""
+    os.makedirs(out_dir, exist_ok=True)
+    by_name = {n.name: n for n in nodes}
+    C.setup_render(sun_strength=1.1, ambient=0.5, rim_strength=0.5, background=C.srgb("#4a5f96"))
+    bpy.data.lights["KeySun"].color = C.srgb("#b9cdff")
+    bpy.data.objects["RenderFloor"].scale = (6, 6, 1)
+    for name in ("PropGlow", "PropTwinkle"):
+        tree = bpy.data.materials[name].node_tree
+        bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+        vc = next(n for n in tree.nodes if n.type == "VERTEX_COLOR")
+        for link in list(bsdf.inputs["Alpha"].links):
+            tree.links.remove(link)
+        bsdf.inputs["Alpha"].default_value = 1.0
+        tree.links.new(vc.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = 1.0
+        bsdf.inputs["Base Color"].default_value = (0, 0, 0, 1)
+        for link in list(bsdf.inputs["Base Color"].links):
+            tree.links.remove(link)
+
+    def lineup(name, kinds, **kw):
+        P.lineup_render(os.path.join(out_dir, f"props-xmas-{name}.png"), nodes, by_name, kinds, **kw)
+    lineup("tree", ["xmas_tree"], az=0, el=8, res=(900, 1000), extra=1.15)
+    lineup("cabins", ["cabin_red", "cabin_green", "xmas_arch"], az=28, el=16)
+    lineup("fire", ["campfire", "log_seat", "stump_seat", "cocoa_stand"], az=18, el=16, gap=0.6)
+    lineup("play", ["santa_sled", "gift_pile", "snow_wall_low", "snow_wall_high", "fort_flag_red",
+                    "sample_snowman"], az=35, el=16, gap=0.6)
+    lineup("small", ["snow_pine_l", "snow_pine_m", "snow_pine_s", "lamp", "candy_cane", "light_string",
+                     "bench", "fence", "sign_parkseung"], az=20, el=12, gap=0.5)
+    P.map_render(os.path.join(out_dir, "props-xmas-map.png"), nodes, by_name, m, el=50, size=52)
+
+
+def main():
+    args = C.parse_args()
+    C.reset_scene()
+    nodes = build_all(make_materials())
+    data = P.load_maps()
+    if not data:
+        raise SystemExit("맵 데이터를 읽지 못했다")
+    m = data["maps"]["xmas"]
+    missing = sorted({p["kind"] for p in m["props"]} - {n.name for n in nodes})
+    if missing:
+        raise SystemExit(f"맵에 있는데 모델이 없는 kind: {missing}")
+    P.report(nodes, data["footprints"])
+    counts = {n.name: C.tri_count(n.children) for n in nodes}
+    print("MAP TRIS", sum(counts[p["kind"]] for p in m["props"]))
+    C.export_glb(args.out, nodes)
+    if args.renders:
+        render_night(nodes, m, args.renders)
+
+
+main()

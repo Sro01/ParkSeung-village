@@ -70,6 +70,7 @@ class Part:
     def __init__(self):
         self.bm = bmesh.new()
         self.col = self.bm.loops.layers.float_color.new("Color")
+        self.alpha = 1.0  # 반짝이 전구(_twinkle)는 여기에 전구마다 다른 위상을 싣는다
 
     def _add(self, tmp, matrix, color, smooth=False):
         bmesh.ops.transform(tmp, matrix=matrix, verts=tmp.verts)
@@ -83,7 +84,7 @@ class Part:
             c = lin(color(f) if callable(color) else color)
             nf.smooth = smooth(f) if callable(smooth) else smooth
             for lp in nf.loops:
-                lp[self.col] = (*c, 1.0)
+                lp[self.col] = (*c, self.alpha)
         tmp.free()
         return self
 
@@ -243,6 +244,7 @@ def make_materials(map_id):
         "dong101": {
             "Apt101Sign": "#2456a6", "MonumentFace": "#bdb6a9", "SignParkseungFace": "#2e7d32",
         },
+        "xmas": {"XmasArchSign": "#b3202c", "SignParkseungFace": "#2e7d32"},
     }[map_id]
     for name, color in faces.items():
         m[name] = C.make_material(name, C.srgb(color), roughness=0.9)
@@ -1088,6 +1090,7 @@ def ground_height(m, x, z):
 SURFACE_COLORS = {
     "grass": "#7cc365", "road": "#4a4a4f", "sidewalk": "#cfcbc1", "plaza": "#e6d8c0",
     "paving": "#cdb9a0", "sand": "#e5d3a1", "dirt": "#b89b72", "slope": "#7e8f55", "parking": "#6b6b70",
+    "snow": "#eef4fb", "snowPath": "#d3deeb", "ice": "#a9d3ee",
 }
 
 
@@ -1234,4 +1237,5 @@ def main():
         render_all(args.map, nodes, maps_data, args.renders)
 
 
-main()
+if __name__ == "__main__":
+    main()
