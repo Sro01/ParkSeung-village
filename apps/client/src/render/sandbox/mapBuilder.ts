@@ -415,7 +415,7 @@ function mergeLayer(
 /** 이보다 큰 빛나는 면(m, 가운데에서 끝까지)은 창문·간판이라 가까이 가도 그대로 둔다 */
 const BULB_MAX = 0.3;
 
-/** 전구가 제 가운데로 오므라들 수 있게 가운데 속성을 더한다. 나머지 속성은 glb 원본과 같이 쓴다 */
+/** 전구가 제 가운데로 오므라들 수 있게 가운데 속성을 더한다(glb 재질을 바꿔 끼우기 전에 부른다). 나머지 속성은 glb 원본과 같이 쓴다 */
 function withCenters(mesh: Mesh): BufferGeometry {
   const source = mesh.geometry;
   const p = source.getAttribute('position');
@@ -426,6 +426,13 @@ function withCenters(mesh: Mesh): BufferGeometry {
   const g = new BufferGeometry();
   for (const [name, attribute] of Object.entries(source.attributes))
     g.setAttribute(name, attribute);
+  // 박승마을 장식의 전구는 색이 버텍스가 아니라 glb 재질에 있다
+  if (!g.hasAttribute('color')) {
+    const { r, g: green, b } = (mesh.material as MeshLambertMaterial).color;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) col.set([r, green, b], i * 3);
+    g.setAttribute('color', new BufferAttribute(col, 3));
+  }
   g.setIndex(source.index);
   // 압축된 좌표는 단위가 m가 아니라 -1~1이라 같은 자리로 볼 거리도 줄인다
   const largest = BULB_MAX / mesh.scale.x;
@@ -742,8 +749,8 @@ export async function buildMap(
     for (const child of childMeshes(deco)) {
       const layer = layerOf(child);
       if (layer) {
-        child.material = layers[layer];
         if (layer !== '_body') child.geometry = withCenters(child);
+        child.material = layers[layer];
       } else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
     }
     deco.position.set(at.x, groundHeight(map, at), at.z);

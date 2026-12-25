@@ -36,14 +36,16 @@ export function MinigameHud() {
 
   return (
     <div className="pointer-events-none relative h-full w-full select-none">
-      <div className="absolute top-(--edge) left-(--edge) flex items-center gap-2">
-        <IconButton data-ui label="나가기" onClick={quit} className="pointer-events-auto">
-          <X aria-hidden />
-        </IconButton>
-        <HudChip>{def.name}</HudChip>
+      {/* 가운데 묶음은 화면 가운데에 있다가, 좁은 폰에서 왼쪽 묶음에 닿으면 오른쪽으로 비켜난다 */}
+      <div className="absolute inset-x-(--edge) top-(--edge) grid grid-cols-[1fr_auto_1fr] items-center gap-2 whitespace-nowrap">
+        <div className="flex items-center gap-2">
+          <IconButton data-ui label="나가기" onClick={quit} className="pointer-events-auto">
+            <X aria-hidden />
+          </IconButton>
+          <HudChip>{def.name}</HudChip>
+        </div>
+        <TopCenter timerRef={timerRef} meterRef={meterRef} scoreRef={scoreRef} />
       </div>
-
-      <TopCenter timerRef={timerRef} meterRef={meterRef} scoreRef={scoreRef} />
 
       {session.status === 'loading' && (
         <CenterNote>
@@ -79,7 +81,7 @@ function TopCenter({
   const meterLabel = useMinigameHud((s) => s.meterLabel);
   const stats = useMinigameHud((s) => s.stats);
   return (
-    <div className="absolute top-(--edge) left-1/2 flex -translate-x-1/2 items-center gap-2">
+    <div className="flex items-center gap-2">
       <div
         className={cn(
           'flex h-11 items-center gap-2 rounded-ui border border-line bg-glass px-3 text-fg text-shadow-scene',
