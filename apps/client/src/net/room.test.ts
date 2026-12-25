@@ -135,12 +135,26 @@ class FakeRoom {
 const sdk = vi.hoisted(() => ({
   joinOrCreate: vi.fn(),
   reconnect: vi.fn(),
+  /** 상태의 눈사람이 바뀌었을 때 SDK가 부르는 것 */
+  snowmanAdded: undefined as ((s: object) => void) | undefined,
+  snowmanChanged: undefined as (() => void) | undefined,
 }));
 
 vi.mock('@colyseus/sdk', () => ({
   Client: class {
     joinOrCreate = sdk.joinOrCreate;
     reconnect = sdk.reconnect;
+  },
+  Callbacks: {
+    get: () => ({
+      onAdd(at: unknown, ...rest: unknown[]) {
+        if (at === 'snowmen') sdk.snowmanAdded = rest[0] as (s: object) => void;
+      },
+      onRemove: () => undefined,
+      onChange(_at: unknown, ...rest: unknown[]) {
+        if (rest.length === 1) sdk.snowmanChanged = rest[0] as () => void;
+      },
+    }),
   },
 }));
 
@@ -890,4 +904,29 @@ describe('서버가 멈췄을 때 재접속(서버 유예 시간에 맞춤)', ()
     expect(closed).toEqual(['left']);
     expect(sdk.reconnect.mock.calls.length).toBe(tries);
   });
+});
+
+test('눈사람은 바뀐 때만 새로 알리고, 늦게 구독해도 지금 것을 준다', async () => {
+  const { room, handle } = await joined();
+  const man = { id: 'm1', x: 1, z: 2, ry: 0, balls: [0.5], face: '', hat: '', scarf: '', arms: '' };
+  const snowmen = new Map([['m1', { ...man, builders: ['하나'], owners: [] as string[] }]]);
+  Object.assign(room.state, { snowmen });
+  const seen: (readonly { hat: string }[])[] = [];
+  handle.on('snowmen', (list) => seen.push(list));
+  room.patch();
+  const first = seen.at(-1);
+  expect(first).toMatchObject([{ id: 'm1', balls: [0.5], builders: ['하나'] }]);
+  const count = seen.length;
+  room.patch((s) => s.players.set('a', fakePlayer('a', 3)));
+  expect(seen).toHaveLength(count);
+
+  sdk.snowmanAdded?.(snowmen.get('m1')!);
+  snowmen.get('m1')!.hat = 'santa';
+  sdk.snowmanChanged?.();
+  room.patch();
+  expect(seen).toHaveLength(count + 1);
+  expect([first?.[0]?.hat, seen.at(-1)?.[0]?.hat]).toEqual(['', 'santa']);
+  const late = vi.fn();
+  handle.on('snowmen', late);
+  expect(late).toHaveBeenCalledWith(seen.at(-1));
 });

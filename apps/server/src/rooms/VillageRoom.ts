@@ -10,7 +10,6 @@ import {
   AFFINITY_LEVELS,
   CHANNEL_CAPACITY,
   CHAT_INTERVAL_MS,
-  CHASE_SPEED_FACTOR,
   clientMessageSchemas,
   DEFAULT_HOME_STYLE,
   exposedParts,
@@ -26,10 +25,8 @@ import {
   MAPS,
   normalizeCode,
   outfitFitsGender,
-  PLAYER_WALK_SPEED,
   PUBLIC_SEATED_MAX_MS,
   RECONNECT_GRACE_SEC,
-  ROLL_SPEED_FACTOR,
   ROOM_CLOSE_EVENT_ENDED,
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
@@ -67,6 +64,7 @@ import {
   seatDistance,
   seatsBlockedByCat,
   standSpot,
+  walkSpeed,
   type CatPlayerView,
   type GuestHome,
   type SeatSpot,
@@ -1042,9 +1040,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       return;
     }
     this.setSeat(player, '');
-    const factor =
-      (player.chased ? CHASE_SPEED_FACTOR : 1) * (player.roll > 0 ? ROLL_SPEED_FACTOR : 1);
-    const speed = PLAYER_WALK_SPEED * factor * MOVE_SPEED_SLACK;
+    const speed = walkSpeed(player.chased, player.roll > 0) * MOVE_SPEED_SLACK;
     const elapsedSec = Math.max(0, now - member.budgetAt) / 1000;
     member.moveBudget = Math.min(speed * MOVE_BUDGET_SEC, member.moveBudget + speed * elapsedSec);
     member.budgetAt = now;

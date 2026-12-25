@@ -232,7 +232,7 @@ function buildGround(map: MapDef, mood: Mood, glows: readonly GlowSpot[]): Mesh 
       v(q.min.x, y(q.min.x, q.max.z), q.max.z),
       v(q.max.x, y(q.max.x, q.max.z), q.max.z),
       v(q.max.x, y(q.max.x, q.min.z), q.min.z),
-      mood.surfaces?.[q.kind] ?? SURFACE_COLORS[q.kind],
+      SURFACE_COLORS[q.kind],
       KIND_INDEX[q.kind],
     );
   }
@@ -442,7 +442,7 @@ function dropAlpha(rgba: Float32Array): Float32Array {
 }
 
 // 잎이 바람에 흔들리는 소품
-const LEAFY: ReadonlySet<string> = new Set(['tree', 'pine', 'pine_snow']);
+const LEAFY: ReadonlySet<PropKind> = new Set(['tree', 'pine']);
 
 /** 맵의 모든 빛나는 덩어리 자리(빛 번짐용) */
 function mapGlowSpots(gltf: GLTF, map: MapDef): GlowSpot[] {

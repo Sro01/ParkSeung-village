@@ -13,6 +13,7 @@ import {
   Vector3,
   InstancedMesh,
   SkinnedMesh,
+  type BufferAttribute,
   type Material,
   type Object3D,
   type PerspectiveCamera,
@@ -186,6 +187,8 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
         if (o.name !== 'PropGhost') {
           mix(o.id);
           mix((o.geometry as { id: number }).id);
+          // 한 버퍼를 고쳐 쓰는 것(눈사람)은 꼭짓점을 새로 올릴 때마다 바뀐다
+          mix((o.geometry.getAttribute('position') as BufferAttribute).version);
           const e = o.matrixWorld.elements;
           for (let i = 0; i < 15; i++) mix(Math.round((e[i] ?? 0) * 1000));
         }

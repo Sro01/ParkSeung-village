@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  canDecorate,
   dropSpot,
   DRY_BODY,
   dryBody,
@@ -28,10 +29,12 @@ import {
 } from '@psv/game-core';
 import {
   groundHeight,
+  ROLL_MAX_RADIUS,
   ROLL_MIN_RADIUS,
   SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
   SNOWMEN_MAX,
+  SNOWMEN_PER_PLAYER,
   type MapDef,
   type ServerMessages,
   type SnowDropRejectReason,
@@ -45,7 +48,8 @@ export const SNOW_TICK_MS = 50;
 /** 눈사람이 바뀐 뒤 저장하기까지. 그 사이의 변경은 한 번에 저장한다 */
 const SAVE_DELAY_MS = 2_000;
 const MAX_SNOW_HITS = 65_535;
-const SNOWMAN_MIN_BALLS_TO_DECORATE = 2;
+// 굴리는 덩이는 이만큼(m) 커질 때마다 상태에 쓴다. 걸음마다 쓰면 모두에게 가는 패치가 늘고, 화면은 어차피 그 사이를 잇는다
+const ROLL_STEP_M = 0.02;
 // 마지막 이동이 서버에 늦게 닿을 수 있어 닿는 거리에 더해 주는 거리(m)
 const REACH_SLACK = 0.5;
 
@@ -102,6 +106,8 @@ export class SnowController {
   readonly #bodies = new Map<string, SnowBody>();
   /** 눈사람 id → 만든 사람들(굴린 순서). playerId가 비밀이라 상태와 따로 든다 */
   readonly #makers = new Map<string, SnowmanMaker[]>();
+  /** 굴리고 있지만 아직 `roll`에 더하지 않은 걸음(m). 공개 id → 거리 */
+  readonly #unrolled = new Map<string, number>();
   #wakeTimer: NodeJS.Timeout | undefined;
   #wakeAt = Infinity;
   #saveTimer: NodeJS.Timeout | undefined;
@@ -243,6 +249,7 @@ export class SnowController {
   startRolling(player: PlayerState): void {
     if (!this.handsFree(player) || player.chased || player.roll !== 0) return;
     player.roll = ROLL_MIN_RADIUS;
+    this.#unrolled.delete(player.id);
     this.#port.handsTaken(player.id);
   }
 
@@ -253,7 +260,13 @@ export class SnowController {
 
   /** 서버가 받아들인 이동만큼 덩이가 커지고, 따뜻한 자리에 들어가면 몸의 눈이 녹는다 */
   moved(publicId: string, player: PlayerState, walkedM: number): void {
-    if (player.roll > 0) player.roll = rolledRadius(player.roll, walkedM);
+    if (player.roll > 0) {
+      const unrolled = (this.#unrolled.get(publicId) ?? 0) + walkedM;
+      const radius = rolledRadius(player.roll, unrolled);
+      const write = radius - player.roll >= ROLL_STEP_M || radius === ROLL_MAX_RADIUS;
+      if (write && player.roll !== radius) player.roll = radius;
+      this.#unrolled.set(publicId, write ? 0 : unrolled);
+    }
     if (player.snowed > 0 && isWarm(this.#map, player)) this.dry(publicId);
   }
 
@@ -267,11 +280,12 @@ export class SnowController {
   drop(publicId: string, player: PlayerState): void {
     const member = this.#port.members.get(publicId);
     if (!member || player.roll === 0) return;
+    const rolled = rolledRadius(player.roll, this.#unrolled.get(publicId) ?? 0);
     const maker = { playerId: member.playerId, nickname: player.nickname };
     const { snowmen } = this.#port.state;
     const below = stackTarget(this.#map, snowmen.values(), player);
     if (below) {
-      below.balls.push(stackedRadius([...below.balls], player.roll));
+      below.balls.push(stackedRadius([...below.balls], rolled));
       const makers = this.#makers.get(below.id) ?? [];
       if (!makers.some((m) => m.playerId === maker.playerId)) makers.push(maker);
       this.#makers.set(below.id, makers);
@@ -279,14 +293,13 @@ export class SnowController {
     } else {
       const reject = (reason: SnowDropRejectReason) =>
         this.#port.send(publicId, 'dropRejected', { reason });
-      if (player.roll < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
-      // 쌓은 눈사람은 저절로 녹지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
-      const melting =
-        snowmen.size < SNOWMEN_MAX
-          ? null
-          : [...snowmen.values()].find(({ balls }) => balls.length === 1);
-      if (melting === undefined) return reject('FULL');
-      const spot = dropSpot(this.#map, player, player.ry, player.roll, snowmen.values());
+      if (rolled < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
+      const mine = [...snowmen.values()].filter((s) => this.founderOf(s) === maker.playerId);
+      const mineFull = mine.length >= SNOWMEN_PER_PLAYER;
+      const full = mineFull || snowmen.size >= SNOWMEN_MAX;
+      const melting = !full ? null : mineFull ? mine.find(isSingle) : this.meltable();
+      if (melting === undefined) return reject(mineFull ? 'MINE_FULL' : 'FULL');
+      const spot = dropSpot(this.#map, player, player.ry, rolled, snowmen.values());
       if (!spot) return reject('NO_SPOT');
       if (melting) this.melt(melting.id);
       const snowman = new SnowmanState();
@@ -295,7 +308,7 @@ export class SnowController {
       snowman.z = spot.z;
       // 앞면이 만든 사람을 본다
       snowman.ry = Math.atan2(player.x - spot.x, player.z - spot.z);
-      snowman.balls.push(player.roll);
+      snowman.balls.push(rolled);
       this.#makers.set(snowman.id, [maker]);
       this.showMakers(snowman);
       snowmen.set(snowman.id, snowman);
@@ -306,7 +319,7 @@ export class SnowController {
 
   decorate(player: PlayerState, id: string, look: SnowmanLook): void {
     const snowman = this.reachable(player, id);
-    if (!snowman || snowman.balls.length < SNOWMAN_MIN_BALLS_TO_DECORATE) return;
+    if (!snowman || !canDecorate(snowman.balls)) return;
     Object.assign(snowman, look);
     this.saveSoon();
   }
@@ -317,6 +330,21 @@ export class SnowController {
     if (!this.#makers.get(id)?.some((m) => m.playerId === playerId)) return;
     this.melt(id);
     this.saveSoon();
+  }
+
+  /**
+   * 방이 가득 찼을 때 녹일 것. 공개 채널은 치울 사람이 떠난 것부터, 그다음은 한 단짜리 가운데 오래된 것.
+   * 있는 사람이 쌓은 것은 녹이지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
+   */
+  private meltable(): SnowmanState | undefined {
+    const snowmen = [...this.#port.state.snowmen.values()];
+    const here = new Set([...this.#port.members.values()].map((m) => m.playerId));
+    const left = this.#store ? undefined : snowmen.find((s) => !here.has(this.founderOf(s)));
+    return left ?? snowmen.find(isSingle);
+  }
+
+  private founderOf(snowman: SnowmanState): string {
+    return this.#makers.get(snowman.id)?.[0]?.playerId ?? '';
   }
 
   private melt(id: string): void {
@@ -339,6 +367,7 @@ export class SnowController {
   }
 
   playerLeft(publicId: string): void {
+    this.#unrolled.delete(publicId);
     this.#bodies.delete(publicId);
     this.membersChanged();
   }
@@ -415,6 +444,8 @@ export class SnowController {
     this.flush();
   }
 }
+
+const isSingle = ({ balls }: SnowmanState) => balls.length === 1;
 
 /** 바뀐 때만 써서 패치를 줄인다 */
 function replaceAll(list: SnowmanState['owners'], next: readonly string[]): void {

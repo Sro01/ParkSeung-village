@@ -234,7 +234,7 @@ export function createGroundMaterial(
   glowMap.magFilter = glowMap.minFilter = LinearFilter;
   glowMap.needsUpdate = true;
   const color = (kind: SurfaceKind) => {
-    const c = new Color(mood.surfaces?.[kind] ?? SURFACE_COLORS[kind]);
+    const c = new Color(SURFACE_COLORS[kind]);
     return new Vector3(c.r, c.g, c.b);
   };
   const curb = new Color('#f1ebde');

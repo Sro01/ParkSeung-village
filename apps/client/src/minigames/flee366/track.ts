@@ -1,11 +1,14 @@
 import { createRng } from '@psv/game-core';
 import type { BufferGeometry } from 'three';
 import { Group, Mesh, MeshLambertMaterial } from 'three';
+import { markStatic } from '@/render/pipeline';
 import { createParts } from './parts';
 
 /** 길 조각 하나의 길이(m). 흰 점선 주기(4m)의 배수 */
 export const SEGMENT_LENGTH = 32;
 const SEGMENT_COUNT = 6;
+/** 그림자를 굽는 가까운 조각 수(뒤 하나 포함) */
+const SHADED_COUNT = 4;
 const VARIANTS = 4;
 
 const ROAD = '#5f6474';
@@ -104,10 +107,14 @@ export function createTrack(): Track {
   const material = new MeshLambertMaterial({ vertexColors: true });
   const root = new Group();
   root.name = 'Flee366Track';
+  // 매 프레임 그리는 그림자는 주민 둘레 20m뿐이라 집 그림자가 네모나게 잘린다. 조각이 바뀔 때만 통째로 굽는다.
+  // 안개에 묻히는 먼 조각까지 구우면 지도 한 칸이 커져 그림자가 거칠어진다
+  const near = new Group();
+  markStatic(near);
+  root.add(near);
   const segments = Array.from({ length: SEGMENT_COUNT }, (_, i) => {
     const mesh = new Mesh(variants[i % VARIANTS], material);
     mesh.name = `TrackSegment${i}`;
-    root.add(mesh);
     return { mesh, k: i - 1 };
   });
   let lowest = Number.NaN;
@@ -120,6 +127,7 @@ export function createTrack(): Track {
     for (const s of segments) {
       while (s.k < lo) s.k += SEGMENT_COUNT;
       s.mesh.position.z = -s.k * SEGMENT_LENGTH;
+      (s.k < lo + SHADED_COUNT ? near : root).add(s.mesh);
       s.mesh.geometry = variants[((s.k % VARIANTS) + VARIANTS) % VARIANTS] ?? s.mesh.geometry;
     }
   };

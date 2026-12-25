@@ -1,4 +1,11 @@
-import { APPEASE_PAT_TAPS, APPEASE_PAT_WINDOW_MS, CHASE_GIVEUP_MS } from '@psv/shared';
+import {
+  APPEASE_PAT_TAPS,
+  APPEASE_PAT_WINDOW_MS,
+  CHASE_GIVEUP_MS,
+  CHASE_SPEED_FACTOR,
+  PLAYER_WALK_SPEED,
+  ROLL_SPEED_FACTOR,
+} from '@psv/shared';
 
 export interface ChaseState {
   targetId: string;
@@ -23,4 +30,9 @@ export function chaseOutcome(state: ChaseState, nowMs: number, event: ChaseEvent
     return 'released';
   }
   return nowMs - state.startedAt >= CHASE_GIVEUP_MS ? 'gaveUp' : 'continue';
+}
+
+/** 주민의 걷기 속도(m/s). 쫓기거나 눈덩이를 굴리면 느려진다 */
+export function walkSpeed(chased: boolean, rolling: boolean): number {
+  return PLAYER_WALK_SPEED * (chased ? CHASE_SPEED_FACTOR : 1) * (rolling ? ROLL_SPEED_FACTOR : 1);
 }

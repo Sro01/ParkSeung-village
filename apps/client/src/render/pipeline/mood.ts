@@ -53,8 +53,6 @@ export interface Mood {
     /** 해·달의 각반지름(라디안). 0이면 그리지 않는다 */
     discSize: number;
   };
-  /** 기본 지면 색을 바꿀 종류 */
-  surfaces?: Partial<Record<SurfaceKind, string>>;
   /** 맵 바깥으로 이어지는 땅 */
   outside: { kind: SurfaceKind; color: string };
   /** 눈 반짝임(0~1) */

@@ -16,6 +16,7 @@ import {
   SNOW_IMMUNE_MS,
   SNOWMAN_MIN_RADIUS,
   SNOWMEN_MAX,
+  SNOWMEN_PER_PLAYER,
   VILLAGE_ROOM,
   XMAS_ENDS_AT,
   type JoinOptions,
@@ -580,6 +581,27 @@ describe('눈사람', () => {
     expect(a.me.roll).toBe(0);
   });
 
+  test('크기는 눈에 띄게 커졌을 때만 상태에 쓰고, 놓을 때는 걸은 만큼 다 친다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    place(a.me, south(FIELD, -3));
+    await send(a, clock, 'rollSnow');
+    const sizes = new Set<number>();
+    // 폰이 보내는 간격만큼씩 0.2m
+    for (let i = 1; i <= 24; i++) {
+      await send(a, clock, 'move', { ...south(FIELD, -3 + i * 0.2), ry: 0 });
+      sizes.add(a.me.roll);
+    }
+    const grown = ROLL_MIN_RADIUS + 24 * 0.2 * ROLL_GROWTH_PER_M;
+    expect(sizes.size).toBeLessThanOrEqual(7);
+    expect(grown - a.me.roll).toBeLessThan(0.02);
+    await send(a, clock, 'dropSnow');
+    expect([...a.room.state.snowmen.values()][0]!.balls[0]).toBeCloseTo(grown, 5);
+    // 남은 걸음이 다음 덩이로 넘어가지 않는다
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
+  });
+
   test('여럿이 쌓고, 누구나 꾸미고, 만든 사람만 치운다. 원본 playerId는 상태에 없다', async () => {
     const a = await join({ nickname: '하나' });
     const b = await join({ nickname: '두리' });
@@ -655,7 +677,8 @@ describe('눈사람', () => {
     )!;
 
   test('가득 차면 한 단짜리 가운데 가장 오래된 것부터 녹고, 쌓은 눈사람은 녹지 않는다', async () => {
-    const a = await join();
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    const a = await join({ kind: 'friend', code });
     const clock = handClock(a.room);
     const { snowmen } = a.room.state;
     const tiers = Array.from({ length: SNOWMEN_MAX }, (_, i) => (i === 3 || i === 7 ? 1 : 2));
@@ -683,6 +706,96 @@ describe('눈사람', () => {
     place(a.me, south(snowmen.get('old0')!, 1));
     await send(a, clock, 'dropSnow');
     expect([a.me.roll, snowmen.get('old0')!.balls.length]).toEqual([0, 3]);
+  });
+
+  /** owners가 차례로 두 단짜리를 세워 방을 가득 채운다. 놓인 순서대로 id를 돌려준다 */
+  async function crowd(room: VillageRoom, clock: Clock, owners: readonly Joined[]) {
+    const { snowmen } = room.state;
+    for (let i = 0; i < SNOWMEN_MAX; i++) {
+      const j = owners[Math.floor(i / SNOWMEN_PER_PLAYER)]!;
+      place(j.me, awayFrom(room));
+      j.me.roll = 0.5;
+      await send(j, clock, 'dropSnow');
+      [...snowmen.values()].at(-1)!.balls.push(0.3);
+    }
+    expect(snowmen.size).toBe(SNOWMEN_MAX);
+    return [...snowmen.keys()];
+  }
+
+  test('공개 채널이 가득 차면 떠난 사람의 눈사람부터 단수와 상관없이 녹는다', async () => {
+    const [a, b, c, d, e] = [await join(), await join(), await join(), await join(), await join()];
+    const clock = handClock(a.room);
+    const { snowmen } = a.room.state;
+    const ids = await crowd(a.room, clock, [a, b, c, d]);
+    // 있는 사람의 한 단짜리보다 떠난 사람의 것이 먼저다
+    snowmen.get(ids[0]!)!.balls.splice(1);
+    const drop = async (j: Joined) => {
+      place(j.me, awayFrom(a.room));
+      j.me.roll = 0.5;
+      await send(j, clock, 'dropSnow');
+      return ids.filter((id) => !snowmen.has(id));
+    };
+    await c.client.leave();
+    b.client.reconnection.enabled = false;
+    await b.client.leave(false);
+    await vi.waitFor(() => expect([a.room.members.size, a.room.reconnecting]).toEqual([4, 1]));
+    // 끊겨서 돌아올 수 있는 b의 것은 두고, 나간 c의 것을 오래된 순서로 녹인다
+    expect(await drop(e)).toEqual([ids[8]]);
+    expect(await drop(e)).toEqual([ids[8], ids[9]]);
+    expect(snowmen.size).toBe(SNOWMEN_MAX);
+    expect(e.rejected).toEqual([]);
+  });
+
+  test('친구 마을은 떠난 사람의 눈사람도 그대로 둔다', async () => {
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    const joins: Joined[] = [];
+    for (let i = 0; i < 5; i++) joins.push(await join({ kind: 'friend', code }));
+    const [a, , , , e] = joins as [Joined, Joined, Joined, Joined, Joined];
+    const clock = handClock(a.room);
+    const ids = await crowd(a.room, clock, joins);
+    await joins[1]!.client.leave();
+    await vi.waitFor(() => expect(a.room.members.size).toBe(4));
+    place(e.me, awayFrom(a.room));
+    e.me.roll = 0.5;
+    await send(e, clock, 'dropSnow');
+    expect([...a.room.state.snowmen.keys()]).toEqual(ids);
+    await vi.waitFor(() => expect(e.rejected).toEqual(['FULL']));
+  });
+
+  test('한 사람은 네 개까지 세운다: 넘으면 자기 한 단짜리가 녹고, 없으면 거절한다', async () => {
+    const a = await join();
+    const b = await join();
+    const clock = handClock(a.room);
+    const { snowmen } = a.room.state;
+    const drop = async (j: Joined) => {
+      const before = new Set(snowmen.keys());
+      place(j.me, awayFrom(a.room));
+      j.me.roll = 0.5;
+      await send(j, clock, 'dropSnow');
+      return [...snowmen.keys()].find((id) => !before.has(id));
+    };
+    const friend = await drop(b);
+    const mine: (string | undefined)[] = [];
+    for (let i = 0; i < SNOWMEN_PER_PLAYER; i++) mine.push(await drop(a));
+    // 가장 오래된 것은 쌓은 것이라 그다음 한 단짜리가 녹는다. 친구 것은 더 오래됐어도 그대로다
+    snowmen.get(mine[0]!)!.balls.push(0.3);
+    const fifth = await drop(a);
+    expect([...snowmen.keys()]).toEqual([friend, mine[0], mine[2], mine[3], fifth]);
+    expect(a.rejected).toEqual([]);
+
+    for (const s of snowmen.values()) if (s.id !== friend) s.balls.push(0.3);
+    expect(await drop(a)).toBeUndefined();
+    expect(a.me.roll).toBe(0.5);
+    await vi.waitFor(() => expect(a.rejected).toEqual(['MINE_FULL']));
+    // 친구 것에 쌓는 것은 내 몫으로 세지 않고, 친구는 새로 세울 수 있다
+    place(a.me, south(snowmen.get(friend!)!, 1));
+    await send(a, clock, 'dropSnow');
+    expect(snowmen.get(friend!)!.balls).toHaveLength(2);
+    expect(await drop(b)).toBeDefined();
+    // 하나를 치우면 다시 세울 수 있다
+    place(a.me, south(snowmen.get(fifth!)!, 1));
+    await send(a, clock, 'removeSnowman', { id: fifth });
+    expect(await drop(a)).toBeDefined();
   });
 
   test('한 사람이 작은 덩이를 계속 놓아도 친구들의 눈사람은 녹지 않고 DB에도 남는다', async () => {

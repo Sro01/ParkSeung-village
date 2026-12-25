@@ -89,10 +89,10 @@ export function turnToward(from: number, to: number, k: number): number {
 // 안겨 있거나 무릎·배 위면 같은 자리라 바라볼 방향이 없다
 const FACE_MIN_DIST = 0.3;
 
-/** 내 자리에서 씅질이(또는 모닥불)를 바라보는 방향. 몸에 붙어 있으면 null */
-export function yawToCat(me: Vec2, cat: Vec2): number | null {
-  const dx = cat.x - me.x;
-  const dz = cat.z - me.z;
+/** 내 자리에서 씅질이나 모닥불을 바라보는 방향. 몸에 붙어 있으면 null */
+export function yawToward(me: Vec2, to: Vec2): number | null {
+  const dx = to.x - me.x;
+  const dz = to.z - me.z;
   return Math.hypot(dx, dz) < FACE_MIN_DIST ? null : Math.atan2(dx, dz);
 }
 

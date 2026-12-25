@@ -98,7 +98,12 @@ export function createBodySight(rows: readonly number[] = BODY_ROWS): BodySight 
     hiddenBy(blockers, limit = points.length) {
       let hidden = 0;
       for (const p of points) {
-        if (blockers.some((blocker) => blocked(p, blocker))) hidden++;
+        // 초당 수만 번 도는 곳이라 콜백을 새로 만들지 않는다
+        for (const blocker of blockers) {
+          if (!blocked(p, blocker)) continue;
+          hidden++;
+          break;
+        }
         if (hidden >= limit) break;
       }
       return hidden;

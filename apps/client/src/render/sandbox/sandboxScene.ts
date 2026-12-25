@@ -7,16 +7,14 @@ import {
   seatByKey,
   seatsBlockedByCat,
   treatNear,
+  walkSpeed,
   type GuestSpot,
 } from '@psv/game-core';
 import {
-  CHASE_SPEED_FACTOR,
   EMOTES,
   INTERACT_RANGE,
   MAPS,
-  PLAYER_WALK_SPEED,
   PRESET_PHRASES,
-  ROLL_SPEED_FACTOR,
   ROOM_LIGHT_ID,
   groundHeight,
   type BodyPart,
@@ -49,6 +47,7 @@ import {
   type ResidentSnapshot,
 } from './avatars';
 import { createBiteMarkLayer, visibleBiteParts } from './biteMarks';
+import type { CatCostume } from './catCostume';
 import { CAT_URL, createCatView } from './catView';
 import { createDecorationAppear, createDecorationTracker } from './decorations';
 import { createHomeEditor, type HomeEditHooks } from './homeEditor';
@@ -80,7 +79,7 @@ import {
   stepPlayer,
   turnToward,
   wrapAngle,
-  yawToCat,
+  yawToward,
   wailIntervalMs,
   type FloatSpot,
   type SceneStatus,
@@ -98,8 +97,7 @@ export interface SandboxHooks extends HomeEditHooks {
   isActive(): boolean;
   /** 내 주변 상태(입구·집·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
   setStatus(status: SceneStatus): void;
-  /** 내 눈 놀이 상태(눈 놀이 맵에서만). 바뀔 때만 불린다 */
-  /** 눈 놀이 맵을 떠나면 null */
+  /** 내 눈 놀이 상태(눈 놀이 맵에서만). 바뀔 때만 불리고, 맵을 떠나면 null */
   setSnow(status: SnowStatus | null): void;
   /** 눈 던지기 키(F)와 굴리기·놓기 키(R) */
   pressThrow(): void;
@@ -176,12 +174,13 @@ const VIEW_TURN_TAU_MS = 180;
 const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
 const SPEED_TAU_MS = 120;
-// 처음 카메라가 바라볼 방향: 박승마을은 입구에서 광장(동쪽), 101동은 로비에서 놀이터(북쪽), 마이룸은 문에서 방 안(북쪽)
-const START_YAW: Readonly<Record<MapId, number>> = {
-  parkseung: -Math.PI / 2,
-  dong101: 0,
-  xmas: 0,
-  myroom: 0,
+// 처음 카메라가 바라볼 방향(박승마을은 입구에서 광장 쪽인 동쪽, 나머지는 북쪽)과 높이, 씅질이 옷
+const START: Readonly<Record<MapId, { yaw: number; pitch: number; costume?: CatCostume }>> = {
+  parkseung: { yaw: -Math.PI / 2, pitch: 0.32 },
+  dong101: { yaw: 0, pitch: 0.32 },
+  // 고개를 들어 트리 꼭대기 별까지 담는다
+  xmas: { yaw: 0, pitch: 0.17, costume: 'santa' },
+  myroom: { yaw: 0, pitch: 0.32 },
 };
 // 방이 좁아 마을만큼 멀어지면 벽 밖에서 보게 된다(저장된 줌은 그대로 둔다)
 const HOME_MAX_DISTANCE = 7;
@@ -217,6 +216,7 @@ export async function createSandbox(
   hooks: SandboxHooks,
 ): Promise<SandboxScene> {
   const map = MAPS[handle.map];
+  const start = START[map.id];
   const stage = await getStage();
   const { engine, input } = stage;
   const homeLoad =
@@ -230,7 +230,7 @@ export async function createSandbox(
     homeLoad?.then((h) => h.view) ??
       buildMap(engine, map, { housePlates: handle.kind === 'friend' }),
     createResidentView(look.gender, look.outfit),
-    createCatView(map.id === 'xmas' ? { costume: 'santa' } : {}),
+    createCatView({ costume: start.costume }),
   ] as const);
   const [mapLoad, meLoad, catLoad] = loads;
   if (
@@ -276,9 +276,8 @@ export async function createSandbox(
   const rig = createFollowCamera(camera, {
     distance: zoom.distance,
     height: zoom.height,
-    // 크리스마스 마을은 고개를 들어 트리 꼭대기 별까지 담는다
-    pitch: map.id === 'xmas' ? 0.17 : 0.32,
-    yaw: START_YAW[map.id],
+    pitch: start.pitch,
+    yaw: start.yaw,
   });
 
   const snow = map.snow
@@ -354,7 +353,7 @@ export async function createSandbox(
     others: minimapOthers as readonly Vec2[],
     cat: null as Vec2 | null,
   };
-  let ry = START_YAW[map.id] + Math.PI;
+  let ry = start.yaw + Math.PI;
   // 상호작용이 시작될 때 한 번 켜지고, 씅질이 쪽으로 다 돌았거나 걸으면 꺼진다
   let facingCat = false;
   // 마시멜로를 꺼내면 불 쪽으로 한 번 돈다
@@ -776,10 +775,7 @@ export async function createSandbox(
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
-      const max =
-        PLAYER_WALK_SPEED *
-        (chased ? CHASE_SPEED_FACTOR : 1) *
-        (snow?.rolling ? ROLL_SPEED_FACTOR : 1);
+      const max = walkSpeed(chased, snow?.rolling ?? false);
       stepPlayer(walkMap, pos, dir, max, dt, next);
       snow?.block(pos, next, stands);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
@@ -797,11 +793,11 @@ export async function createSandbox(
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
       } else if (facingFire && map.treats) {
-        const yaw = yawToCat(pos, map.treats.fire);
+        const yaw = yawToward(pos, map.treats.fire);
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingFire = false;
       } else if (facingCat) {
-        const yaw = yawToCat(pos, catShown());
+        const yaw = yawToward(pos, catShown());
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingCat = false;
       }

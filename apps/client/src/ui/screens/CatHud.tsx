@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { finishPatMash, takeCatToasts, useCatStore } from '@/store/cat';
+import { useSnowStore } from '@/store/snow';
 import { toast } from '@/ui/components/Toast';
 import { AffinityToast, GainPop } from './AffinityToast';
 import { ChaseBanner } from './ChaseBanner';
@@ -16,13 +17,15 @@ const PAT_TITLES = {
 
 /**
  * 샌드박스 HUD 위의 씅질이 부분(배너·메뉴·연타·단계 상승·안내). 값은 모두 `@/store/cat`에서 읽는다.
- * 위 가운데 두 번째 줄은 하나만 쓴다(단계 상승 카드가 뜨는 동안은 배너를 내린다). 메뉴는 왼쪽 가장자리부터 오른쪽 아래 행동 묶음 왼쪽까지 한 줄로 펼친 아래 스트립.
+ * 위 가운데 두 번째 줄은 하나만 쓴다(연타 게이지 > 단계 상승 카드 > 배너). 메뉴는 왼쪽 가장자리부터 오른쪽 아래 행동 묶음 왼쪽까지 한 줄로 펼친 아래 스트립.
  */
 export function CatHud() {
   const levelUp = useCatStore((s) => s.levelUp !== null);
+  const mashing = useCatStore((s) => s.patMash !== null);
   return (
     <>
-      {levelUp ? <AffinityToast className={SECOND_ROW} /> : <ChaseBanner className={SECOND_ROW} />}
+      {!mashing && levelUp && <AffinityToast className={SECOND_ROW} />}
+      {!mashing && !levelUp && <ChaseBanner className={SECOND_ROW} />}
       <GainPop className="absolute top-[38%] left-1/2 -translate-x-1/2" />
       <InteractionMenu className="absolute right-[calc(var(--safe-right)+var(--edge)+var(--cluster-w))] bottom-[calc(var(--safe-bottom)+var(--edge))] left-[calc(var(--safe-left)+var(--edge))]" />
       <PatMashSlot />
@@ -52,8 +55,9 @@ function CatToasts() {
   useEffect(() => {
     if (count === 0 || mashing) return;
     // 위쪽은 씅코인 칩과 카드 자리라 아래 가운데에 띄운다. 조이스틱을 막지 않게 터치는 통과시킨다
-    for (const t of takeCatToasts())
-      toast(t.text, { position: 'bottom-center', style: { pointerEvents: 'none' } });
+    // 눈 놀이 맵에서는 그 자리까지 눈 버튼이 와서 왼쪽으로 비킨다
+    const position = useSnowStore.getState().status ? 'bottom-left' : 'bottom-center';
+    for (const t of takeCatToasts()) toast(t.text, { position, style: { pointerEvents: 'none' } });
   }, [count, mashing]);
   return null;
 }

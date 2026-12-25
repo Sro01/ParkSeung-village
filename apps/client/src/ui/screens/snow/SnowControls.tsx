@@ -86,8 +86,11 @@ function RollButton() {
   const canRoll = useSnowStore((s) => s.status?.canRoll ?? false);
   const rolling = useSnowStore((s) => s.status?.rolling ?? false);
   const stackable = useSnowStore((s) => s.status?.stackable ?? false);
-  const label = !rolling ? '굴리기' : stackable ? '쌓기' : '내려놓기';
-  const Icon = !rolling ? CircleDotDashed : stackable ? Layers2 : ArrowDownToLine;
+  const small = useSnowStore((s) => s.status?.small ?? false);
+  // 작은 덩이도 곁의 눈사람에는 쌓을 수 있다
+  const growing = rolling && small && !stackable;
+  const label = !rolling ? '굴리기' : stackable ? '쌓기' : growing ? '더 굴리기' : '내려놓기';
+  const Icon = !rolling || growing ? CircleDotDashed : stackable ? Layers2 : ArrowDownToLine;
   return (
     <div className="flex flex-col items-center gap-1">
       <button
@@ -96,7 +99,7 @@ function RollButton() {
         aria-label={`눈덩이 ${label}`}
         disabled={!canRoll}
         onClick={pressRollSnow}
-        className={cn(ROUND, 'size-14', rolling && 'border-accent text-accent')}
+        className={cn(ROUND, 'size-14', rolling && !growing && 'border-accent text-accent')}
       >
         <Icon aria-hidden className="size-6" />
         <KeyHint>R</KeyHint>
