@@ -1,4 +1,10 @@
-import type { Snowman, SnowmanLook, SnowmanSlot } from '@psv/shared';
+import {
+  SNOWMEN_PER_PLAYER,
+  type SnowDropRejectReason,
+  type Snowman,
+  type SnowmanLook,
+  type SnowmanSlot,
+} from '@psv/shared';
 import { create } from 'zustand';
 import type { RoomHandle } from '@/net/room';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
@@ -18,13 +24,18 @@ export const useSnowStore = create<SnowState>()(() => ({ status: null, editing: 
 const SEND_EVERY_MS = 350;
 // 내가 고른 것이 돌아올 때까지는 서버의 옛 모습으로 되돌리지 않는다
 const ECHO_MS = 1500;
-const DROP_CHECK_MS = 600;
+
+const DROP_REJECTED: Readonly<Record<SnowDropRejectReason, string>> = {
+  TOO_SMALL: '조금 더 굴려야 세울 수 있어요',
+  FULL: '눈사람이 가득 찼어요. 곁의 눈사람에 쌓아 보세요',
+  MINE_FULL: `내 눈사람은 ${SNOWMEN_PER_PLAYER}개까지예요. 하나를 치워 보세요`,
+  NO_SPOT: '여기에는 놓을 수 없어요. 조금 옮겨 보세요',
+};
 
 type SnowScene = Pick<SandboxScene, 'throwSnow' | 'previewSnowman'>;
-let room: { handle: RoomHandle; scene: SnowScene; notify: (text: string) => void } | null = null;
+let room: { handle: RoomHandle; scene: SnowScene } | null = null;
 let snowmen: readonly Snowman[] = [];
 let sendTimer: ReturnType<typeof setTimeout> | null = null;
-let dropTimer: ReturnType<typeof setTimeout> | null = null;
 let chosenAt = -Infinity;
 
 const lookOf = ({ face, hat, scarf, arms }: Snowman): SnowmanLook => ({ face, hat, scarf, arms });
@@ -43,7 +54,7 @@ export function bindSnow(
   scene: SnowScene,
   notify: (text: string) => void,
 ): () => void {
-  room = { handle, scene, notify };
+  room = { handle, scene };
   const off = handle.on('snowmen', (list) => {
     snowmen = list;
     const { editing } = useSnowStore.getState();
@@ -52,9 +63,10 @@ export function bindSnow(
     // 다른 사람이 같이 꾸미고 있으면 그 모습 위에서 이어 고른다
     show(s.id, lookOf(s), isMine(s));
   });
+  const offDrop = handle.onEvent('dropRejected', ({ reason }) => notify(DROP_REJECTED[reason]));
   return () => {
     off();
-    if (dropTimer) clearTimeout(dropTimer);
+    offDrop();
     closeSnowman();
     room = null;
     snowmen = [];
@@ -70,17 +82,7 @@ export function throwSnow(): void {
 export function pressRollSnow(): void {
   const { status } = useSnowStore.getState();
   if (!room || !status?.canRoll) return;
-  if (!status.rolling) {
-    room.handle.send('rollSnow', {});
-    return;
-  }
-  room.handle.send('dropSnow', {});
-  if (dropTimer) clearTimeout(dropTimer);
-  // 서버는 놓을 곳이 없으면 아무 말 없이 계속 굴리게 둔다
-  dropTimer = setTimeout(() => {
-    if (useSnowStore.getState().status?.rolling)
-      room?.notify('여기에는 놓을 수 없어요. 조금 옮겨 보세요');
-  }, DROP_CHECK_MS);
+  room.handle.send(status.rolling ? 'dropSnow' : 'rollSnow', {});
 }
 
 // ---- 꾸미기 ----

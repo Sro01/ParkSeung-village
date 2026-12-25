@@ -12,6 +12,7 @@ import {
 import {
   groundHeight,
   type MapDef,
+  SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
   type SnowmanLook,
   type Vec2,
@@ -51,6 +52,8 @@ export interface SnowStatus {
   rolling: boolean;
   /** 굴리던 덩이를 곁의 눈사람에 쌓을 수 있다 */
   stackable: boolean;
+  /** 굴리던 덩이가 새 눈사람을 세우기에는 아직 작다 */
+  small: boolean;
   /** 손이 닿는 꾸밀 수 있는 눈사람. 꾸미는 중이면 그 눈사람을 붙든다 */
   snowman: string | null;
   frozen: boolean;
@@ -67,6 +70,7 @@ export const EMPTY_SNOW: SnowStatus = {
   canRoll: false,
   rolling: false,
   stackable: false,
+  small: false,
   snowman: null,
   frozen: false,
   hits: 0,
@@ -373,6 +377,7 @@ export function createSnowPlay(
       sample.canThrow = free && roll === 0 && !isWarm(map, self.pose);
       sample.canRoll = free && !self.chased;
       sample.stackable = roll > 0 && stackTarget(map, snowmen.list, self.pose) !== null;
+      sample.small = roll > 0 && roll < SNOWMAN_MIN_RADIUS;
       sample.snowman = free && roll === 0 ? reachable(self.pose) : null;
       sample.hits = p?.snowHits ?? 0;
       sample.struck = struck;

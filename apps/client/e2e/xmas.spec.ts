@@ -40,11 +40,10 @@ test('로비에서 크리스마스 마을에 들어가 눈덩이를 던지고, �
     .toEqual(['눈 던지기 (2개)', '눈 던지기 (3개)']);
 
   await page.getByRole('button', { name: '눈덩이 굴리기' }).tap();
-  const drop = page.getByRole('button', { name: '눈덩이 내려놓기' });
-  await expect(drop).toBeVisible();
+  await expect(page.getByRole('button', { name: '눈덩이 더 굴리기' })).toBeVisible();
   const { spawn } = MAPS.xmas;
   await walkTo(page, { x: spawn.x - 5, z: spawn.z }, { map: 'xmas' });
-  await drop.tap();
+  await page.getByRole('button', { name: '눈덩이 내려놓기' }).tap();
   await expect(page.getByRole('button', { name: '눈덩이 굴리기' })).toBeVisible();
 
   await pressMenuItem(page, '나가기');
