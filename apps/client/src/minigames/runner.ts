@@ -25,7 +25,18 @@ export function runMinigame(id: MinigameId, cb: RunCallbacks): () => void {
   let offFrame: (() => void) | null = null;
   let offViewport: (() => void) | null = null;
 
+  // 멈춘 동안 받은 입력은 기록에 넣지 않는다. 다시 돌기 시작한 첫 프레임까지 막는다
+  let held = false;
+  const block = (e: Event) => {
+    if (held) e.stopImmediatePropagation();
+  };
+  const onVisibility = () => {
+    if (document.hidden) held = true;
+  };
+
   const cleanup = () => {
+    for (const type of ['keydown', 'pointerdown']) window.removeEventListener(type, block, true);
+    document.removeEventListener('visibilitychange', onVisibility);
     offFrame?.();
     offFrame = null;
     offViewport?.();
@@ -51,18 +62,26 @@ export function runMinigame(id: MinigameId, cb: RunCallbacks): () => void {
       await stage.engine.prepare(stage.engine.scene, stage.engine.camera);
       if (aborted) return;
 
-      setHudActionHandler(() => stage.input.trigger('act'));
+      setHudActionHandler(() => {
+        if (!held) stage.input.trigger('act');
+      });
+      for (const type of ['keydown', 'pointerdown']) window.addEventListener(type, block, true);
+      document.addEventListener('visibilitychange', onVisibility);
       loaded.start(stage.input, performance.now());
       offFrame = stage.onFrame((dt) => {
         loaded.update(dt);
+        held = false;
         if (!loaded.finished || aborted) return;
         aborted = true;
         const result = loaded.result();
         cleanup();
         cb.onFinished(result);
       });
-      const holdInPortrait = () =>
-        isPortrait(readViewportSize()) ? stage.engine.stop() : stage.engine.start();
+      const holdInPortrait = () => {
+        if (!isPortrait(readViewportSize())) return stage.engine.start();
+        held = true;
+        stage.engine.stop();
+      };
       offViewport = onViewportChange(holdInPortrait);
       holdInPortrait();
       cb.onStarted();
