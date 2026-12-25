@@ -5,6 +5,7 @@ import { isWarm, mapSeats, SNOWMAN_KEEP_CLEAR_M } from '@psv/game-core';
 import {
   createProgress,
   DEFAULT_OUTFIT,
+  FRIEND_CAPACITY,
   isWalkable,
   MAPS,
   ROLL_GROWTH_PER_M,
@@ -24,7 +25,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { getDb, type Db } from '../db/database';
 import { putPlayerProgress } from '../db/players';
 import { moveSnowmen, saveVillageSnowmen, villageSnowmen } from '../db/snowmen';
-import { createVillage } from '../db/villages';
+import { claimHouse, villageHouses } from '../db/houses';
+import { createVillage, getVillage, saveVillageProgress } from '../db/villages';
 import { EVENT_CLOSE_MS } from './eventClock';
 import { SNOW_TICK_MS } from './snowController';
 import type { PlayerState, RoomState } from './state';
@@ -169,6 +171,86 @@ async function hit(a: Joined, clock: Clock): Promise<void> {
   await send(a, clock, 'throwSnow', { ry: 0, lift: 0 });
   clock.skip(400);
 }
+
+describe('친구 마을의 크리스마스 맵', () => {
+  const village = () => createVillage(db, 'owner', Date.now(), Math.random);
+
+  test('같은 코드의 친구끼리만 한 방에서 만나고, 다른 마을·공개 채널과 섞이지 않는다', async () => {
+    const [mine, other] = [village(), village()];
+    const a = await join({ kind: 'friend', code: mine });
+    const b = await join({ kind: 'friend', code: mine.toLowerCase() });
+    const stranger = await join({ kind: 'friend', code: other });
+    const passerby = await join();
+    expect(b.client.roomId).toBe(a.client.roomId);
+    expect(new Set([a, stranger, passerby].map((j) => j.client.roomId)).size).toBe(3);
+    expect(a.room.state.players.size).toBe(2);
+    // 친구 마을 규칙대로 자유 채팅이 친구에게만 닿는다
+    const heard: string[] = [];
+    b.client.onMessage('chat', (m: ServerMessages['chat']) => heard.push(m.text));
+    stranger.client.onMessage('chat', () => heard.push('다른 마을'));
+    passerby.client.onMessage('chat', () => heard.push('공개 채널'));
+    a.client.send('chat', { text: '트리 앞에서 만나' });
+    await vi.waitFor(() => expect(heard).toEqual(['트리 앞에서 만나']));
+    passerby.client.send('chat', { text: '공개 채널에서는 못 보내요' });
+    await passerby.room.waitForMessage('chat');
+    await sleep(100);
+    expect(heard).toHaveLength(1);
+  });
+
+  test('없는 코드는 거절하고, 정원이 차면 방을 더 만들지 않는다', async () => {
+    expect(await joinError({ kind: 'friend', code: 'ZZZZZZ' })).toBe('NO_VILLAGE');
+    const code = village();
+    const rooms = new Set<string>();
+    for (let i = 0; i < FRIEND_CAPACITY; i++)
+      rooms.add((await join({ kind: 'friend', code })).client.roomId);
+    expect(rooms.size).toBe(1);
+    expect(await joinError({ kind: 'friend', code })).toBe('VILLAGE_FULL');
+    // 박승마을은 정원을 따로 센다
+    expect(await joinError({ kind: 'friend', code, map: 'parkseung' })).toBe('joined');
+  });
+
+  test('다녀와도 마을의 장식·집·가구는 그대로이고, 눈사람은 크리스마스 맵에만 있다', async () => {
+    const code = village();
+    saveVillageProgress(db, code, { plays: 4, revealedAt: null });
+    claimHouse(db, code, 'owner', 2, 1);
+    putPlayerProgress(db, createProgress('owner', '주인', 'female', 1));
+    const me = { kind: 'friend', code, playerId: 'owner', nickname: '주인' } as const;
+    const saved = () => ({
+      village: getVillage(db, code),
+      houses: villageHouses(db, code),
+      players: db.prepare('SELECT * FROM players').all(),
+    });
+    const shown = ({ room: { state } }: Joined) => ({
+      decorations: [...state.decorations],
+      residents: [...state.residents.values()].map((r) => r.toJSON()),
+      revealed: state.revealed,
+    });
+    const friend = await join({ kind: 'friend', code, map: 'parkseung' });
+    const before = { saved: saved(), shown: shown(friend) };
+    expect(before.shown.decorations).toHaveLength(4);
+
+    const a = await join(me);
+    const clock = handClock(a.room);
+    place(a.me, FIELD);
+    a.me.roll = 0.5;
+    await send(a, clock, 'dropSnow');
+    // 마을 맵의 일은 크리스마스 맵에서 보내도 아무것도 바꾸지 않는다
+    await send(a, clock, 'claimHouse', { house: 5 });
+    await send(a, clock, 'homeLayout', { layout: [] });
+    await a.client.leave();
+    await vi.waitFor(() => expect(villageSnowmen(db, code)).toHaveLength(1));
+    expect(saved()).toEqual(before.saved);
+    expect(shown(friend)).toEqual(before.shown);
+
+    const back = await join({ ...me, map: 'parkseung' });
+    expect(back.client.roomId).toBe(friend.client.roomId);
+    expect(back.room.state.snowmen.size).toBe(0);
+    // 마을 맵이 닫혀도 눈사람 저장은 그대로다
+    await back.room.disconnect();
+    expect(villageSnowmen(db, code)).toHaveLength(1);
+    expect((await join(me)).room.state.snowmen.size).toBe(1);
+  });
+});
 
 describe('이벤트 기간', () => {
   test('끝난 뒤에는 공개·친구 마을 모두 EVENT_ENDED, 다른 맵은 그대로', async () => {

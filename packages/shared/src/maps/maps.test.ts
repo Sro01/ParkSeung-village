@@ -246,6 +246,18 @@ describe('박승마을', () => {
     }
   });
 
+  test('이벤트 포털은 장식 슬롯·씅질이 자리·숨는 곳·소품과 떨어진 빈 길이다', () => {
+    const portal = map.portals.find((p) => p.event)!;
+    for (const o of [...map.decorationSlots, ...Object.values(map.catSpots), ...map.hideSpots])
+      expect(distance(o, portal.at), JSON.stringify(o)).toBeGreaterThanOrEqual(3);
+    for (const prop of map.props) {
+      const { min, max } = propRect(prop);
+      const dx = Math.max(min.x - portal.at.x, 0, portal.at.x - max.x);
+      const dz = Math.max(min.z - portal.at.z, 0, portal.at.z - max.z);
+      expect(Math.hypot(dx, dz), prop.kind).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   // 집 번호는 DB에 저장된다. 이 목록이 바뀌면 이미 분양한 집의 주인이 뒤바뀐다
   test('집 번호 순서 고정: 북쪽 줄 서→동 0~5, 남쪽 줄 서→동 6~11', () => {
     const xs = [14.5, 25.5, 36.5, 47.5, 58.5, 69.5];
