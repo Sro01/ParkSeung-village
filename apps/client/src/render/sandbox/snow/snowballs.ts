@@ -7,11 +7,22 @@ import {
   type SnowballPath,
   type SnowTarget,
 } from '@psv/game-core';
-import type { MapDef, ServerMessages, Vec2 } from '@psv/shared';
+import {
+  CHANNEL_CAPACITY,
+  SNOWBALL_MAX,
+  SNOWBALL_REFILL_MS,
+  type MapDef,
+  type ServerMessages,
+  type Vec2,
+} from '@psv/shared';
 import { IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial } from 'three';
 import type { SnowPuffs } from './snowPuffs';
 
-const CAPACITY = 24;
+// 가장 높이 던진 것이 비탈 아래에 떨어질 때까지보다 길게 잡는다
+const LONGEST_FLIGHT_MS = 2_200;
+// 방 안 모두가 쥔 것을 한꺼번에 던지고 채워지는 대로 또 던져도 다 담긴다
+const CAPACITY =
+  CHANNEL_CAPACITY * (SNOWBALL_MAX + Math.ceil(LONGEST_FLIGHT_MS / SNOWBALL_REFILL_MS));
 const RADIUS = 0.13;
 const TRAIL_MS = 45;
 // 서버가 받지 않은 던지기(끊김 등)를 잊는 시간
@@ -26,7 +37,7 @@ interface Ball {
   /** 내가 던진 것: 서버 답보다 먼저 화면의 몸에서 터뜨린다 */
   mine: boolean;
   checkedSec: number;
-  /** 화면에서 이미 터졌다. 내 것은 서버 번호와 짝지을 때까지 남겨 둔다 */
+  /** 내 것이 서버 번호를 받기 전에 터졌다. 짝지을 때까지만 남겨 둔다(번호가 있으면 터질 때 바로 뺀다) */
   burst: boolean;
   trailMs: number;
 }
@@ -71,6 +82,10 @@ export function createSnowballs(
     onBurst(p);
   };
 
+  /** 터진 내 것이 아직 서버 번호를 기다리는지 */
+  const waiting = (b: Ball, nowMs: number) =>
+    b.id === null && nowMs - b.startedAt <= b.end.t * 1000 + UNCLAIMED_MS;
+
   const turnGap = (a: SnowballPath, b: SnowballPath) =>
     (a.vx - b.vx) ** 2 + (a.vy - b.vy) ** 2 + (a.vz - b.vz) ** 2;
 
@@ -93,6 +108,7 @@ export function createSnowballs(
             match = ball;
         if (match) {
           match.id = id;
+          if (match.burst) balls = balls.filter((b) => b !== match);
           return;
         }
       }
@@ -109,7 +125,7 @@ export function createSnowballs(
       const ball = balls.find((b) => b.id === id);
       if (!ball) return;
       balls = balls.filter((b) => b !== ball);
-      if (!ball.burst) burst({ x, y, z });
+      burst({ x, y, z });
     },
     update(dtMs, nowMs, targets) {
       if (balls.length === 0) {
@@ -132,7 +148,7 @@ export function createSnowballs(
           }
         }
         if (ball.burst) {
-          done ||= flown * 1000 > ball.end.t * 1000 + UNCLAIMED_MS;
+          done ||= !waiting(ball, nowMs);
           continue;
         }
         snowballAt(ball.path, flown, at);
@@ -143,10 +159,7 @@ export function createSnowballs(
           puffs.burst(at.x, at.y, at.z, 1, 0.25, 0.05);
         }
       }
-      if (done)
-        balls = balls.filter(
-          (b) => !b.burst || nowMs - b.startedAt <= b.end.t * 1000 + UNCLAIMED_MS,
-        );
+      if (done) balls = balls.filter((b) => !b.burst || waiting(b, nowMs));
       mesh.count = n;
       mesh.visible = n > 0;
       mesh.instanceMatrix.needsUpdate = true;
