@@ -59,6 +59,9 @@ function firstOverlap(...ranges: readonly Range[]): number | null {
 }
 
 function hitObstacle(a: Point3, b: Point3, o: SnowObstacle): number | null {
+  // 던질 때마다 맵의 소품 수백 개를 훑으니 멀리 있는 것은 먼저 거른다
+  if (Math.max(a.x, b.x) < o.x0 || Math.min(a.x, b.x) > o.x1) return null;
+  if (Math.max(a.z, b.z) < o.z0 || Math.min(a.z, b.z) > o.z1) return null;
   return firstOverlap(
     within(a.x, b.x, o.x0, o.x1),
     within(a.z, b.z, o.z0, o.z1),
