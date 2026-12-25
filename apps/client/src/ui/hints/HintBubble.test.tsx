@@ -74,6 +74,16 @@ describe('처음 안내 말풍선', () => {
     expect(shown()).toBeNull();
   });
 
+  test('화면이 멈춘 동안은 보인 시간으로 치지 않는다', () => {
+    const { unmount } = render(<HintBubble />);
+    // 타이머가 돌지 못한 채 시계만 흐른다
+    vi.setSystemTime(Date.now() + HINT_MS);
+    pass(HINT_READ_MS / 2);
+    expect(shown()).toBe(textOf('firstEnter'));
+    unmount();
+    expect(seen()).toEqual([]);
+  });
+
   test('띄우기 전에 지나간 순간은 버리고, 다음에 그 순간이 오면 띄운다', () => {
     render(<HintBubble />);
     status({ statue: true });

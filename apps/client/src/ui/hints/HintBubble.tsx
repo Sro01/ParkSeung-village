@@ -14,6 +14,9 @@ import { HINTS } from './hints';
 export const HINT_MS = 6000;
 /** 이만큼 보였으면 저절로 내려가도 읽은 것으로 친다 */
 export const HINT_READ_MS = 2000;
+const COUNT_MS = 250;
+// 느린 폰은 마을에 들어온 직후 몇 초씩 멈춘다. 멈춘 화면은 읽지 못하므로 한 번에 이만큼까지만 센다
+const STALL_MS = 500;
 
 function markSeen(id: string): void {
   const { seenHints, set } = usePrefsStore.getState();
@@ -66,12 +69,22 @@ export function HintBubble() {
 
   useEffect(() => {
     if (nextId === null) return;
-    const shownAt = Date.now();
-    const t = setTimeout(() => markSeen(nextId), HINT_MS);
+    let last = Date.now();
+    let shownMs = 0;
+    const count = () => {
+      const now = Date.now();
+      shownMs += Math.min(now - last, STALL_MS);
+      last = now;
+    };
+    const t = setInterval(() => {
+      count();
+      if (shownMs >= HINT_MS) markSeen(nextId);
+    }, COUNT_MS);
     return () => {
-      clearTimeout(t);
+      clearInterval(t);
+      count();
       // 안내가 권한 버튼을 바로 누르는 사람에게 갈 때마다 다시 뜨지 않게
-      if (Date.now() - shownAt >= HINT_READ_MS) markSeen(nextId);
+      if (shownMs >= HINT_READ_MS) markSeen(nextId);
     };
   }, [nextId]);
 
