@@ -1,5 +1,6 @@
 import {
   aimSnowball,
+  canDecorate,
   isWarm,
   stackTarget,
   SNOW_BODY_HEIGHT,
@@ -12,7 +13,6 @@ import {
   groundHeight,
   type MapDef,
   SNOWMAN_REACH_M,
-  type Snowman,
   type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
@@ -123,8 +123,6 @@ const SPEED_TAU_MS = 180;
 const TAG_RANGE_M = 3.5;
 const ME = '';
 const anyone = () => true;
-/** 꾸미기는 2단부터 */
-const decoratable = (s: Snowman) => s.balls.length >= 2;
 
 interface Seen extends AimTarget, SnowTarget {
   id: string;
@@ -214,7 +212,7 @@ export function createSnowPlay(
   /** 꾸밀 수 있는 눈사람. 꾸미던 것은 조금 멀어져도 놓치지 않는다 */
   const reachable = (at: Vec2): string | null => {
     const kept = held && snowmanNear(at, snowmen.list, (s) => s.id === held, SNOWMAN_REACH_M + 0.3);
-    return (kept || snowmanNear(at, snowmen.list, decoratable))?.id ?? null;
+    return (kept || snowmanNear(at, snowmen.list, (s) => canDecorate(s.balls)))?.id ?? null;
   };
 
   const see = (snap: ResidentSnapshot, dt: number) => {

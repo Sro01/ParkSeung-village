@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  canDecorate,
   dropSpot,
   DRY_BODY,
   dryBody,
@@ -32,6 +33,7 @@ import {
   SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
   SNOWMEN_MAX,
+  SNOWMEN_PER_PLAYER,
   type MapDef,
   type ServerMessages,
   type SnowDropRejectReason,
@@ -45,7 +47,6 @@ export const SNOW_TICK_MS = 50;
 /** 눈사람이 바뀐 뒤 저장하기까지. 그 사이의 변경은 한 번에 저장한다 */
 const SAVE_DELAY_MS = 2_000;
 const MAX_SNOW_HITS = 65_535;
-const SNOWMAN_MIN_BALLS_TO_DECORATE = 2;
 // 마지막 이동이 서버에 늦게 닿을 수 있어 닿는 거리에 더해 주는 거리(m)
 const REACH_SLACK = 0.5;
 
@@ -280,12 +281,15 @@ export class SnowController {
       const reject = (reason: SnowDropRejectReason) =>
         this.#port.send(publicId, 'dropRejected', { reason });
       if (player.roll < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
+      const all = [...snowmen.values()];
+      const mine = all.filter((s) => this.#makers.get(s.id)?.[0]?.playerId === maker.playerId);
+      const mineFull = mine.length >= SNOWMEN_PER_PLAYER;
       // 쌓은 눈사람은 저절로 녹지 않는다: 한 사람이 덩이를 계속 놓아 남의 것을 지울 수 있다
       const melting =
-        snowmen.size < SNOWMEN_MAX
-          ? null
-          : [...snowmen.values()].find(({ balls }) => balls.length === 1);
-      if (melting === undefined) return reject('FULL');
+        mineFull || all.length >= SNOWMEN_MAX
+          ? (mineFull ? mine : all).find(({ balls }) => balls.length === 1)
+          : null;
+      if (melting === undefined) return reject(mineFull ? 'MINE_FULL' : 'FULL');
       const spot = dropSpot(this.#map, player, player.ry, player.roll, snowmen.values());
       if (!spot) return reject('NO_SPOT');
       if (melting) this.melt(melting.id);
@@ -306,7 +310,7 @@ export class SnowController {
 
   decorate(player: PlayerState, id: string, look: SnowmanLook): void {
     const snowman = this.reachable(player, id);
-    if (!snowman || snowman.balls.length < SNOWMAN_MIN_BALLS_TO_DECORATE) return;
+    if (!snowman || !canDecorate(snowman.balls)) return;
     Object.assign(snowman, look);
     this.saveSoon();
   }

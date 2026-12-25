@@ -7,16 +7,14 @@ import {
   seatByKey,
   seatsBlockedByCat,
   treatNear,
+  walkSpeed,
   type GuestSpot,
 } from '@psv/game-core';
 import {
-  CHASE_SPEED_FACTOR,
   EMOTES,
   INTERACT_RANGE,
   MAPS,
-  PLAYER_WALK_SPEED,
   PRESET_PHRASES,
-  ROLL_SPEED_FACTOR,
   ROOM_LIGHT_ID,
   groundHeight,
   type BodyPart,
@@ -80,7 +78,7 @@ import {
   stepPlayer,
   turnToward,
   wrapAngle,
-  yawToCat,
+  yawToward,
   wailIntervalMs,
   type FloatSpot,
   type SceneStatus,
@@ -776,10 +774,7 @@ export async function createSandbox(
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
-      const max =
-        PLAYER_WALK_SPEED *
-        (chased ? CHASE_SPEED_FACTOR : 1) *
-        (snow?.rolling ? ROLL_SPEED_FACTOR : 1);
+      const max = walkSpeed(chased, snow?.rolling ?? false);
       stepPlayer(walkMap, pos, dir, max, dt, next);
       snow?.block(pos, next, stands);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
@@ -797,11 +792,11 @@ export async function createSandbox(
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
       } else if (facingFire && map.treats) {
-        const yaw = yawToCat(pos, map.treats.fire);
+        const yaw = yawToward(pos, map.treats.fire);
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingFire = false;
       } else if (facingCat) {
-        const yaw = yawToCat(pos, catShown());
+        const yaw = yawToward(pos, catShown());
         if (yaw !== null) ry = turnToward(ry, yaw, turn);
         if (yaw === null || Math.abs(wrapAngle(yaw - ry)) < 0.02) facingCat = false;
       }

@@ -2,6 +2,7 @@ import {
   CHASE_GIVEUP_MS,
   EVENT_MAP,
   HOUSE_PRICE,
+  MAPS,
   STATUE_DAILY_COIN,
   type MapId,
   type RoomKind,
@@ -30,6 +31,8 @@ export interface Hint {
   event?: boolean;
 }
 
+const snowy = ({ map }: HintContext) => map !== null && MAPS[map].snow !== undefined;
+
 /** 처음 겪는 순간 안내. 말풍선과 설정의 도움말이 이 목록을 그대로 쓰고, 순간이 겹치면 앞의 것부터 뜬다 */
 export const HINTS: readonly Hint[] = [
   {
@@ -52,13 +55,13 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'snowFight',
     text: '‘던지기’를 누르면 가까운 주민에게 눈덩이가 날아가요. 여러 번 맞으면 잠깐 꽁꽁 얼어요',
-    when: ({ map }) => map === EVENT_MAP,
+    when: snowy,
     event: true,
   },
   {
     id: 'snowman',
     text: '‘굴리기’를 누르고 걸으면 눈덩이가 커져요. 다른 눈덩이 곁에서 ‘쌓기’를 누르면 눈사람이 돼요',
-    when: ({ map }) => map === EVENT_MAP,
+    when: snowy,
     event: true,
   },
   {

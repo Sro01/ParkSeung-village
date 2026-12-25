@@ -21,6 +21,7 @@ export const CAT_SPOT_CLEAR_M = 1.2;
 /** 윗단은 바로 아랫단의 이 배를 넘지 않는다 */
 export const STACK_RATIO = 0.85;
 const SNOWMAN_SPACING_M = 0.1;
+const MIN_BALLS_TO_DECORATE = 2;
 
 type Placed = Pick<Snowman, 'x' | 'z' | 'balls'>;
 
@@ -49,6 +50,11 @@ export function stackTarget<T extends Placed>(
 /** 쌓이는 덩이의 반지름: 아랫단보다 작게 줄인다 */
 export function stackedRadius(balls: readonly number[], radius: number): number {
   return Math.min(radius, (balls.at(-1) ?? Infinity) * STACK_RATIO);
+}
+
+/** 꾸밀 수 있을 만큼 쌓았는지 */
+export function canDecorate(balls: { readonly length: number }): boolean {
+  return balls.length >= MIN_BALLS_TO_DECORATE;
 }
 
 /** 그 맵에 눈사람이 서도 되는 자리인지(막힌 칸·맵 밖·포털·스폰·핫초코 앞·따뜻한 자리·씅질이 자리가 아닌지) */
