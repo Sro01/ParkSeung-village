@@ -15,10 +15,10 @@ import { psvUniforms } from './uniforms';
 
 /** 전구마다 다른 위상·주기(3~6초)로 숨쉬듯 밝기만 조금 오간다. 꺼지지 않는다. 움직임을 줄인 기기에서는 psvPulse가 0이다 */
 const BLINK = /* glsl */ `
-uniform float psvPulse[ 1 ];
+uniform vec2 psvPulse;
 float psvBlink( float phase, float seconds ) {
   float speed = mix( 1.05, 2.09, fract( phase * 7.31 ) );
-  return 0.88 + psvPulse[ 0 ] * sin( seconds * speed + phase * 6.2832 );
+  return 0.88 + psvPulse.x * sin( seconds * speed + phase * 6.2832 );
 }
 `;
 
@@ -130,20 +130,23 @@ varying vec2 vAt;
 varying vec3 vTint;
 ${BLINK}
 void main() {
-  vAt = position.xy * 2.0;
+  // 가장자리의 거의 안 보이는 테는 빼고 그려 겹쳐 칠하는 넓이를 반으로 줄인다
+  vAt = position.xy * 2.0 * 0.72;
   vec4 mv = viewMatrix * vec4( spot, 1.0 );
   float far = - mv.z;
   // 멀리서는 한두 픽셀로 줄어 사라지지 않게 조금 키우고, 그만큼 옅게 한다
   float grown = max( size, far * 0.007 );
   // 카메라 바로 앞의 전구 번짐은 화면을 덮으므로 없앤다. 번짐을 끈 단계에서는 크기도 0이라 그리는 픽셀이 없다
-  grown *= smoothstep( 1.5, 3.4, far ) * step( 0.001, psvAir.x );
-  mv.xy += position.xy * 2.0 * grown;
+  // psvPulse.y = 번짐을 그리는 거리(m). 끝으로 갈수록 옅어져 다가갈 때 갑자기 켜지지 않는다
+  float reach = 1.0 - smoothstep( psvPulse.y * 0.45, psvPulse.y, far );
+  grown *= smoothstep( 1.5, 3.4, far ) * step( 0.001, psvAir.x * reach );
+  mv.xy += position.xy * 2.0 * 0.72 * grown;
   // 빛나는 면 자신에게 반쯤 파묻히지 않게 카메라 쪽으로 당긴다
   mv.xyz -= normalize( mv.xyz ) * min( size * 0.6, 0.5 );
   gl_Position = projectionMatrix * mv;
   // 늘 켜진 것(네온 글자·창문)은 크기가 커서 같은 세기면 글자가 뭉개진다
   float shown = psvAir.x * ( tint.a < 0.0 ? 0.55 : psvBlink( tint.a, psvWorld.x ) );
-  vTint = tint.rgb * shown * ( size / max( size, far * 0.007 ) ) * ( 1.0 - smoothstep( 14.0, 60.0, far ) * 0.85 );
+  vTint = tint.rgb * shown * ( size / max( size, far * 0.007 ) ) * ( 1.0 - smoothstep( 14.0, 60.0, far ) * 0.85 ) * reach;
 }
 `;
 
@@ -152,16 +155,34 @@ varying vec2 vAt;
 varying vec3 vTint;
 void main() {
   float k = max( 0.0, 1.0 - length( vAt ) );
-  gl_FragColor = vec4( vTint * ( k * k * k * 0.75 + k * k * 0.12 ), 1.0 );
+  gl_FragColor = vec4( vTint * max( 0.0, k * k * k * 0.75 + k * k * 0.12 - 0.0259 ), 1.0 );
 }
 `;
 
 /** 번짐이 겹치는 것으로 볼 한 칸(m) */
 const CROWD_M = 0.5;
+const CROWD_MAX = 3;
 
 /** 빛 번짐 전부를 한 번의 드로우콜로 그린다. 자리가 없으면 null */
-export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
-  if (spots.length === 0) return null;
+export function createHalos(all: readonly GlowSpot[]): Mesh | null {
+  if (all.length === 0) return null;
+  // 전구가 빽빽한 곳(순록 머리)은 번짐이 겹쳐 하얗게 타고 여러 번 덧칠하게 된다.
+  // 한 칸에 몇 개만 골라 그리고, 고른 것끼리 세기를 나눠 갖는다
+  const cells = new Map<string, GlowSpot[]>();
+  for (const s of all) {
+    const key = [s.x, s.y, s.z].map((v) => Math.floor(v / CROWD_M)).join();
+    const list = cells.get(key);
+    if (list) list.push(s);
+    else cells.set(key, [s]);
+  }
+  const shares: number[] = [];
+  const spots = [...cells.values()].flatMap((list) => {
+    const count = Math.min(list.length, CROWD_MAX);
+    return Array.from({ length: count }, (_, i) => {
+      shares.push(Math.min(1, 1.3 / count));
+      return list[Math.floor((i * list.length) / count)] as GlowSpot;
+    });
+  });
   const quad = new PlaneGeometry(1, 1);
   const g = new InstancedBufferGeometry();
   g.setIndex(quad.index);
@@ -169,13 +190,9 @@ export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
   const at = new Float32Array(spots.length * 3);
   const tint = new Float32Array(spots.length * 4);
   const size = new Float32Array(spots.length);
-  // 전구가 빽빽한 곳(순록 머리)은 번짐이 겹쳐 하얗게 타므로, 한 칸에 모인 수만큼 나눠 갖는다
-  const crowd = new Map<string, number>();
-  const cell = (s: GlowSpot) => [s.x, s.y, s.z].map((v) => Math.floor(v / CROWD_M)).join();
-  for (const s of spots) crowd.set(cell(s), (crowd.get(cell(s)) ?? 0) + 1);
   spots.forEach((s, i) => {
     at.set([s.x, s.y, s.z], i * 3);
-    const share = Math.min(1, 1.3 / (crowd.get(cell(s)) ?? 1));
+    const share = shares[i] ?? 1;
     const [r = 0, g = 0, b = 0] = [s.r, s.g, s.b].map((v) => Math.sqrt(v) * share);
     tint.set([r, g, b, s.phase], i * 4);
     size[i] = Math.min(0.8, 0.16 + s.radius * 2.1);

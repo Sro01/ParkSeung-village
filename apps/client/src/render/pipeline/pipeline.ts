@@ -264,6 +264,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     setQuality(tier) {
       level = TIER_LEVEL[tier];
       values.shadow[2] = level;
+      values.pulse[1] = level > 1 ? 90 : 36;
     },
     async prepare(scene, camera) {
       await renderer.compileAsync(scene, camera);
