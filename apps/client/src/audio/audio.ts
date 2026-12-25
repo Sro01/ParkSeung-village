@@ -112,7 +112,7 @@ interface BgmTrack {
 const bgmTracks = new Map<BgmId, BgmTrack>();
 let bgmWanted: BgmId | null = null;
 let bgmLoad: AbortController | null = null;
-/** 맵 전용 곡을 받지 못했다. 다시 고를 때까지 village로 버틴다 */
+/** 맵 전용 곡을 받지 못했다. 다시 고를 때까지 다시 받지 않는다 */
 let bgmFailed = false;
 let unlocked = false;
 let listener: Vec = { x: 0, z: 0 };
@@ -213,17 +213,21 @@ function loadBgm(c: AudioContext, out: GainNode, id: BgmId): void {
     });
 }
 
+function rampBgm(c: AudioContext, track: BgmTrack, to: number): void {
+  const level = track.gain.gain;
+  const from = level.value;
+  level.cancelScheduledValues(c.currentTime);
+  level.setValueAtTime(from, c.currentTime);
+  level.linearRampToValueAtTime(to, c.currentTime + BGM_FADE_SEC);
+}
+
 /** 곡 하나만 남기고 나머지는 줄인 뒤 멈춘다 */
 function crossfadeTo(c: AudioContext, id: BgmId | null): void {
   for (const [trackId, track] of bgmTracks) {
     const on = trackId === id;
     if (track.on === on) continue;
     track.on = on;
-    const level = track.gain.gain;
-    const from = level.value;
-    level.cancelScheduledValues(c.currentTime);
-    level.setValueAtTime(from, c.currentTime);
-    level.linearRampToValueAtTime(on ? 1 : 0, c.currentTime + BGM_FADE_SEC);
+    rampBgm(c, track, on ? 1 : 0);
     clearTimeout(track.stopTimer);
     if (on) continue;
     track.stopTimer = setTimeout(() => {
@@ -233,31 +237,38 @@ function crossfadeTo(c: AudioContext, id: BgmId | null): void {
   }
 }
 
-const bgmTarget = (): BgmId | null => (bgmFailed ? 'village' : bgmWanted);
+/** 지금 나와야 할 곡. 맵 전용 곡을 받는 중이거나 받지 못했으면 village로 버틴다 */
+const bgmTarget = (): BgmId | null =>
+  bgmWanted && !bgmTracks.has(bgmWanted) ? 'village' : bgmWanted;
 
 /** 지금 나와야 할 곡을 튼다. 앞 곡은 새 곡이 실제로 나오기 시작해야 줄인다(iOS가 첫 재생을 막으면 다음 터치에 다시 온다) */
 function syncBgm(): void {
-  const id = bgmTarget();
-  if (!id || !unlocked || document.hidden) return;
+  if (!bgmWanted || !unlocked || document.hidden) return;
   const c = getCtx();
   if (!c || !master) return;
   if (c.state !== 'running') void c.resume().catch(() => undefined);
-  if (!bgmTracks.has(id)) {
-    if (id !== 'village') {
-      loadBgm(c, master, id);
-      return;
-    }
-    addBgmTrack(c, master, id, BGM_URLS[id]);
-  }
+  if (bgmWanted !== 'village' && !bgmTracks.has(bgmWanted) && !bgmFailed)
+    loadBgm(c, master, bgmWanted);
+  const id = bgmTarget();
+  if (!id) return;
+  if (!bgmTracks.has(id)) addBgmTrack(c, master, id, BGM_URLS[id]);
   const track = bgmTracks.get(id);
   if (!track) return;
   if (track.on && !track.el.paused) {
     crossfadeTo(c, id);
     return;
   }
+  // 줄어들던 곡으로 돌아왔으면 play()의 답을 기다리는 사이에 멈추거나 버려지지 않게 한다
+  clearTimeout(track.stopTimer);
+  track.on = null;
   track.el.play().then(
     () => {
       if (bgmTarget() === id) crossfadeTo(c, id);
+      // 답을 기다리는 사이 목표가 바뀌었어도 새 곡이 아직 못 나왔으면(iOS 재생 막힘) 이 곡으로 버틴다
+      else if (track.on === null && ![...bgmTracks.values()].some((t) => t.on)) {
+        track.on = true;
+        rampBgm(c, track, 1);
+      }
     },
     () => undefined,
   );
