@@ -59,6 +59,8 @@ export interface SnowRoomPort {
   bodyOf(player: PlayerState): Vec2;
   /** 앉아 있거나(맨바닥 포함) 씅질이를 데리고 있는지 */
   settled(player: PlayerState): boolean;
+  /** 던지거나 굴리거나 얼어서 손에 든 것을 놓을 때 */
+  handsTaken(publicId: string): void;
   broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
 }
 
@@ -131,6 +133,7 @@ export class SnowController {
       end: flightEnd(this.#map, this.#obstacles, at, path),
     };
     this.#balls.push(ball);
+    this.#port.handsTaken(publicId);
     this.#port.broadcast('snowThrown', { id: ball.id, from: publicId, ...path });
     this.wake();
   }
@@ -188,7 +191,10 @@ export class SnowController {
     this.setBody(publicId, body, now);
     const thrower = this.#port.state.players.get(fromId);
     if (thrower && thrower.snowHits < MAX_SNOW_HITS) thrower.snowHits += 1;
-    if (player.frozen) this.stopRolling(player);
+    if (player.frozen) {
+      this.stopRolling(player);
+      this.#port.handsTaken(publicId);
+    }
     return player.frozen;
   }
 
@@ -230,8 +236,9 @@ export class SnowController {
   // ---- 눈사람 ----
 
   startRolling(player: PlayerState): void {
-    if (this.handsFree(player) && !player.chased && player.roll === 0)
-      player.roll = ROLL_MIN_RADIUS;
+    if (!this.handsFree(player) || player.chased || player.roll !== 0) return;
+    player.roll = ROLL_MIN_RADIUS;
+    this.#port.handsTaken(player.id);
   }
 
   /** 앉거나 쫓기거나 씅질이를 데려가거나 얼면 굴리던 덩이는 사라진다 */
@@ -242,9 +249,13 @@ export class SnowController {
   /** 서버가 받아들인 이동만큼 덩이가 커지고, 따뜻한 자리에 들어가면 몸의 눈이 녹는다 */
   moved(publicId: string, player: PlayerState, walkedM: number): void {
     if (player.roll > 0) player.roll = rolledRadius(player.roll, walkedM);
+    if (player.snowed > 0 && isWarm(this.#map, player)) this.dry(publicId);
+  }
+
+  /** 몸에 쌓인 눈을 녹인다 */
+  dry(publicId: string): void {
     const body = this.#bodies.get(publicId);
-    if (body && player.snowed > 0 && isWarm(this.#map, player))
-      this.setBody(publicId, dryBody(body), this.#port.now());
+    if (body) this.setBody(publicId, dryBody(body), this.#port.now());
   }
 
   /** 앞에 놓거나 곁의 눈사람에 쌓는다. 놓을 곳이 없으면 계속 굴린다 */

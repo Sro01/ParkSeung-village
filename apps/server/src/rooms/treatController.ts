@@ -18,7 +18,7 @@ export interface TreatRoomPort {
   bodyOf(player: PlayerState): Vec2;
   broadcast(type: 'treatEaten', message: ServerMessages['treatEaten']): void;
   /** 핫초코 첫 모금(몸에 쌓인 눈이 녹는다) */
-  onFirstSip?(publicId: string): void;
+  onFirstSip(publicId: string): void;
 }
 
 /** 방 하나의 마시멜로·핫초코. 손에 든 것은 PlayerState의 treat·treatLevel에 쓴다 */
@@ -61,7 +61,7 @@ export class TreatController {
     const kind = player.treat as TreatKind;
     const level = player.treatLevel;
     this.#port.broadcast('treatEaten', { from: publicId, kind, level });
-    if (kind === 'cocoa' && level === COCOA_SIPS) this.#port.onFirstSip?.(publicId);
+    if (kind === 'cocoa' && level === COCOA_SIPS) this.#port.onFirstSip(publicId);
     const left = afterBite(kind, level);
     if (left === null) this.stow(publicId);
     else player.treatLevel = left;

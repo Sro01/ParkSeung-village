@@ -368,6 +368,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         now: () => this.now(),
         bodyOf: (player) => this.seatOf(player) ?? player,
         broadcast: (type, message) => this.broadcast(type, message),
+        onFirstSip: (publicId) => this.snow?.dry(publicId),
       },
       MAPS[this.mapId].treats,
       REACH_SLACK,
@@ -499,6 +500,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         autoTick: () => this.autoTick,
         bodyOf: (player) => this.seatOf(player) ?? player,
         settled: (player) => this.isSettled(player),
+        handsTaken: (publicId) => this.treats.stow(publicId),
         broadcast: (type, message) => {
           this.broadcast(type, message);
         },
