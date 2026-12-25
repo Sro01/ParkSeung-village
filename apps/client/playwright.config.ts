@@ -8,6 +8,9 @@ const baseURL = `http://localhost:${port}`;
 const serverPort = Number(process.env.E2E_SERVER_PORT ?? 2571);
 const serverURL = `http://localhost:${serverPort}`;
 
+// 이벤트가 끝난 뒤에 돌려도 크리스마스 마을이 열려 있게
+const xmasEndsAt = '2099-01-01T00:00:00+09:00';
+
 const phoneLandscape = {
   viewport: { width: 844, height: 390 },
   hasTouch: true,
@@ -38,7 +41,11 @@ export default defineConfig({
       url: baseURL,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { VITE_SERVER_URL: serverURL, VITE_CACHE_DIR: `node_modules/.vite-e2e-${port}` },
+      env: {
+        VITE_SERVER_URL: serverURL,
+        VITE_CACHE_DIR: `node_modules/.vite-e2e-${port}`,
+        VITE_XMAS_ENDS_AT: xmasEndsAt,
+      },
     },
     {
       command: 'pnpm --filter @psv/server exec tsx src/index.ts',
@@ -47,6 +54,7 @@ export default defineConfig({
       timeout: 60_000,
       env: {
         PORT: String(serverPort),
+        XMAS_ENDS_AT: xmasEndsAt,
         DB_PATH: join(tmpdir(), `psv-e2e-${serverPort}`, 'e2e.sqlite'),
       },
     },
