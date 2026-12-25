@@ -239,7 +239,8 @@ export async function createSandbox(
   const rig = createFollowCamera(camera, {
     distance: zoom.distance,
     height: zoom.height,
-    pitch: 0.32,
+    // 크리스마스 마을은 고개를 들어 트리 꼭대기 별까지 담는다
+    pitch: map.id === 'xmas' ? 0.17 : 0.32,
     yaw: START_YAW[map.id],
   });
 
