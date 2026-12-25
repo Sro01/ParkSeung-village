@@ -1,7 +1,7 @@
 import { defineServer } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
-import { SNOWMAN_KEEP_CLEAR_M } from '@psv/game-core';
+import { isWarm, mapSeats, SNOWMAN_KEEP_CLEAR_M } from '@psv/game-core';
 import {
   createProgress,
   DEFAULT_OUTFIT,
@@ -301,6 +301,31 @@ describe('눈싸움', () => {
     expect(a.hits[2]?.target).toBe(b.client.sessionId);
     expect([b.me.snowed, a.me.snowHits]).toEqual([0, 0]);
     expect(a.thrown.every((t) => t.from === a.client.sessionId)).toBe(true);
+  });
+
+  test('앉으면 굴리던 덩이를 놓치고, 앉은 채로는 맞아도 쌓이지 않고 던지지 못한다. 언 채로는 못 앉는다', async () => {
+    const { a, b, clock } = await duel();
+    const seat = mapSeats(map).find((s) => !isWarm(map, s))!;
+    const front = (d: number) => ({
+      x: seat.x + Math.sin(seat.ry) * d,
+      z: seat.z + Math.cos(seat.ry) * d,
+    });
+    place(b.me, front(1.2));
+    b.me.frozen = true;
+    await send(b, clock, 'seat', { seat: seat.key });
+    expect(b.me.seat).toBe('');
+    b.me.frozen = false;
+    b.me.roll = 0.4;
+    await send(b, clock, 'seat', { seat: seat.key });
+    expect([b.me.seat, b.me.roll]).toEqual([seat.key, 0]);
+
+    place(a.me, front(3));
+    await send(b, clock, 'throwSnow', { ry: 0, lift: 0 });
+    await send(a, clock, 'throwSnow', { ry: seat.ry - Math.PI, lift: 0 });
+    clock.skip(400);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(1));
+    expect(a.hits[0]?.target).toBe(b.client.sessionId);
+    expect([b.me.snowed, a.me.snowHits, a.thrown.length]).toEqual([0, 0, 1]);
   });
 
   test('따뜻한 자리에 걸어 들어가면 몸의 눈이 녹는다', async () => {

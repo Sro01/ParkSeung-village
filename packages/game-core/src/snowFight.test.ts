@@ -1,4 +1,6 @@
 import {
+  MAPS,
+  PROP_FOOTPRINTS,
   SNOW_FREEZE_MS,
   SNOW_HIT_WINDOW_MS,
   SNOW_IMMUNE_MS,
@@ -86,6 +88,32 @@ describe('눈덩이가 터지는 곳', () => {
     expect(land(map, 0, close)).toMatchObject({ t: 0, at: { z: 6 } });
     const back = land(map, 0, { x: 15.5, z: 6 }, Math.PI);
     expect(back.t).toBeGreaterThan(0.3);
+  });
+
+  test('크리스마스 마을의 눈 요새: 바로 뒤에서 던지면 낮은 벽은 넘고 높은 벽은 막힌다', () => {
+    const map = MAPS.xmas;
+    const obstacles = snowObstacles(map);
+    /** 벽 앞면에서 gap만큼 떨어져 벽 쪽으로 던져, 벽 가운데를 얼마나 지나갔는지(m) */
+    const past = (wall: MapProp, side: 1 | -1, gap: number): number => {
+      const dir = { x: Math.sin(wall.rotY) * side, z: Math.cos(wall.rotY) * side };
+      const back = PROP_FOOTPRINTS[wall.kind].d / 2 + gap;
+      const body = { x: wall.at.x - dir.x * back, z: wall.at.z - dir.z * back };
+      const path = throwPath({ ...body, y: 0 }, Math.atan2(dir.x, dir.z), 0);
+      const { at } = flightEnd(map, obstacles, body, path);
+      return (at.x - wall.at.x) * dir.x + (at.z - wall.at.z) * dir.z;
+    };
+    const walls = (kind: string) => map.props.filter((p) => p.kind === kind);
+    expect(walls('snow_wall_low').length).toBeGreaterThan(0);
+    expect(walls('snow_wall_high').length).toBeGreaterThan(0);
+    for (const side of [1, -1] as const) {
+      for (const wall of walls('snow_wall_low')) {
+        expect(past(wall, side, 0.5)).toBeGreaterThan(0.5);
+        // 멀리서 곧게 던지면 앞면이나 윗면 앞쪽에 걸린다
+        expect(past(wall, side, 3.5)).toBeLessThan(0);
+      }
+      for (const wall of walls('snow_wall_high'))
+        expect(past(wall, side, 0.5)).toBeCloseTo(-0.5, 5);
+    }
   });
 
   test('맵 밖으로는 나가지 않는다', () => {
