@@ -24,7 +24,7 @@ function center(map: MapDef, cx: number, cz: number): Vec2 {
 }
 
 /** 선분이 지나는 칸을 모두 훑는다(정확히 모서리를 지나면 양옆 칸도 통행 가능해야 한다). */
-function rayClear(map: MapDef, ax: number, az: number, bx: number, bz: number): boolean {
+export function rayClear(map: MapDef, ax: number, az: number, bx: number, bz: number): boolean {
   const s = map.cellSize;
   let cx = Math.floor(ax / s);
   let cz = Math.floor(az / s);
