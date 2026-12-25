@@ -1,8 +1,16 @@
-import { CHASE_GIVEUP_MS, HOUSE_PRICE, STATUE_DAILY_COIN, type RoomKind } from '@psv/shared';
+import {
+  CHASE_GIVEUP_MS,
+  EVENT_MAP,
+  HOUSE_PRICE,
+  STATUE_DAILY_COIN,
+  type MapId,
+  type RoomKind,
+} from '@psv/shared';
 import type { SceneStatus } from '@/store/catFlow';
 
 export interface HintContext {
   kind: RoomKind;
+  map: MapId | null;
   status: SceneStatus;
   /** 마이룸 안이면 내 집인지, 밖이면 null */
   home: boolean | null;
@@ -18,6 +26,8 @@ export interface Hint {
   when(ctx: HintContext): boolean;
   /** 떠 있는 다른 안내를 밀어내고 먼저 뜬다 */
   urgent?: boolean;
+  /** 이벤트가 끝나면 도움말에서도 뺀다 */
+  event?: boolean;
 }
 
 /** 처음 겪는 순간 안내. 말풍선과 설정의 도움말이 이 목록을 그대로 쓰고, 순간이 겹치면 앞의 것부터 뜬다 */
@@ -40,6 +50,18 @@ export const HINTS: readonly Hint[] = [
     urgent: true,
   },
   {
+    id: 'snowFight',
+    text: '‘던지기’를 누르면 가까운 주민에게 눈덩이가 날아가요. 여러 번 맞으면 잠깐 꽁꽁 얼어요',
+    when: ({ map }) => map === EVENT_MAP,
+    event: true,
+  },
+  {
+    id: 'snowman',
+    text: '‘굴리기’를 누르고 걸으면 눈덩이가 커져요. 다른 눈덩이 곁에서 ‘쌓기’를 누르면 눈사람이 돼요',
+    when: ({ map }) => map === EVENT_MAP,
+    event: true,
+  },
+  {
     id: 'statue',
     text: `광장의 이장님 석상에서 ‘씅코인 받기’를 누르면 매일 씅코인 ${STATUE_DAILY_COIN}개를 받아요`,
     when: ({ status }) => status.statue,
@@ -52,13 +74,14 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'friendVillage',
     text: '왼쪽 위 ‘우리 마을’ 칩을 누르면 마을이 얼마나 꾸며졌는지 볼 수 있어요',
-    when: ({ kind, home }) => kind === 'friend' && home === null,
+    // 이벤트 맵에는 그 칩도 집도 없다
+    when: ({ kind, map, home }) => kind === 'friend' && home === null && map !== EVENT_MAP,
   },
   {
     id: 'houseDoor',
     text: `빈집 문 앞에 가면 씅코인 ${HOUSE_PRICE}개로 내 집을 살 수 있어요. 문패가 걸린 집은 이웃집이라 놀러 갈 수 있어요`,
     // 빈집에는 표시가 없어 문 앞에 가 보기 전에 알린다
-    when: ({ kind, home }) => kind === 'friend' && home === null,
+    when: ({ kind, map, home }) => kind === 'friend' && home === null && map !== EVENT_MAP,
   },
   {
     id: 'homeEnter',

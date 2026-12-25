@@ -9,6 +9,7 @@ import {
 import { Copy, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { getAudioSettings, setAudioSettings } from '@/audio/audio';
+import { useXmasOpen } from '@/platform/xmasEvent';
 import { issueTransferCode, useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
 import { GameButton } from '@/ui/components/GameButton';
@@ -247,12 +248,13 @@ function HomeScreenGuide() {
 
 /** 마을에서 한 번씩 뜨는 안내를 다시 본다 */
 function HelpList() {
+  const eventOpen = useXmasOpen();
   return (
     <ul
       aria-label="도움말"
       className="flex max-h-60 touch-pan-y flex-col gap-1.5 overflow-y-auto overscroll-contain"
     >
-      {HINTS.map((h) => (
+      {HINTS.filter((h) => eventOpen || !h.event).map((h) => (
         <li
           key={h.id}
           className="rounded-ui border border-line px-3 py-1.5 text-body font-medium break-keep"

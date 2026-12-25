@@ -19,6 +19,9 @@ const status = (patch: Partial<SceneStatus>) =>
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const tap = () => act(() => screen.getByRole('button').click());
 
+const eventOpen = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/platform/xmasEvent', () => ({ useXmasOpen: eventOpen, xmasOpen: eventOpen }));
+
 describe('처음 안내 말풍선', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -33,7 +36,7 @@ describe('처음 안내 말풍선', () => {
       villageOpen: false,
       floats: [],
     });
-    useRoomStore.setState({ status: 'connected', kind: 'public' });
+    useRoomStore.setState({ status: 'connected', kind: 'public', mapId: 'parkseung' });
     useHomeStore.setState({ room: null });
     useSessionStore.setState({ settingsOpen: false });
   });
@@ -181,6 +184,17 @@ describe('처음 안내 말풍선', () => {
     tap();
     status({ entrance: 'flee366' });
     expect(shown()).toBe(textOf('minigameGate'));
+  });
+
+  test('크리스마스 마을에서는 눈싸움·눈사람을 알리고, 거기 없는 마을 칩·집 이야기는 하지 않는다', () => {
+    useRoomStore.setState({ kind: 'friend', mapId: 'xmas' });
+    render(<HintBubble />);
+    tap();
+    expect(shown()).toBe(textOf('snowFight'));
+    tap();
+    expect(shown()).toBe(textOf('snowman'));
+    tap();
+    expect(shown()).toBeNull();
   });
 
   test('집을 살 수 있다는 안내는 친구 마을에 들어가면 문 앞에 가지 않아도 뜬다', () => {

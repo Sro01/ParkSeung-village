@@ -1,4 +1,4 @@
-import type { MapDef, MinigameId, PortalMap, SurfaceKind, Vec2, MapId } from '@psv/shared';
+import type { MapDef, MapId, MinigameId, PortalMap, SurfaceKind, Vec2 } from '@psv/shared';
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import { useSandboxHud } from '@/store/hud';
 import { cn } from '@/ui/cn';
@@ -21,11 +21,15 @@ const SURFACE_COLORS: Record<SurfaceKind, string> = {
   slope: '#7a9c6c',
   parking: '#575e76',
   snow: '#e6eef8',
-  snowPath: '#cbd8e6',
+  snowPath: '#b4c7dd',
   ice: '#a9d3ee',
 };
 const BASE_COLOR = '#5f9a63';
 const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';
+// 소품이 빽빽한 눈밭에서 어두운 칸이 길과 표시를 덮지 않게 옅게 칠한다
+const SNOW_BLOCKED_COLOR = 'rgba(62, 92, 138, 0.38)';
+const TREE_COLOR = '#1f8a57';
+const FIRE_COLOR = '#ff8a2b';
 const OUTLINE = 'rgba(18, 22, 36, 0.9)';
 const ENTRANCE_COLOR = '#ffc93c';
 const PORTAL_COLOR = '#b9a4ff';
@@ -117,7 +121,7 @@ function backgroundFor(map: MapDef): HTMLCanvasElement | null {
     ctx.fillStyle = SURFACE_COLORS[s.kind];
     ctx.fillRect(s.min.x * c, s.min.z * c, (s.max.x - s.min.x) * c, (s.max.z - s.min.z) * c);
   }
-  ctx.fillStyle = BLOCKED_COLOR;
+  ctx.fillStyle = map.snow ? SNOW_BLOCKED_COLOR : BLOCKED_COLOR;
   map.blocked.forEach((row, cz) => {
     for (let cx = 0; cx < row.length; cx++) if (row[cx] === '#') ctx.fillRect(cx, cz, 1, 1);
   });
@@ -168,6 +172,24 @@ export function Minimap({ map, portals, className, ref }: MinimapProps) {
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.5;
     const unit = expanded ? 1.6 : 1;
+
+    const tree = map.props.find((p) => p.kind === 'xmas_tree');
+    if (tree) {
+      const p = toMinimap(t, tree.at);
+      const r = 6 * unit;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - r);
+      ctx.lineTo(p.x + r * 0.8, p.y + r * 0.7);
+      ctx.lineTo(p.x - r * 0.8, p.y + r * 0.7);
+      ctx.closePath();
+      ctx.fillStyle = TREE_COLOR;
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (map.treats) {
+      const p = toMinimap(t, map.treats.fire);
+      dot(ctx, p.x, p.y, 3 * unit, FIRE_COLOR);
+    }
 
     for (const m of minimapMarkers(map, portals)) {
       const p = toMinimap(t, m.at);

@@ -47,6 +47,7 @@ function usePaused(): boolean {
  */
 export function HintBubble() {
   const kind = useRoomStore((s) => s.kind);
+  const map = useRoomStore((s) => s.mapId);
   const status = useCatStore((s) => s.status);
   const home = useHomeStore((s) => s.room?.mine ?? null);
   const sittable = useSandboxHud((s) => s.floats.some((f) => f.kind === 'sit' || f.kind === 'lie'));
@@ -58,7 +59,7 @@ export function HintBubble() {
   const due =
     paused || !kind
       ? []
-      : HINTS.filter((h) => !seen.includes(h.id) && h.when({ kind, status, home, sittable }));
+      : HINTS.filter((h) => !seen.includes(h.id) && h.when({ kind, map, status, home, sittable }));
   const held = shownId !== null && !seen.includes(shownId) ? shownId : null;
   const nextId = paused ? null : (due.find((h) => h.urgent)?.id ?? held ?? due[0]?.id ?? null);
   if (nextId !== shownId) setShownId(nextId);
