@@ -195,6 +195,7 @@ describe('실제 모델로 잰 가림', () => {
   });
 });
 
+// 모든 맵의 모든 자리를 훑어 오래 걸린다
 it('두 맵 어디에 서서 어느 쪽으로 멀리 당겨도 한 번에 가리는 소품이 유령 상한을 넘지 않는다', () => {
   let most = 0;
   for (const m of Object.values(MAPS)) {
@@ -219,4 +220,4 @@ it('두 맵 어디에 서서 어느 쪽으로 멀리 당겨도 한 번에 가리
   }
   expect(most).toBeGreaterThan(1);
   expect(most).toBeLessThanOrEqual(MAX_GHOSTS);
-});
+}, 20_000);
