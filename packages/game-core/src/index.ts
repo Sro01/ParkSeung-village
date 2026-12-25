@@ -14,5 +14,6 @@ export * from './houses';
 export * from './seats';
 export { guestSpotByKey, guestSpots, type GuestSpot } from './guestSpots';
 export * from './snacks';
+export * from './snow';
 export { findPath } from './pathfinding';
 export * from './cat/brain';

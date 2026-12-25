@@ -158,6 +158,7 @@ const SPEED_TAU_MS = 120;
 const START_YAW: Readonly<Record<MapId, number>> = {
   parkseung: -Math.PI / 2,
   dong101: 0,
+  xmas: 0,
   myroom: 0,
 };
 // 방이 좁아 마을만큼 멀어지면 벽 밖에서 보게 된다(저장된 줌은 그대로 둔다)

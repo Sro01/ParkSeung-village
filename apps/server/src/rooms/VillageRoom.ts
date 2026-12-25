@@ -30,6 +30,8 @@ import {
   ROOM_CLOSE_REPLACED,
   ROOM_JOIN_ERRORS,
   ROOM_LIGHT_ID,
+  SNOWBALL_MAX,
+  SNOWBALL_REFILL_MS,
   VILLAGE_CODE_LENGTH,
   type BodyPart,
   type Gender,
@@ -115,11 +117,17 @@ const RATES: Record<MessageType, RateRule> = {
   seat: { burst: 5, perSec: 3 },
   switchLight: { burst: 5, perSec: 3 },
   claimHouse: { burst: 3, perSec: 1 },
+  throwSnow: { burst: SNOWBALL_MAX, perSec: 1000 / SNOWBALL_REFILL_MS },
+  rollSnow: { burst: 3, perSec: 2 },
+  dropSnow: { burst: 3, perSec: 2 },
+  decorateSnowman: { burst: 5, perSec: 3 },
+  removeSnowman: { burst: 3, perSec: 1 },
 };
 
 const MAP_LABELS: Record<Exclude<MapId, 'myroom'>, string> = {
   parkseung: '박승마을',
   dong101: '101동',
+  xmas: '크리스마스 마을',
 };
 
 /** onAuth에서 검증을 마친 입장 정보. client.auth로 onJoin에 넘어간다(상태에 싣지 않는다). */

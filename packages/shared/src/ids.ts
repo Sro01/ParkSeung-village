@@ -1,7 +1,7 @@
 export const GENDERS = ['male', 'female'] as const;
 export type Gender = (typeof GENDERS)[number];
 
-export const MAP_IDS = ['parkseung', 'dong101', 'myroom'] as const;
+export const MAP_IDS = ['parkseung', 'dong101', 'myroom', 'xmas'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 
 export const ROOM_KINDS = ['public', 'friend'] as const;

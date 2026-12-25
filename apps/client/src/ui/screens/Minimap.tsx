@@ -20,6 +20,9 @@ const SURFACE_COLORS: Record<SurfaceKind, string> = {
   dirt: '#957f5d',
   slope: '#7a9c6c',
   parking: '#575e76',
+  snow: '#e6eef8',
+  snowPath: '#cbd8e6',
+  ice: '#a9d3ee',
 };
 const BASE_COLOR = '#5f9a63';
 const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';

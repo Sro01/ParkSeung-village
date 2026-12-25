@@ -11,6 +11,7 @@ import {
   PROP_FOOTPRINTS,
   STATUE_RADIUS,
   VILLAGE_DECORATIONS,
+  XMAS_PROP_KINDS,
   cellOf,
   groundHeight,
   isWalkable,
@@ -22,6 +23,7 @@ const PROP_KINDS_BY_MAP: Record<MapId, readonly PropKind[]> = {
   parkseung: PARKSEUNG_PROP_KINDS,
   dong101: DONG101_PROP_KINDS,
   myroom: [],
+  xmas: XMAS_PROP_KINDS,
 };
 
 const NEIGHBORS = [

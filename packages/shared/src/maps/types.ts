@@ -53,8 +53,11 @@ export const DONG101_PROP_KINDS = [
 ] as const;
 export type Dong101PropKind = (typeof DONG101_PROP_KINDS)[number];
 
+export const XMAS_PROP_KINDS = ['bench', 'fence'] as const;
+export type XmasPropKind = (typeof XMAS_PROP_KINDS)[number];
+
 /** 3D 소품 glb의 노드 이름과 1:1. */
-export type PropKind = ParkseungPropKind | Dong101PropKind;
+export type PropKind = ParkseungPropKind | Dong101PropKind | XmasPropKind;
 
 /**
  * 소품 크기(m). w는 모델 로컬 X(좌우), d는 로컬 Z(앞뒤), h는 높이. 원점은 바닥 중앙(맵에서 y = groundHeight(map, at)), 앞면은 로컬 +Z.
@@ -228,6 +231,9 @@ export const SURFACE_KINDS = [
   'dirt',
   'slope',
   'parking',
+  'snow',
+  'snowPath',
+  'ice',
 ] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
@@ -281,8 +287,11 @@ export interface MapDef {
     to: PortalMap;
     at: Vec2;
     /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
+    /** 이벤트 동안에만 열리는 포털. 반전 여부와는 무관하다 */ event?: true;
   }[];
   /** 분양하는 집. 인덱스 = 집 번호. 없는 맵은 [] */
   houses: readonly HouseDef[];
+  /** 눈 놀이(눈싸움·눈사람)를 하는 맵만. warm = 눈덩이에 맞지 않는 따뜻한 자리 */
+  snow?: { warm: readonly { at: Vec2; radius: number }[] };
   surfaces: readonly Surface[];
 }

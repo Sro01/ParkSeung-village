@@ -10,6 +10,7 @@ import type { ExclusiveInteractionId } from './interactions';
 import { homeLayoutSchema } from './furniture';
 import { homeStyleSchema } from './homeStyle';
 import { MAPS } from './maps';
+import { snowmanLookSchema } from './snow';
 import { EMOTES, PRESET_PHRASES } from './social';
 import { OUTFIT_ITEMS } from './wardrobe';
 import type { Outfit, OutfitSlot } from './wardrobe';
@@ -33,6 +34,8 @@ export const ROOM_JOIN_ERRORS = {
   NOT_REVEALED: { code: 403, message: 'NOT_REVEALED' },
   /** 친구 마을 정원(FRIEND_CAPACITY)이 찼다. 같은 마을이 두 방으로 갈라지지 않게 거절한다 */
   VILLAGE_FULL: { code: 409, message: 'VILLAGE_FULL' },
+  /** 이벤트 맵: 이벤트가 끝났다 */
+  EVENT_ENDED: { code: 403, message: 'EVENT_ENDED' },
   /** 집주인이 그 마을에 자리가 없다(자리 없는 사람의 자기 집도) */
   NO_HOME: { code: 404, message: 'NO_HOME' },
   /** 같은 주소(없으면 같은 playerId)에서 없는 마을 코드를 너무 자주 넣었다(REST와 함께 센다) */
@@ -42,6 +45,8 @@ export type RoomJoinError = keyof typeof ROOM_JOIN_ERRORS;
 
 /** 같은 플레이어가 다른 연결로 들어와 이전 연결을 끊을 때의 종료 코드(자동 재접속하지 않는다). */
 export const ROOM_CLOSE_REPLACED = 4100;
+/** 이벤트가 끝나 방을 닫을 때의 종료 코드(자동 재접속하지 않는다). `eventEnded`를 먼저 보내고 잠시 뒤 닫는다 */
+export const ROOM_CLOSE_EVENT_ENDED = 4101;
 
 function isItemFor(slot: OutfitSlot, id: string | null): boolean {
   if (id === null) return slot === 'hat';
@@ -164,6 +169,16 @@ export const clientMessageSchemas = {
       .min(0)
       .max(MAPS.parkseung.houses.length - 1),
   }),
+  /** 이하 눈 놀이 맵(`MapDef.snow`)에서만. ry = 던지는 방향(라디안), lift = 올려 던지는 정도 */
+  throwSnow: z.object({ ry: z.number().min(-TAU).max(TAU), lift: z.number().min(0).max(1) }),
+  /** 눈덩이를 굴리기 시작한다. 크기는 서버가 걸은 거리로 정한다(`PlayerState.roll`) */
+  rollSnow: noBody,
+  /** 굴리던 눈덩이를 앞에 놓는다. 손 닿는 곳에 덜 쌓인 눈사람이 있으면 그 위에 쌓는다 */
+  dropSnow: noBody,
+  /** 2단 이상인 곁의 눈사람을 꾸민다(누구나) */
+  decorateSnowman: z.object({ id: z.string().max(32), look: snowmanLookSchema }),
+  /** 만든 사람만: 곁의 눈사람을 치운다 */
+  removeSnowman: z.object({ id: z.string().max(32) }),
 } as const;
 /** 클라이언트가 보내는 모양. */
 export type ClientMessages = {
@@ -216,6 +231,21 @@ export interface ServerMessages {
   position: { x: number; z: number; ry: number };
   /** 그 마을 10판째: 지금 접속 중인 모두가 동시에 반전 연출을 시작한다(마을마다 한 번) */
   reveal: { code: string };
+  /** 눈덩이가 손을 떠났다. 길은 game-core `snowballAt`으로 그린다 */
+  snowThrown: {
+    id: number;
+    from: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+  };
+  /** 눈덩이가 터졌다. target = 맞은 주민의 공개 id(사람이 아니면 ''), froze = 이 한 방으로 눈사람이 됐다 */
+  snowHit: { id: number; x: number; y: number; z: number; target: string; froze: boolean };
+  /** 이벤트가 끝났다: 클라이언트는 박승마을로 돌아간다. 남은 연결은 곧 ROOM_CLOSE_EVENT_ENDED로 닫힌다 */
+  eventEnded: Record<string, never>;
 }
 
 // 제어·서식 문자(줄바꿈, 제로폭 공백, 방향 표시 등). 이모지를 잇는 ZWJ(U+200D)는 남긴다.
