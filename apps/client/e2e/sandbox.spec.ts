@@ -216,7 +216,10 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
 
   await expect(a.page.getByTestId('channel-label')).toBeVisible();
   await expect(nameTag(a.page, '팡팡주민')).toBeVisible();
-  await expect.poll(() => rendererMemory(a.page)).toEqual(memory);
+  // 이 판으로 마을 발전도가 1이 되어 첫 장식(메시 하나)이 놓인다. 맵 전체의 그림자를 구우므로 화면 밖에 있어도 센다
+  await expect
+    .poll(() => rendererMemory(a.page))
+    .toEqual({ ...memory, geometries: (memory?.geometries ?? NaN) + 1 });
   const after = await probe(a.page);
   expect(after?.x).toBeCloseTo(before?.x ?? NaN, 3);
   expect(after?.z).toBeCloseTo(before?.z ?? NaN, 3);

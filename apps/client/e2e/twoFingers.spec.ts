@@ -33,13 +33,13 @@ test('조이스틱을 쥔 채 채팅·씅질이 버튼을 누르면 한 번씩 �
   // touchEnd에는 떼는 손가락을 넘긴다
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Finger[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
-  /** 조이스틱을 dx만큼 민 채 버튼을 누르고 during을 부른 뒤 조이스틱을 놓는다 */
-  const pressWhileHolding = async (name: string, dx: number, during?: () => Promise<void>) => {
+  /** 조이스틱을 앞으로 push만큼 민 채 버튼을 누르고 during을 부른 뒤 조이스틱을 놓는다 */
+  const pressWhileHolding = async (name: string, push: number, during?: () => Promise<void>) => {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox();
     if (!box) return;
-    const thumb = { id: 1, x: 120 + dx, y: 320 };
+    const thumb = { id: 1, x: 120, y: 320 - push };
     const finger = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    await send('touchStart', [{ ...thumb, x: 120 }]);
+    await send('touchStart', [{ ...thumb, y: 320 }]);
     await send('touchMove', [thumb]);
     await send('touchStart', [thumb, finger]);
     await send('touchEnd', [finger]);
@@ -49,6 +49,7 @@ test('조이스틱을 쥔 채 채팅·씅질이 버튼을 누르면 한 번씩 �
 
   // 스폰 자리는 매번 달라 가로등 바로 옆일 수 있다: 막힌 것이 없는 길 가운데에서 민다
   await walkTo(page, { x: 12, z: 20 }, { radius: 0.8 });
+  // 길을 따라 앞으로 민다: 옆으로 밀면 화면이 느릴 때 위치를 재기도 전에 길가 물건에 막혀 선다
   // 두 번 눌리면 열렸다가 도로 닫힌다
   const closeChat = page.getByRole('button', { name: '채팅 접기' });
   await pressWhileHolding('이모티콘·채팅', 50, async () => {
