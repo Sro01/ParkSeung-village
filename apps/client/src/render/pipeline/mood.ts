@@ -33,6 +33,8 @@ export interface Mood {
   people: { color: string; power: number };
   /** 그늘진 나뭇잎을 뚫고 비치는 햇빛(0~1) */
   leaf: number;
+  /** 움직이는 것의 그림자를 그리는 폭(m). 가까이서 보는 장면일수록 좁혀 또렷하게 한다 */
+  shadowSpan: number;
   /** 검은 씅질이 털에만 더하는 윤곽 밝기 */
   fur: { color: string; power: number };
   fog: { near: number; far: number };
@@ -73,7 +75,8 @@ const DAY: Mood = {
   fill: { color: '#fff4e2', power: 0.5 },
   people: { color: '#fff1de', power: 0.4 },
   leaf: 0.22,
-  fur: { color: '#b4ccff', power: 0.16 },
+  shadowSpan: 20,
+  fur: { color: '#7c9be0', power: 0.09 },
   fog: { near: 34, far: 165 },
   air: {
     zenith: '#3f9bf0',
@@ -97,12 +100,13 @@ const DAY: Mood = {
 /** 물체 하나를 앞에서 비추는 실내·미리보기 빛(그림자가 넓지 않은 작은 장면) */
 const STUDIO: Mood = {
   ...DAY,
+  shadowSpan: 4,
   sun: { dir: [0.45, 0.8, 0.5], color: '#fff1dc', power: 3 },
   sky: { color: '#dde6f2', power: 2.1 },
   bounce: { color: '#d0b795', power: 1.3 },
   rim: { color: '#c4dcff', power: 1.1 },
   fill: { color: '#fff4e6', power: 0.4 },
-  fur: { color: '#b4ccff', power: 0.16 },
+  fur: { color: '#7c9be0', power: 0.09 },
   air: { ...DAY.air, clouds: 0.4, glowPower: 0.3 },
   grade: { exposure: 1.16, saturation: 1.12, knee: 0.74 },
   wind: 0,
@@ -111,6 +115,7 @@ const STUDIO: Mood = {
 /** 마이룸. 벽과 바닥은 자기 재질이 밝기를 정하고 가구·주민·씅질이만 이 빛을 받는다 */
 const ROOM: Mood = {
   ...STUDIO,
+  shadowSpan: 12,
   sun: { dir: [0.42, 0.78, 0.5], color: '#fffaf2', power: 2.8 },
   sky: { color: '#eef1f5', power: 2.35 },
   bounce: { color: '#c3beb3', power: 1.5 },
@@ -128,7 +133,7 @@ export const ROOM_DARK: Mood = {
   rim: { ...ROOM.rim, power: ROOM.rim.power * 0.6 },
   fill: { ...ROOM.fill, power: 0.25 },
   people: { ...ROOM.people, power: 0.5 },
-  fur: { ...ROOM.fur, power: 0.2 },
+  fur: { ...ROOM.fur, power: 0.12 },
 };
 
 /** 달 밝은 밤의 눈 마을 */
@@ -140,7 +145,8 @@ const SNOW_NIGHT: Mood = {
   fill: { color: '#c3d2ff', power: 0.95 },
   people: { color: '#ffe6cc', power: 1.5 },
   leaf: 0,
-  fur: { color: '#a9c6ff', power: 0.15 },
+  shadowSpan: 20,
+  fur: { color: '#5f86e0', power: 0.13 },
   fog: { near: 38, far: 150 },
   air: {
     zenith: '#0b1338',

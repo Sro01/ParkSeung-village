@@ -10,7 +10,12 @@ import {
 import type { QualityTier } from '../../quality';
 
 /** 품질 단계별 눈송이 수 */
-export const FLAKES: Readonly<Record<QualityTier, number>> = { low: 400, mid: 750, high: 1200 };
+export const FLAKES: Readonly<Record<QualityTier, number>> = {
+  bare: 150,
+  low: 400,
+  mid: 750,
+  high: 1200,
+};
 
 // 카메라 뒤와 땅속에서 눈송이를 낭비하지 않게 상자를 보는 쪽으로 밀고 땅 위로 올린다
 const AHEAD_M = 8;

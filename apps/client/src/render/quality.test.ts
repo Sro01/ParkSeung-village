@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createQualityGovernor, pixelRatioFor, QUALITY_STEPS } from './quality';
+import { createQualityGovernor, LAST_FULL_STEP, pixelRatioFor, QUALITY_STEPS } from './quality';
 
 const LAST = QUALITY_STEPS.length - 1;
 
@@ -88,10 +88,15 @@ describe('createQualityGovernor', () => {
     expect(play(gov, 20, () => 70)).toEqual([]);
   });
 
-  it('조금씩 빨라지면 가장 싼 칸까지 내려가 머문다', () => {
+  it('아주 느리면 여러 칸씩 bare 끝까지 내려간다', () => {
+    const gov = createQualityGovernor(3);
+    expect(play(gov, 60, (s) => 8 + s * 1.5)).toEqual([7, LAST]);
+  });
+
+  it('조금 느린 기기는 bare로 가지 않는다', () => {
     const gov = createQualityGovernor(0);
-    play(gov, 60, (s) => 20 + s * 4);
-    expect(gov.step).toBe(LAST);
+    play(gov, 60, (s) => 26 + s * 3);
+    expect(gov.step).toBe(LAST_FULL_STEP);
     expect(gov.target).toBe(60);
   });
 });
@@ -106,7 +111,7 @@ describe('픽셀 비율', () => {
   });
 
   it('내려갈수록 싸진다', () => {
-    const cost = { high: 2, mid: 1, low: 0 };
+    const cost = { high: 2, mid: 1, low: 0, bare: -1 };
     QUALITY_STEPS.slice(1).forEach((s, i) => {
       const prev = QUALITY_STEPS[i]!;
       expect(s.ratio).toBeLessThanOrEqual(prev.ratio);

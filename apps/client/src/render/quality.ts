@@ -1,6 +1,7 @@
 import type { Engine } from './engine';
 
-export type QualityTier = 'low' | 'mid' | 'high';
+/** bare = GPU가 아주 약하거나 없는 기기. 바닥 결·구름·점광원 대부분을 빼고 색과 맵 그림자만 남긴다 */
+export type QualityTier = 'bare' | 'low' | 'mid' | 'high';
 
 /** 품질 한 칸. tier는 그림자·빛 번짐의 양을, ratio는 픽셀 비율의 상한을 정한다 */
 export interface QualityStep {
@@ -20,10 +21,21 @@ export const QUALITY_STEPS: readonly QualityStep[] = [
   { tier: 'low', ratio: 1.5 },
   { tier: 'low', ratio: 1.25 },
   { tier: 'low', ratio: 1 },
+  { tier: 'bare', ratio: 1 },
+  { tier: 'bare', ratio: 0.75 },
+  { tier: 'bare', ratio: 0.6 },
 ];
 
+/** 이 칸까지는 60fps를 못 지키면 내려간다. 그 아래는 화질을 크게 잃으므로 아주 느릴 때만 간다 */
+export const LAST_FULL_STEP = QUALITY_STEPS.findIndex((s) => s.tier === 'bare') - 1;
+
 const PHONE_START = 3;
-const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = { high: 2, mid: 1.5, low: 1 };
+const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = {
+  high: 2,
+  mid: 1.5,
+  low: 1,
+  bare: 1,
+};
 
 export function pixelRatioFor(
   tier: QualityTier,
@@ -50,6 +62,8 @@ const SETTLE_MS = 700;
 const FULL_WINDOWS = 8;
 /** 내린 뒤 이만큼은 빨라져야 그리는 양 탓이었다고 본다 */
 const FASTER = 1.08;
+/** 목표의 이만큼도 안 나오면(60이면 27) 아주 느린 것으로 보고 더 빨리, 두 칸씩(그 절반도 안 되면 네 칸씩) bare까지 내린다. 저전력 30Hz는 여기 들지 않는다 */
+const CRAWL = 0.45;
 
 export interface QualityGovernor {
   /** QUALITY_STEPS의 몇 번째 칸인지 */
@@ -109,15 +123,17 @@ export function createQualityGovernor(
     }
     full = 0;
     slow += 1;
-    if (slow < SLOW_WINDOWS) return null;
-    if (trialFrom >= 0 && step === steps - 1) {
+    const crawling = fps < target * CRAWL;
+    if (slow < (crawling ? SLOW_WINDOWS - 1 : SLOW_WINDOWS)) return null;
+    const floor = crawling ? steps - 1 : Math.max(step, Math.min(LAST_FULL_STEP, steps - 1));
+    if (trialFrom >= 0 && step === floor) {
       const back = trialFrom;
       trialFrom = -1;
       target = fps;
       ceiling = back;
       return go(back);
     }
-    if (step >= steps - 1) {
+    if (step >= floor) {
       slow = 0;
       return null;
     }
@@ -126,7 +142,8 @@ export function createQualityGovernor(
       trialFps = fps;
     }
     ceiling = Math.max(ceiling, step + 1);
-    return go(step + 1);
+    const down = !crawling ? 1 : fps < (target * CRAWL) / 2 ? 4 : 2;
+    return go(Math.min(floor, step + down));
   };
 
   return {
@@ -168,11 +185,11 @@ function startStep(): number {
   return window.matchMedia?.('(pointer: coarse)').matches ? PHONE_START : 0;
 }
 
-/** 개발 중 주소의 ?quality=low|mid|high로 고정한 단계 */
+/** 개발 중 주소의 ?quality=bare|low|mid|high로 고정한 단계 */
 function fixedTier(): QualityTier | null {
   if (!import.meta.env.DEV) return null;
   const q = new URLSearchParams(window.location.search).get('quality');
-  return q === 'low' || q === 'mid' || q === 'high' ? q : null;
+  return q === 'bare' || q === 'low' || q === 'mid' || q === 'high' ? q : null;
 }
 
 /** 엔진 프레임을 지켜보며 60fps를 지키는 품질 칸을 찾는다. 반환값은 해제 함수. */

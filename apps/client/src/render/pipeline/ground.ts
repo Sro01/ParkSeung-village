@@ -100,6 +100,12 @@ vec3 snowy( vec3 base, float macro, float mid, float grain ) {
 }
 
 void main() {
+#ifdef PSV_BARE
+  // 결을 읽지 않고 바탕색에 맵 그림자만 얹는다
+  vec3 up = normalize( vNormalW );
+  vec3 lit = psvAmbient( up ) + psvLamps( vWorld, up ) + psvSunColor * max( dot( up, psvSunDir ), 0.0 ) * psvStaticShadow( vWorld, up );
+  gl_FragColor = vec4( psvGraded( vBase * lit * RECIPROCAL_PI ), 1.0 );
+#else
   vec2 p = vWorld.xz;
   int kind = int( vKind + 0.5 );
   vec3 big = texture2D( psvNoise, p * 0.021 ).rga;
@@ -205,6 +211,7 @@ void main() {
   }
 
   gl_FragColor = vec4( psvGraded( color ), 1.0 );
+#endif
   #include <colorspace_fragment>
   #include <fog_fragment>
 }

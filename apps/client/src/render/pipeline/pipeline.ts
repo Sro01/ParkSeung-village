@@ -21,11 +21,11 @@ import {
 import type { QualityTier } from '../quality';
 import { applyMood } from './applyMood';
 import { installChunks } from './chunks';
+import { HALO_NAME } from './materials';
 import { flickerAt, MAX_LAMPS, moodIn, writeLight, type Mood } from './mood';
-import { fitAround, fitToBox, groundFocus, shadowMatrix } from './shadowMath';
+import { fitAround, fitToBox, groundFocus, mapShape, shadowMatrix } from './shadowMath';
 import {
   dynamicTarget,
-  DYNAMIC_SIZE,
   DYNAMIC_TEXELS,
   noise,
   STATIC_TEXELS,
@@ -43,7 +43,7 @@ const REBAKE_MS = 120;
 /** 움직이는 것의 그림자를 그리는 자리: 화면 가운데 바닥이되 카메라에서 이만큼까지 */
 const FOCUS_REACH = 10;
 const DYNAMIC_DEPTH = 60;
-const TIER_LEVEL: Readonly<Record<QualityTier, number>> = { low: 0, mid: 1, high: 2 };
+const TIER_LEVEL: Readonly<Record<QualityTier, number>> = { bare: -1, low: 0, mid: 1, high: 2 };
 
 const DEPTH_VERTEX = /* glsl */ `
 #include <common>
@@ -82,6 +82,20 @@ function isLit(m: Material): boolean {
 function casts(o: Mesh): boolean {
   const m = o.material;
   return Array.isArray(m) ? m.some((x) => isLit(x) && x.opacity >= 1) : isLit(m) && m.opacity >= 1;
+}
+
+/** 우리 빛을 쓰는 재질을 가장 싼 셰이더로 바꾸거나 되돌린다. 단계가 그대로면 비교만 한다 */
+function setBare(o: Mesh, bare: boolean): void {
+  const m = o.material;
+  if (Array.isArray(m)) for (const x of m) flipBare(x, bare);
+  else flipBare(m, bare);
+}
+
+function flipBare(m: Material & { defines?: Record<string, unknown> }, bare: boolean): void {
+  if ((m.defines?.PSV_BARE !== undefined) === bare) return;
+  const { PSV_BARE: _, ...rest } = m.defines ?? {};
+  m.defines = bare ? { ...rest, PSV_BARE: '' } : rest;
+  m.needsUpdate = true;
 }
 
 export interface RenderPipeline {
@@ -153,6 +167,9 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     if (staticRoots.has(o)) fixed = true;
     else if (movingRoots.has(o)) fixed = false;
     if (o instanceof Mesh) {
+      setBare(o, level < 0);
+      // 번짐을 끈 단계에서는 꼭짓점 셰이더도 돌리지 않는다
+      if (o.name === HALO_NAME) o.layers.mask = level > 0 ? 1 : 0;
       const cast = casts(o);
       const bits = !cast ? 0 : fixed ? 1 << STATIC_LAYER : 1 << DYNAMIC_LAYER;
       o.layers.mask = (o.layers.mask & ~LAYER_BITS) | bits;
@@ -216,6 +233,10 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       values.world[0] = seconds;
       // 번짐은 같은 자리를 여러 번 덧칠해 가장 비싸다. low에서는 바닥에 구운 빛만 남긴다
       values.air[0] = level > 0 ? mood.glow.halo : 0;
+      // bare에서는 구름과 별도 뺀다
+      const bare = level < 0;
+      values.air[1] = bare ? 0 : mood.air.clouds;
+      values.air[2] = bare ? 0 : mood.air.stars;
       for (let i = 0; i < mood.lamps.length && i < MAX_LAMPS; i++) {
         const l = mood.lamps[i];
         if (!l) continue;
@@ -243,11 +264,15 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           bounds.makeEmpty();
           growBounds(scene);
           fitToBox(staticCamera, sun.fromArray(values.sunDir), bounds);
+          const wide = staticCamera.right * 2;
+          const tall = staticCamera.top * 2;
+          const [w, h] = mapShape(wide, tall, STATIC_TEXELS);
+          staticTarget.setSize(w, h);
           drawShadow(scene, staticCamera, staticTarget);
           writeMatrix(values.staticMatrix, shadowMatrix(staticCamera, matrix));
-          const cell = (Math.max(staticCamera.right, staticCamera.top) * 2) / STATIC_TEXELS;
-          values.texel[0] = values.texel[1] = 1 / STATIC_TEXELS;
-          values.shadow[0] = cell * 1.6;
+          values.texel[0] = 1 / w;
+          values.texel[1] = 1 / h;
+          values.shadow[0] = Math.max(wide / w, tall / h) * 1.6;
         }
       }
 
@@ -255,18 +280,19 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       values.texel[2] = values.texel[3] = live ? 1 / DYNAMIC_TEXELS : 0;
       if (live) {
         camera.getWorldDirection(look);
-        groundFocus(camera.position, look, FOCUS_REACH, focus);
+        const span = mood.shadowSpan;
+        groundFocus(camera.position, look, Math.min(FOCUS_REACH, span / 2), focus);
         fitAround(
           dynamicCamera,
           sun.fromArray(values.sunDir),
           focus,
-          DYNAMIC_SIZE,
+          span,
           DYNAMIC_TEXELS,
           DYNAMIC_DEPTH,
         );
         drawShadow(scene, dynamicCamera, dynamicTarget);
         writeMatrix(values.dynamicMatrix, shadowMatrix(dynamicCamera, matrix));
-        values.shadow[1] = (DYNAMIC_SIZE / DYNAMIC_TEXELS) * 1.6;
+        values.shadow[1] = (span / DYNAMIC_TEXELS) * 1.6;
       }
 
       const auto = scene.matrixWorldAutoUpdate;

@@ -218,15 +218,25 @@ const SPEED_TAU_MS = 200;
 const SNAP_DIST = 5;
 const STILL_AFTER_MS = 350;
 
-/** 검정 털 가장자리에 옅은 푸른 테두리(시선과 면이 비스듬할수록 밝게)와, 어둠 속에서도 등과 머리가 갈리는 아주 옅은 결. 색은 그 장면의 Mood.fur. 셰이더 몇 줄이라 추가 드로우콜 없음 */
+/**
+ * 검정 단모로 읽히게 하는 털. 비스듬한 면이 하얗게 번들거리는 반사와 테두리 조명을 빼고(PSV_FUR),
+ * 배경과 겨우 구분될 만큼 가는 푸른 윤곽만 더한다. 색은 그 장면의 Mood.fur. 추가 드로우콜 없음
+ */
 function addRim(material: MeshStandardMaterial): void {
+  material.defines = { ...material.defines, PSV_FUR: '' };
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);
-      totalEmissiveRadiance += psvFur * (furRim + 0.1 * (normal.y * 0.5 + 0.5));`,
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 5.0);
+      totalEmissiveRadiance += psvFur * furRim + psvFur.b * vec3(0.03, 0.029, 0.034) * (normal.y * 0.5 + 0.5);`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+      reflectedLight.directSpecular *= 0.22;`,
+      );
   };
   material.customProgramCacheKey = () => 'psvCatRim';
 }
