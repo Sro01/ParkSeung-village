@@ -14,7 +14,6 @@ import {
   RingGeometry,
   Vector3,
   type MeshLambertMaterial,
-  type Object3D,
   type Raycaster,
   type Texture,
 } from 'three';

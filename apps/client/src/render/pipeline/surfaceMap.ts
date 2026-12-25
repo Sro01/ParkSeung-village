@@ -124,3 +124,61 @@ export function bakeSurfaceMap(
   }
   return { data, width: w, height: h };
 }
+
+/** 바닥 빛 지도의 1.0이 뜻하는 세기 */
+export const GLOW_RANGE = 3;
+const GLOW_TEXELS_PER_M = 2;
+const GLOW_REACH = 4;
+
+export interface GroundGlow {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  g: number;
+  b: number;
+  radius: number;
+}
+
+/**
+ * 전구·창문이 바닥에 떨어뜨리는 빛을 한 번 구워 둔다(RGBA8, 제곱근으로 담는다).
+ * 전구가 천 개여도 그릴 때는 텍스처 한 번만 읽는다
+ */
+export function bakeGroundGlow(
+  widthM: number,
+  depthM: number,
+  spots: readonly GroundGlow[],
+  strength: number,
+): { data: Uint8Array<ArrayBuffer>; width: number; height: number } {
+  const w = Math.max(1, Math.round(widthM * GLOW_TEXELS_PER_M));
+  const h = Math.max(1, Math.round(depthM * GLOW_TEXELS_PER_M));
+  const sum = new Float32Array(w * h * 3);
+  for (const s of spots) {
+    // 전구는 작아도 밝다: 넓이에 비례시키되 가장 작은 값을 둔다
+    const power = strength * Math.min(1.6, 0.2 + s.radius * 1.6);
+    const high = Math.max(0.35, s.y);
+    const x0 = Math.max(0, Math.floor((s.x - GLOW_REACH) * GLOW_TEXELS_PER_M));
+    const x1 = Math.min(w, Math.ceil((s.x + GLOW_REACH) * GLOW_TEXELS_PER_M));
+    const z0 = Math.max(0, Math.floor((s.z - GLOW_REACH) * GLOW_TEXELS_PER_M));
+    const z1 = Math.min(h, Math.ceil((s.z + GLOW_REACH) * GLOW_TEXELS_PER_M));
+    for (let z = z0; z < z1; z++)
+      for (let x = x0; x < x1; x++) {
+        const dx = (x + 0.5) / GLOW_TEXELS_PER_M - s.x;
+        const dz = (z + 0.5) / GLOW_TEXELS_PER_M - s.z;
+        const flat = dx * dx + dz * dz;
+        const edge = Math.max(0, 1 - flat / (GLOW_REACH * GLOW_REACH));
+        const k = (power * edge * edge) / (1 + (flat + high * high) * 0.55);
+        const i = (z * w + x) * 3;
+        sum[i] = (sum[i] ?? 0) + s.r * k;
+        sum[i + 1] = (sum[i + 1] ?? 0) + s.g * k;
+        sum[i + 2] = (sum[i + 2] ?? 0) + s.b * k;
+      }
+  }
+  const data = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    for (let k = 0; k < 3; k++)
+      data[i * 4 + k] = Math.sqrt(Math.min(1, (sum[i * 3 + k] ?? 0) / GLOW_RANGE)) * 255;
+    data[i * 4 + 3] = 255;
+  }
+  return { data, width: w, height: h };
+}

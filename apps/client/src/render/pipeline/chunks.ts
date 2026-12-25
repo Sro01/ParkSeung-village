@@ -103,6 +103,7 @@ vec3 psvGraded( vec3 c ) {
 const MATERIAL_PARS = /* glsl */ `
 uniform vec3 psvRimDir;
 uniform vec3 psvRim;
+uniform vec3 psvFill;
 uniform vec3 psvFur;
 `;
 
@@ -129,7 +130,8 @@ const AMBIENT_LINE = 'vec3 irradiance = getAmbientLightIrradiance( ambientLightC
 const AMBIENT = /* glsl */ `${AMBIENT_LINE}
 #if defined( RE_Direct )
   // 땅에 가까울수록 하늘이 덜 보인다: 물체 아래쪽이 조금 가라앉아 땅에 붙어 보인다
-  irradiance += psvAmbient( psvN ) * mix( 0.78, 1.0, smoothstep( 0.0, 1.1, psvP.y ) ) + psvLamps( psvP, psvN );
+  irradiance += psvAmbient( psvN ) * mix( 0.78, 1.0, smoothstep( 0.0, 1.1, psvP.y ) ) + psvLamps( psvP, psvN )
+    + psvFill * max( dot( geometryNormal, geometryViewDir ), 0.0 );
 #endif
 `;
 

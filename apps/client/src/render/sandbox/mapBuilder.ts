@@ -31,7 +31,6 @@ import {
   type HouseResident,
   type MapDef,
   type MapProp,
-  type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
@@ -43,6 +42,7 @@ import {
   createSkyDome,
   GlowMaterial,
   glowSpots,
+  islandCenters,
   horizonColor,
   KIND_INDEX,
   LeafMaterial,
@@ -203,7 +203,7 @@ function contactsOf(map: MapDef): ContactRect[] {
   });
 }
 
-function buildGround(map: MapDef, mood: Mood): Mesh {
+function buildGround(map: MapDef, mood: Mood, glows: readonly GlowSpot[]): Mesh {
   const plan = groundPlan(map);
   const w = map.widthCells * map.cellSize;
   const d = map.depthCells * map.cellSize;
@@ -260,6 +260,7 @@ function buildGround(map: MapDef, mood: Mood): Mesh {
     { width: w, depth: d },
     map.surfaces,
     contactsOf(map),
+    glows,
   );
   const mesh = new Mesh(m.build(), material);
   mesh.name = 'Ground';
@@ -385,12 +386,32 @@ function mergeLayer(
     'color',
     new BufferAttribute(layer === '_twinkle' ? col : dropAlpha(col), layer === '_twinkle' ? 4 : 3),
   );
+  if (layer === '_twinkle')
+    g.setAttribute('center', new BufferAttribute(islandCenters(pos, index), 3));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();
   const mesh = new Mesh(g, material);
   mesh.name = layer === '_body' ? 'PropsMerged' : `PropsMerged${layer}`;
   freeze(mesh);
   return mesh;
+}
+
+/** 전구가 제 가운데로 오므라들 수 있게 가운데 속성을 더한다. 나머지 속성은 glb 원본과 같이 쓴다 */
+function withCenters(source: BufferGeometry): BufferGeometry {
+  const p = source.getAttribute('position');
+  const pos = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++)
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.getComponent(i, k);
+  const index = source.index?.array ?? Uint32Array.from({ length: p.count }, (_, i) => i);
+  const g = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes))
+    g.setAttribute(name, attribute);
+  g.setIndex(source.index);
+  // 압축된 좌표는 단위가 m가 아니라 -1~1이라 같은 자리로 볼 거리도 줄인다
+  g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 1e-4), 3));
+  g.boundingSphere = source.boundingSphere;
+  g.boundingBox = source.boundingBox;
+  return g;
 }
 
 function dropAlpha(rgba: Float32Array): Float32Array {
@@ -444,7 +465,8 @@ function instanceBodies(
     const layer = layerOf(child);
     if (!layer) continue;
     child.updateMatrix();
-    const im = new InstancedMesh(child.geometry, materials[layer], props.length);
+    const geometry = layer === '_twinkle' ? withCenters(child.geometry) : child.geometry;
+    const im = new InstancedMesh(geometry, materials[layer], props.length);
     im.name = `Props_${kind}`;
     props.forEach((prop, i) => {
       const m = placement(map, prop.at, prop.rotY).multiply(child.matrix);
@@ -581,7 +603,9 @@ export async function buildMap(
   const mood = moodOf(map.id);
   const root = new Group();
   root.name = `Map_${map.id}`;
-  root.add(createSkyDome(), buildGround(map, mood));
+  // 낮 맵은 번짐이 없어 자리를 찾지 않는다
+  const glows = mood.glow.halo > 0 ? mapGlowSpots(gltf, map) : [];
+  root.add(createSkyDome(), buildGround(map, mood, glows));
   markStatic(root);
 
   // 모든 소품 몸통이 같이 쓰는 재질: 흰색 × 버텍스 컬러(Lambert가 폰에서 Standard보다 싸다)
@@ -610,7 +634,7 @@ export async function buildMap(
   markMoving(swings.root);
   root.add(swings.root);
 
-  const halos = mood.glow.halo > 0 ? createHalos(mapGlowSpots(gltf, map)) : null;
+  const halos = createHalos(glows);
   if (halos) root.add(halos);
 
   const faces = faceMaterials(anisotropy, photo);
@@ -680,6 +704,7 @@ export async function buildMap(
     for (const child of childMeshes(deco)) {
       const layer = layerOf(child);
       if (layer) child.material = layers[layer];
+      if (layer === '_twinkle') child.geometry = withCenters(child.geometry);
       else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
     }
     deco.position.set(at.x, groundHeight(map, at), at.z);

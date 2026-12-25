@@ -27,6 +27,8 @@ export interface Mood {
   bounce: { color: string; power: number };
   /** 카메라 맞은편 위에서 오는 테두리 빛. 그늘에서도 남는다 */
   rim: { color: string; power: number };
+  /** 카메라 쪽에서 오는 약한 빛. 광원을 등진 얼굴과 검은 털에도 형태가 남는다 */
+  fill: { color: string; power: number };
   /** 검은 씅질이 털에만 더하는 윤곽 밝기 */
   fur: { color: string; power: number };
   fog: { near: number; far: number };
@@ -62,12 +64,13 @@ export interface Mood {
 
 const DAY: Mood = {
   // 남서쪽 하늘의 해: 남쪽 집·나무 그림자가 인도와 차도로 길게 눕고, 동쪽을 보는 첫 화면에서 옆빛이 된다
-  sun: { dir: [-0.52, 0.62, 0.58], color: '#ffe9c4', power: 3.75 },
-  sky: { color: '#a9ccff', power: 1.72 },
-  bounce: { color: '#b9ad8a', power: 1.05 },
+  sun: { dir: [-0.52, 0.62, 0.58], color: '#ffe9c8', power: 3.6 },
+  sky: { color: '#bcd6ff', power: 2.05 },
+  bounce: { color: '#c9bd98', power: 1.45 },
   rim: { color: '#d6e6ff', power: 0.55 },
-  fur: { color: '#a8c4ff', power: 0.26 },
-  fog: { near: 45, far: 175 },
+  fill: { color: '#fff4e2', power: 0.5 },
+  fur: { color: '#b4ccff', power: 0.3 },
+  fog: { near: 28, far: 125 },
   air: {
     zenith: '#3f9bf0',
     horizon: '#cdeaf8',
@@ -94,7 +97,8 @@ const STUDIO: Mood = {
   sky: { color: '#dde6f2', power: 2.1 },
   bounce: { color: '#d0b795', power: 1.3 },
   rim: { color: '#c4dcff', power: 1.1 },
-  fur: { color: '#a8c4ff', power: 0.2 },
+  fill: { color: '#fff4e6', power: 0.4 },
+  fur: { color: '#b4ccff', power: 0.24 },
   air: { ...DAY.air, clouds: 0.4, glowPower: 0.3 },
   wind: 0,
 };
@@ -117,16 +121,18 @@ export const ROOM_DARK: Mood = {
   sky: { ...ROOM.sky, power: ROOM.sky.power * 0.34 },
   bounce: { ...ROOM.bounce, power: ROOM.bounce.power * 0.34 },
   rim: { ...ROOM.rim, power: ROOM.rim.power * 0.6 },
+  fill: { ...ROOM.fill, power: 0.25 },
   fur: { ...ROOM.fur, power: 0.3 },
 };
 
 /** 달 밝은 밤의 눈 마을 */
 const SNOW_NIGHT: Mood = {
-  sun: { dir: [-0.48, 0.66, -0.58], color: '#a9c4ff', power: 1.75 },
+  sun: { dir: [-0.66, 0.62, -0.36], color: '#b4cbff', power: 1.9 },
   sky: { color: '#4a63b8', power: 1.5 },
   bounce: { color: '#5c6fb4', power: 0.95 },
   rim: { color: '#b4ccff', power: 1.15 },
-  fur: { color: '#9dbdff', power: 0.5 },
+  fill: { color: '#c3d2ff', power: 0.95 },
+  fur: { color: '#a9c6ff', power: 0.42 },
   fog: { near: 38, far: 150 },
   air: {
     zenith: '#0b1338',
@@ -162,7 +168,7 @@ const MAP_MOODS: Readonly<Record<MapId, Mood>> = {
   dong101: {
     ...DAY,
     sun: { dir: [0.62, 0.6, 0.42], color: '#ffdcab', power: 3.7 },
-    sky: { color: '#adc6f2', power: 1.75 },
+    sky: { color: '#c0d4f6', power: 2.05 },
     air: {
       ...DAY.air,
       zenith: '#4c97e2',

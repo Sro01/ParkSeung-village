@@ -3,16 +3,12 @@ import type { GlowSpot } from './materials';
 /** 창살로 나뉜 창문 한 짝은 빛 번짐 하나로 본다(m) */
 const MERGE_M = 0.45;
 
-/**
- * 빛나는 메시를 이어진 덩어리(전구 한 알, 창문 한 칸)로 나눈다.
- * color는 정점마다 RGBA이고, twinkle이면 A를 깜빡임 위상으로 읽는다
- */
-export function glowSpots(
+/** 이어진 면끼리 묶어 정점마다 덩어리의 대표 정점 번호를 돌려준다. 면마다 갈라진 정점도 같은 자리면 한 덩어리다 */
+function islands(
   pos: ArrayLike<number>,
-  color: ArrayLike<number>,
   index: ArrayLike<number>,
-  twinkle: boolean,
-): GlowSpot[] {
+  unit: number,
+): (i: number) => number {
   const n = pos.length / 3;
   const parent = Int32Array.from({ length: n }, (_, i) => i);
   const find = (i: number): number => {
@@ -28,10 +24,9 @@ export function glowSpots(
   const join = (a: number, b: number) => {
     parent[find(a)] = find(b);
   };
-  // 면마다 갈라진 정점도 같은 자리면 한 덩어리다
   const at = new Map<string, number>();
   for (let i = 0; i < n; i++) {
-    const key = [0, 1, 2].map((k) => Math.round((pos[i * 3 + k] ?? 0) * 500)).join();
+    const key = [0, 1, 2].map((k) => Math.round((pos[i * 3 + k] ?? 0) / unit)).join();
     const first = at.get(key);
     if (first === undefined) at.set(key, i);
     else join(i, first);
@@ -40,6 +35,44 @@ export function glowSpots(
     join(index[i] ?? 0, index[i + 1] ?? 0);
     join(index[i] ?? 0, index[i + 2] ?? 0);
   }
+  return find;
+}
+
+/** 정점마다 자기가 속한 전구의 가운데(xyz). unit = 같은 자리로 볼 거리 */
+export function islandCenters(
+  pos: ArrayLike<number>,
+  index: ArrayLike<number>,
+  unit = 0.002,
+): Float32Array {
+  const n = pos.length / 3;
+  const find = islands(pos, index, unit);
+  const sums = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < n; i++) {
+    const s = sums.get(find(i)) ?? [0, 0, 0, 0];
+    for (let k = 0; k < 3; k++) s[k] = (s[k] ?? 0) + (pos[i * 3 + k] ?? 0);
+    s[3]++;
+    sums.set(find(i), s);
+  }
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const [x, y, z, count] = sums.get(find(i)) ?? [0, 0, 0, 1];
+    out.set([x / count, y / count, z / count], i * 3);
+  }
+  return out;
+}
+
+/**
+ * 빛나는 메시를 이어진 덩어리(전구 한 알, 창문 한 칸)로 나눈다.
+ * color는 정점마다 RGBA이고, twinkle이면 A를 깜빡임 위상으로 읽는다
+ */
+export function glowSpots(
+  pos: ArrayLike<number>,
+  color: ArrayLike<number>,
+  index: ArrayLike<number>,
+  twinkle: boolean,
+): GlowSpot[] {
+  const n = pos.length / 3;
+  const find = islands(pos, index, 0.002);
 
   interface Lump {
     min: number[];

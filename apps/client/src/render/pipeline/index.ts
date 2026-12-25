@@ -18,6 +18,6 @@ export {
   TwinkleMaterial,
   type GlowSpot,
 } from './materials';
-export { glowSpots } from './glowSpots';
+export { glowSpots, islandCenters } from './glowSpots';
 export { createPipeline, markMoving, markStatic, type RenderPipeline } from './pipeline';
 export { createSkyDome } from './sky';

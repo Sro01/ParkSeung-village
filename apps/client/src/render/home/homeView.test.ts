@@ -1,5 +1,5 @@
 import type { Mesh, MeshLambertMaterial } from 'three';
-import { Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
+import { PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_HOME_STYLE, MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';

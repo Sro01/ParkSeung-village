@@ -12,10 +12,13 @@ import {
 import { LIGHT_PARS, AIR_PARS } from './chunks';
 import type { Mood } from './mood';
 import {
+  bakeGroundGlow,
   bakeSurfaceMap,
   BORDER_RANGE,
+  GLOW_RANGE,
   KIND_INDEX,
   type ContactRect,
+  type GroundGlow,
   type SurfaceRect,
 } from './surfaceMap';
 import { psvUniforms } from './uniforms';
@@ -67,6 +70,7 @@ varying vec3 vNormalW;
 varying float vKind;
 uniform sampler2D psvNoise;
 uniform sampler2D surfaceMap;
+uniform sampler2D glowMap;
 uniform vec2 mapSize;
 uniform vec3 grassColor;
 uniform vec3 snowColor;
@@ -178,6 +182,8 @@ void main() {
   float contact = 1.0 - info.b * 0.55;
   float facing = dot( n, psvSunDir );
   vec3 light = psvAmbient( n ) * contact + psvLamps( vWorld, n );
+  vec3 warm = texture2D( glowMap, uv ).rgb;
+  light += warm * warm * ${GLOW_RANGE.toFixed(1)};
   float sun = 0.0;
   if ( facing > 0.0 ) {
     sun = facing * psvShadow( vWorld, n ) * mix( 1.0, contact, 0.5 );
@@ -209,11 +215,16 @@ export function createGroundMaterial(
   size: { width: number; depth: number },
   rects: readonly SurfaceRect[],
   contacts: readonly ContactRect[],
+  glows: readonly GroundGlow[],
 ): ShaderMaterial {
   const baked = bakeSurfaceMap(size.width, size.depth, rects, contacts);
   const map = new DataTexture(baked.data, baked.width, baked.height);
   map.magFilter = map.minFilter = LinearFilter;
   map.needsUpdate = true;
+  const lit = bakeGroundGlow(size.width, size.depth, glows, mood.glow.halo);
+  const glowMap = new DataTexture(lit.data, lit.width, lit.height);
+  glowMap.magFilter = glowMap.minFilter = LinearFilter;
+  glowMap.needsUpdate = true;
   const color = (kind: SurfaceKind) => {
     const c = new Color(mood.surfaces?.[kind] ?? SURFACE_COLORS[kind]);
     return new Vector3(c.r, c.g, c.b);
@@ -228,6 +239,7 @@ export function createGroundMaterial(
       ...UniformsUtils.clone(UniformsLib.fog),
       ...psvUniforms,
       surfaceMap: { value: map },
+      glowMap: { value: glowMap },
       mapSize: { value: new Vector2(size.width, size.depth) },
       grassColor: { value: color('grass') },
       snowColor: { value: color('snow') },

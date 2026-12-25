@@ -217,14 +217,14 @@ const SPEED_TAU_MS = 200;
 const SNAP_DIST = 5;
 const STILL_AFTER_MS = 350;
 
-/** 검정 털 가장자리에 옅은 푸른 테두리(시선과 면이 비스듬할수록 밝게). 셰이더 몇 줄이라 추가 드로우콜 없음 */
+/** 검정 털 가장자리에 옅은 푸른 테두리(시선과 면이 비스듬할수록 밝게)와, 어둠 속에서도 등과 머리가 갈리는 아주 옅은 결. 색은 그 장면의 Mood.fur. 셰이더 몇 줄이라 추가 드로우콜 없음 */
 function addRim(material: MeshStandardMaterial): void {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
-      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
-      totalEmissiveRadiance += psvFur * furRim;`,
+      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.2);
+      totalEmissiveRadiance += psvFur * (furRim + 0.045 * (normal.y * 0.5 + 0.5));`,
     );
   };
   material.customProgramCacheKey = () => 'psvCatRim';

@@ -14,8 +14,8 @@ import { createNoiseTexture } from './noise';
 
 /** 맵 전체를 한 번 굽는 지도와, 카메라 둘레의 움직이는 것만 매 프레임 그리는 지도 */
 export const STATIC_TEXELS = 2048;
-export const DYNAMIC_TEXELS = 768;
-export const DYNAMIC_SIZE = 22;
+export const DYNAMIC_TEXELS = 1024;
+export const DYNAMIC_SIZE = 20;
 
 function shadowTarget(size: number): WebGLRenderTarget {
   const depth = new DepthTexture(size, size, UnsignedShortType);
@@ -61,6 +61,7 @@ export const values = {
   /** 뷰 공간의 테두리 빛 방향 */
   rimDir: f32(3),
   rim: f32(3),
+  fill: f32(3),
   fur: f32(3),
   lampAt: f32(MAX_LAMPS * 4),
   lampColor: f32(MAX_LAMPS * 3),
@@ -92,6 +93,7 @@ export const psvUniforms = {
   psvBounce: { value: values.bounce },
   psvRimDir: { value: values.rimDir },
   psvRim: { value: values.rim },
+  psvFill: { value: values.fill },
   psvFur: { value: values.fur },
   psvLampAt: { value: values.lampAt },
   psvLampColor: { value: values.lampColor },

@@ -27,7 +27,8 @@ export interface Engine {
   stop(): void;
   /** 렌더 직전에 매 프레임 불린다. dtMs는 0~100. 반환값은 구독 해제. */
   onFrame(cb: (dtMs: number) => void): () => void;
-  setQuality(tier: QualityTier): void;
+  /** ratio = 픽셀 비율 상한. 없으면 그 단계의 기본값 */
+  setQuality(tier: QualityTier, ratio?: number): void;
   /** 그릴 씬·카메라를 바꿔 끼운다. 이전 씬은 해제하지 않는다(부른 쪽이 disposeObject). */
   setView(scene: Scene, camera: PerspectiveCamera): void;
   /** 처음 그릴 때 끊기지 않게 장면의 셰이더를 미리 컴파일한다. setView 전에 기다린다 */
@@ -132,11 +133,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         callbacks = callbacks.filter((c) => c !== cb);
       };
     },
-    setQuality(tier) {
+    setQuality(tier, ratio) {
       quality = tier;
       pipeline.setQuality(tier);
       setBlobStrength(tier);
-      renderer.setPixelRatio(pixelRatioFor(tier, window.devicePixelRatio));
+      renderer.setPixelRatio(pixelRatioFor(tier, window.devicePixelRatio, ratio));
       renderer.setSize(size.width, size.height, false);
     },
     setView(nextScene, nextCamera) {
