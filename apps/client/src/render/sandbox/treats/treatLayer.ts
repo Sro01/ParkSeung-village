@@ -74,6 +74,8 @@ const MALLOW_SCALE = 1.3;
 const MUG_SCALE = 1.4;
 const PUFFS = 3;
 const PUFF_MS = 1500;
+// 베어 물 때 보이는 꼬치 길이(비율)
+const BITE_STICK = 0.4;
 const STEAM = new Color('#ffffff');
 const SMOKE = new Color('#5b5552');
 const FORWARD = new Vector3(0, 0, 1);
@@ -192,9 +194,10 @@ export function createTreatLayer(
       }
     }
     turn.setFromUnitVectors(FORWARD, dir);
-    // 입으로 가져오면 끝이 손에 가까워진 만큼 꼬치를 뒤로 당겨 쥔다
-    at.copy(tip).addScaledVector(dir, -STICK_LENGTH);
-    put(sticks, at, turn, size.setScalar(1));
+    // 입으로 가져오면 손이 끝에 가까워진다. 남는 꼬치가 팔뚝을 뚫지 않게 그만큼 짧게 그린다
+    const length = 1 - (1 - BITE_STICK) * bite;
+    at.copy(tip).addScaledVector(dir, -STICK_LENGTH * length);
+    put(sticks, at, turn, size.set(1, 1, length));
     if (h.biteMs > BITE_MS.marshmallow * BITE_GONE) return;
     tip.addScaledVector(dir, -0.05);
     put(
