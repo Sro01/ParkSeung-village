@@ -121,9 +121,11 @@ const DIRECT = /* glsl */ `
     directLight.color = psvSunColor * psvShadow( psvP, psvN );
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
-  directLight.direction = psvRimDir;
-  directLight.color = psvRim;
-  RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  #ifndef PSV_FUR
+    directLight.direction = psvRimDir;
+    directLight.color = psvRim;
+    RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  #endif
 #endif
 `;
 
