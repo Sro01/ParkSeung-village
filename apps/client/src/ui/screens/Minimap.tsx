@@ -21,7 +21,8 @@ const SURFACE_COLORS: Record<SurfaceKind, string> = {
   slope: '#7a9c6c',
   parking: '#575e76',
   snow: '#e6eef8',
-  snowPath: '#b4c7dd',
+  // 눈·소품 칸이 모두 푸른 기라 길만 따뜻한 색으로 가른다
+  snowPath: '#dcc7a0',
   ice: '#a9d3ee',
 };
 const BASE_COLOR = '#5f9a63';
