@@ -35,6 +35,7 @@ import {
   putPlayerProgress,
 } from '../db/players';
 import { moveRankings, rankOf, recordScore, topRankings, type RankingEntry } from '../db/rankings';
+import { moveSnowmen } from '../db/snowmen';
 import {
   createVillage,
   friendIdsOf,
@@ -99,6 +100,7 @@ export function createApp({
   corsOrigins = [],
   onVillagePlay,
   onResidentChange,
+  onPlayerMerged,
   codeGuesses = new KeyedLimiter(CODE_GUESS_RULES),
   trustProxy = false,
 }: {
@@ -108,6 +110,8 @@ export function createApp({
   onVillagePlay?: (code: string, play: VillagePlay) => void;
   /** 그 사람의 저장된 닉네임이나 집 자리가 바뀌면(열린 방의 문패를 고치는 쪽이 받는다) */
   onResidentChange?: (playerId: string) => void;
+  /** 이전 코드로 두 사람이 합쳐지면(열린 방이 들고 있는 옛 playerId를 바꾸는 쪽이 받는다) */
+  onPlayerMerged?: (fromId: string, toId: string) => void;
   /** 없는 코드 대입 실패 횟수. 방 입장(defineVillageRoom)과 같은 것을 넘겨 함께 센다 */
   codeGuesses?: KeyedLimiter;
   trustProxy?: boolean;
@@ -206,9 +210,11 @@ export function createApp({
         moveRankings(db, local.playerId, merged.playerId);
         moveVillageMemberships(db, local.playerId, merged.playerId);
         moveHouses(db, local.playerId, merged.playerId);
+        moveSnowmen(db, local.playerId, merged.playerId);
         deletePlayer(db, local.playerId);
       }
     })();
+    if (local.playerId !== merged.playerId) onPlayerMerged?.(local.playerId, merged.playerId);
     for (const id of new Set([local.playerId, merged.playerId])) residentChanged(id);
     res.json({ progress: forOldClient(req.body.localProgress, merged) });
   });

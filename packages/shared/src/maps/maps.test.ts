@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
+  COCOA_RADIUS,
   DONG101_PROP_KINDS,
   ENTRANCE_RADIUS,
+  FIRE_RADIUS,
   HOUSE_RADIUS,
   MAPS,
   MINIGAME_IDS,
@@ -9,6 +11,7 @@ import {
   PLAYER_WALK_SPEED,
   PORTAL_RADIUS,
   PROP_FOOTPRINTS,
+  PROP_SEATS,
   STATUE_RADIUS,
   VILLAGE_DECORATIONS,
   XMAS_PROP_KINDS,
@@ -477,5 +480,63 @@ describe('101동 앞마당', () => {
     const pav = map.catSpots.pavilion;
     const sand = map.catSpots.sandbox;
     expect(pav && sand && pav.x < sand.x).toBe(true);
+  });
+});
+
+describe('크리스마스 마을', () => {
+  const map = MAPS.xmas;
+  const { treats } = map;
+  if (!treats) throw new Error('간식 자리가 없다');
+
+  test('모닥불·핫초코·포털의 버튼 거리가 서로 겹치지 않고, 스폰은 어디에도 들지 않는다', () => {
+    const spots = [
+      { at: treats.fire, r: FIRE_RADIUS },
+      { at: treats.cocoa, r: COCOA_RADIUS },
+      ...map.portals.map((p) => ({ at: p.at, r: p.radius ?? PORTAL_RADIUS })),
+    ];
+    spots.forEach(({ at, r }, i) => {
+      expect(distance(at, map.spawn)).toBeGreaterThan(r);
+      for (const o of spots.slice(i + 1)) expect(distance(at, o.at)).toBeGreaterThan(r + o.r);
+    });
+    expect(isWalkable(map, treats.cocoa)).toBe(true);
+  });
+
+  test('불을 둘러싼 의자 8자리 이상이 모두 굽는 거리 안이고 불을 본다', () => {
+    const seats = map.props
+      .filter((p) => p.kind === 'log_seat' || p.kind === 'stump_seat')
+      .flatMap((p) =>
+        (PROP_SEATS[p.kind] ?? []).map((s) => ({
+          x: p.at.x + Math.cos(p.rotY) * s.x + Math.sin(p.rotY) * s.z,
+          z: p.at.z - Math.sin(p.rotY) * s.x + Math.cos(p.rotY) * s.z,
+          rotY: p.rotY,
+        })),
+      );
+    expect(seats.length).toBeGreaterThanOrEqual(8);
+    for (const s of seats) {
+      expect(distance(s, treats.fire)).toBeLessThan(FIRE_RADIUS);
+      const toFire = { x: treats.fire.x - s.x, z: treats.fire.z - s.z };
+      expect(Math.sin(s.rotY) * toFire.x + Math.cos(s.rotY) * toFire.z).toBeGreaterThan(0);
+    }
+    expect(map.snow?.warm).toContainEqual(expect.objectContaining({ at: treats.fire }));
+  });
+
+  test('눈사람 마당 16×14m는 비어 있다', () => {
+    for (let z = 5; z < 20; z++)
+      expect(map.blocked[z]?.slice(2, 19), `z=${z}`).toBe('.'.repeat(17));
+  });
+
+  test('눈싸움터의 벽은 모닥불의 따뜻한 자리 밖에 있고 낮은 벽과 높은 벽이 섞여 있다', () => {
+    const walls = map.props.filter((p) => p.kind.startsWith('snow_wall_'));
+    expect(new Set(walls.map((w) => w.kind)).size).toBe(2);
+    for (const wall of walls)
+      for (const { at, radius } of map.snow?.warm ?? [])
+        expect(distance(wall.at, at)).toBeGreaterThan(radius + 3);
+  });
+
+  test('씅질이 자리 6곳 이상, 포털에서 2m 이상', () => {
+    const spots = Object.values(map.catSpots);
+    expect(spots.length).toBeGreaterThanOrEqual(6);
+    for (const s of spots)
+      for (const p of map.portals) expect(distance(s, p.at)).toBeGreaterThanOrEqual(2);
   });
 });

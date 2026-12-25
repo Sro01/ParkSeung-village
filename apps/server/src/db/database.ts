@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS village_houses (
   PRIMARY KEY (code, player_id)
 );
 CREATE INDEX IF NOT EXISTS village_houses_player ON village_houses (player_id);
+CREATE TABLE IF NOT EXISTS village_snowmen (
+  code TEXT PRIMARY KEY,
+  snowmen TEXT NOT NULL
+);
 `;
 
 export function getDb(path: string): Db {

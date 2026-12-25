@@ -1,0 +1,399 @@
+import { randomBytes } from 'node:crypto';
+import {
+  dropSpot,
+  DRY_BODY,
+  dryBody,
+  firstSnowTarget,
+  flightEnd,
+  hitBody,
+  isFrozen,
+  isWarm,
+  nextBodyChange,
+  rolledRadius,
+  settleBody,
+  SNOW_BODY_HEIGHT,
+  SNOW_BODY_RADIUS,
+  snowmanFits,
+  snowmanTargets,
+  snowObstacles,
+  snowOn,
+  stackedRadius,
+  stackTarget,
+  throwPath,
+  type FlightEnd,
+  type SnowballPath,
+  type SnowBody,
+  type SnowObstacle,
+  type SnowTarget,
+} from '@psv/game-core';
+import {
+  groundHeight,
+  ROLL_MIN_RADIUS,
+  SNOWMAN_REACH_M,
+  SNOWMEN_MAX,
+  type MapDef,
+  type ServerMessages,
+  type SnowmanLook,
+  type Vec2,
+} from '@psv/shared';
+import { mergeMakers, type SavedSnowman, type SnowmanMaker } from '../db/snowmen';
+import { SnowmanState, type PlayerState, type RoomState } from './state';
+
+export const SNOW_TICK_MS = 50;
+/** 눈사람이 바뀐 뒤 저장하기까지. 그 사이의 변경은 한 번에 저장한다 */
+const SAVE_DELAY_MS = 2_000;
+const MAX_SNOW_HITS = 65_535;
+const SNOWMAN_MIN_BALLS_TO_DECORATE = 2;
+// 마지막 이동이 서버에 늦게 닿을 수 있어 닿는 거리에 더해 주는 거리(m)
+const REACH_SLACK = 0.5;
+
+/** 컨트롤러가 방에 바라는 것. 방 밖(SQL·소켓)은 모른다. */
+export interface SnowRoomPort {
+  readonly state: RoomState;
+  now(): number;
+  /** false면 타이머가 돌아도 틱을 건너뛴다(테스트가 직접 돌린다) */
+  autoTick(): boolean;
+  /** 방에 있는 주민(재접속을 기다리는 자리 포함): 공개 id → 원본 playerId와 연결 여부 */
+  readonly members: ReadonlyMap<string, { playerId: string; connected: boolean }>;
+  /** 주민의 몸이 있는 곳(앉아 있으면 그 자리) */
+  bodyOf(player: PlayerState): Vec2;
+  /** 앉아 있거나(맨바닥 포함) 씅질이를 데리고 있는지 */
+  settled(player: PlayerState): boolean;
+  broadcast<K extends keyof ServerMessages>(type: K, message: ServerMessages[K]): void;
+}
+
+/** 친구 마을의 눈사람을 방이 닫혀도 남기는 곳 */
+export interface SnowmanStore {
+  load(): SavedSnowman[];
+  save(snowmen: readonly SavedSnowman[]): void;
+}
+
+interface Ball {
+  id: number;
+  from: string;
+  path: SnowballPath;
+  thrownAt: number;
+  /** 여기까지(초) 맞은 사람이 있는지 봤다 */
+  checkedSec: number;
+  end: FlightEnd;
+}
+
+interface BodyTarget extends SnowTarget {
+  /** 눈사람이면 '' */
+  playerId: string;
+}
+
+/** 방 하나의 눈싸움과 눈사람. 규칙은 game-core가 정하고 여기서는 상태·방송·타이머·저장에 옮긴다 */
+export class SnowController {
+  readonly #port: SnowRoomPort;
+  readonly #map: MapDef;
+  readonly #store: SnowmanStore | null;
+  readonly #obstacles: readonly SnowObstacle[];
+  #balls: Ball[] = [];
+  #nextBallId = 1;
+  /** 눈이 묻었거나 막 풀린 주민. 공개 id → 몸 */
+  readonly #bodies = new Map<string, SnowBody>();
+  /** 눈사람 id → 만든 사람들(굴린 순서). playerId가 비밀이라 상태와 따로 든다 */
+  readonly #makers = new Map<string, SnowmanMaker[]>();
+  #wakeTimer: NodeJS.Timeout | undefined;
+  #wakeAt = Infinity;
+  #saveTimer: NodeJS.Timeout | undefined;
+
+  constructor(port: SnowRoomPort, map: MapDef, store: SnowmanStore | null) {
+    this.#port = port;
+    this.#map = map;
+    this.#store = store;
+    this.#obstacles = snowObstacles(map);
+    for (const { makers, balls, ...rest } of store?.load() ?? []) {
+      // 저장한 뒤 맵이 바뀌어 막힌 자리의 것은 버린다
+      if (!snowmanFits(map, rest, balls[0] ?? 0)) continue;
+      const snowman = new SnowmanState();
+      Object.assign(snowman, rest);
+      snowman.balls.push(...balls);
+      this.#makers.set(snowman.id, makers);
+      port.state.snowmen.set(snowman.id, snowman);
+      this.showMakers(snowman);
+    }
+  }
+
+  // ---- 눈싸움 ----
+
+  throwSnow(publicId: string, player: PlayerState, ry: number, lift: number): void {
+    if (!this.handsFree(player) || player.roll > 0 || isWarm(this.#map, player)) return;
+    const at = { x: player.x, z: player.z };
+    const path = throwPath({ ...at, y: groundHeight(this.#map, at) }, ry, lift);
+    const ball: Ball = {
+      id: this.#nextBallId++,
+      from: publicId,
+      path,
+      thrownAt: this.#port.now(),
+      checkedSec: 0,
+      end: flightEnd(this.#map, this.#obstacles, at, path),
+    };
+    this.#balls.push(ball);
+    this.#port.broadcast('snowThrown', { id: ball.id, from: publicId, ...path });
+    this.wake();
+  }
+
+  /** 날아가는 눈덩이와 주민 몸의 눈을 지금 시각까지 옮긴다 */
+  tick(): void {
+    const now = this.#port.now();
+    if (this.#balls.length > 0) {
+      const targets = this.targets();
+      this.#balls = this.#balls.filter((ball) => !this.fly(ball, targets, now));
+    }
+    for (const [publicId, body] of this.#bodies) this.setBody(publicId, body, now);
+  }
+
+  /** 터졌으면 true */
+  private fly(ball: Ball, targets: readonly BodyTarget[], now: number): boolean {
+    const flown = (now - ball.thrownAt) / 1000;
+    const until = Math.min(flown, ball.end.t);
+    const hit = firstSnowTarget(
+      ball.path,
+      ball.checkedSec,
+      until,
+      targets.filter((t) => t.playerId !== ball.from),
+    );
+    ball.checkedSec = Math.max(ball.checkedSec, until);
+    if (!hit && flown < ball.end.t) return false;
+    const target = hit?.target.playerId ?? '';
+    const froze = target !== '' && this.hitPlayer(ball.from, target, now);
+    this.#port.broadcast('snowHit', { id: ball.id, ...(hit?.at ?? ball.end.at), target, froze });
+    return true;
+  }
+
+  private targets(): BodyTarget[] {
+    const { players, snowmen } = this.#port.state;
+    const targets: BodyTarget[] = [];
+    for (const [playerId, player] of players) {
+      const { x, z } = this.#port.bodyOf(player);
+      const y0 = groundHeight(this.#map, { x, z });
+      targets.push({ playerId, x, z, r: SNOW_BODY_RADIUS, y0, y1: y0 + SNOW_BODY_HEIGHT });
+    }
+    for (const snowman of snowmen.values())
+      for (const part of snowmanTargets(snowman, groundHeight(this.#map, snowman)))
+        targets.push({ playerId: '', ...part });
+    return targets;
+  }
+
+  /** 맞은 주민에게 눈을 쌓는다. 이 한 방으로 눈사람이 됐으면 true */
+  private hitPlayer(fromId: string, publicId: string, now: number): boolean {
+    const player = this.#port.state.players.get(publicId);
+    // 재접속을 기다리는 사람은 피할 수 없으니 맞아도 터지기만 한다
+    if (!player || !this.#port.members.get(publicId)?.connected) return false;
+    if (this.#port.settled(player) || isWarm(this.#map, player)) return false;
+    const body = hitBody(this.#bodies.get(publicId) ?? DRY_BODY, now);
+    if (!body) return false;
+    this.setBody(publicId, body, now);
+    const thrower = this.#port.state.players.get(fromId);
+    if (thrower && thrower.snowHits < MAX_SNOW_HITS) thrower.snowHits += 1;
+    if (player.frozen) this.stopRolling(player);
+    return player.frozen;
+  }
+
+  private setBody(publicId: string, body: SnowBody, now: number): void {
+    const player = this.#port.state.players.get(publicId);
+    if (!player) return;
+    const snowed = snowOn(body, now);
+    const frozen = isFrozen(body, now);
+    if (player.snowed !== snowed) player.snowed = snowed;
+    if (player.frozen !== frozen) player.frozen = frozen;
+    this.#bodies.set(publicId, settleBody(body, now));
+  }
+
+  /** 날아가는 눈덩이가 있으면 다음 틱에, 없으면 누군가의 눈이 녹거나 풀릴 때 깨어난다 */
+  private wake(): void {
+    const now = this.#port.now();
+    const changes = [...this.#bodies.values()]
+      .map((body) => nextBodyChange(body, now))
+      .filter((at) => at !== null);
+    if (this.#balls.length === 0 && changes.length === 0) return;
+    const wait = this.#balls.length > 0 ? SNOW_TICK_MS : Math.min(...changes) - now;
+    const at = now + Math.max(SNOW_TICK_MS, wait);
+    // 먼저 잡아 둔 틱을 미루지 않는다: 여럿이 쉬지 않고 던지면 틱이 영영 오지 않는다
+    if (this.#wakeTimer !== undefined && this.#wakeAt <= at) return;
+    clearTimeout(this.#wakeTimer);
+    this.#wakeAt = at;
+    this.#wakeTimer = setTimeout(() => {
+      this.#wakeTimer = undefined;
+      if (this.#port.autoTick()) this.tick();
+      this.wake();
+    }, at - now);
+  }
+
+  /** 다음 틱을 기다리는 중인지 */
+  get awake(): boolean {
+    return this.#wakeTimer !== undefined;
+  }
+
+  // ---- 눈사람 ----
+
+  startRolling(player: PlayerState): void {
+    if (this.handsFree(player) && !player.chased && player.roll === 0)
+      player.roll = ROLL_MIN_RADIUS;
+  }
+
+  /** 앉거나 쫓기거나 씅질이를 데려가거나 얼면 굴리던 덩이는 사라진다 */
+  stopRolling(player: PlayerState): void {
+    if (player.roll !== 0) player.roll = 0;
+  }
+
+  /** 서버가 받아들인 이동만큼 덩이가 커지고, 따뜻한 자리에 들어가면 몸의 눈이 녹는다 */
+  moved(publicId: string, player: PlayerState, walkedM: number): void {
+    if (player.roll > 0) player.roll = rolledRadius(player.roll, walkedM);
+    const body = this.#bodies.get(publicId);
+    if (body && player.snowed > 0 && isWarm(this.#map, player))
+      this.setBody(publicId, dryBody(body), this.#port.now());
+  }
+
+  /** 앞에 놓거나 곁의 눈사람에 쌓는다. 놓을 곳이 없으면 계속 굴린다 */
+  drop(publicId: string, player: PlayerState): void {
+    const member = this.#port.members.get(publicId);
+    if (!member || player.roll === 0) return;
+    const maker = { playerId: member.playerId, nickname: player.nickname };
+    const { snowmen } = this.#port.state;
+    const below = stackTarget(snowmen.values(), player);
+    if (below) {
+      below.balls.push(stackedRadius([...below.balls], player.roll));
+      const makers = this.#makers.get(below.id) ?? [];
+      if (!makers.some((m) => m.playerId === maker.playerId)) makers.push(maker);
+      this.#makers.set(below.id, makers);
+      this.showMakers(below);
+    } else {
+      const spot = dropSpot(this.#map, player, player.ry, player.roll, snowmen.values());
+      if (!spot) return;
+      const snowman = new SnowmanState();
+      snowman.id = randomBytes(8).toString('hex');
+      snowman.x = spot.x;
+      snowman.z = spot.z;
+      // 앞면이 만든 사람을 본다
+      snowman.ry = Math.atan2(player.x - spot.x, player.z - spot.z);
+      snowman.balls.push(player.roll);
+      this.#makers.set(snowman.id, [maker]);
+      this.showMakers(snowman);
+      snowmen.set(snowman.id, snowman);
+      for (const id of [...snowmen.keys()].slice(0, Math.max(0, snowmen.size - SNOWMEN_MAX)))
+        this.melt(id);
+    }
+    player.roll = 0;
+    this.saveSoon();
+  }
+
+  decorate(player: PlayerState, id: string, look: SnowmanLook): void {
+    const snowman = this.reachable(player, id);
+    if (!snowman || snowman.balls.length < SNOWMAN_MIN_BALLS_TO_DECORATE) return;
+    Object.assign(snowman, look);
+    this.saveSoon();
+  }
+
+  remove(publicId: string, player: PlayerState, id: string): void {
+    if (!this.reachable(player, id)) return;
+    const playerId = this.#port.members.get(publicId)?.playerId;
+    if (!this.#makers.get(id)?.some((m) => m.playerId === playerId)) return;
+    this.melt(id);
+    this.saveSoon();
+  }
+
+  private melt(id: string): void {
+    this.#port.state.snowmen.delete(id);
+    this.#makers.delete(id);
+  }
+
+  private reachable(player: PlayerState, id: string): SnowmanState | undefined {
+    const snowman = this.#port.state.snowmen.get(id);
+    if (!snowman) return undefined;
+    const d = Math.hypot(snowman.x - player.x, snowman.z - player.z);
+    return d <= SNOWMAN_REACH_M + REACH_SLACK ? snowman : undefined;
+  }
+
+  // ---- 사람 ----
+
+  /** 들어오거나 나간 뒤: 치울 수 있는 사람 목록을 다시 맞춘다 */
+  membersChanged(): void {
+    for (const snowman of this.#port.state.snowmen.values()) this.showMakers(snowman);
+  }
+
+  playerLeft(publicId: string): void {
+    this.#bodies.delete(publicId);
+    this.membersChanged();
+  }
+
+  renameMaker(playerId: string, nickname: string): void {
+    this.updateMakers((makers) =>
+      makers.map((m) => (m.playerId === playerId ? { playerId, nickname } : m)),
+    );
+  }
+
+  mergePlayer(fromId: string, toId: string): void {
+    this.updateMakers((makers) => mergeMakers(makers, fromId, toId));
+  }
+
+  private updateMakers(update: (makers: SnowmanMaker[]) => SnowmanMaker[]): void {
+    for (const [id, makers] of this.#makers) {
+      const next = update(makers);
+      if (JSON.stringify(next) === JSON.stringify(makers)) continue;
+      this.#makers.set(id, next);
+      const snowman = this.#port.state.snowmen.get(id);
+      if (snowman) this.showMakers(snowman);
+      this.saveSoon();
+    }
+  }
+
+  private showMakers(snowman: SnowmanState): void {
+    const makers = this.#makers.get(snowman.id) ?? [];
+    const owners = [...this.#port.members]
+      .filter(([, member]) => makers.some((m) => m.playerId === member.playerId))
+      .map(([publicId]) => publicId);
+    replaceAll(snowman.builders, [...new Set(makers.map((m) => m.nickname))]);
+    replaceAll(snowman.owners, owners);
+  }
+
+  /** 얼지 않았고, 앉거나 씅질이를 데리고 있지 않은지 */
+  private handsFree(player: PlayerState): boolean {
+    return !player.frozen && !this.#port.settled(player);
+  }
+
+  // ---- 저장 ----
+
+  private saveSoon(): void {
+    if (!this.#store) return;
+    this.#saveTimer ??= setTimeout(() => this.flush(), SAVE_DELAY_MS);
+  }
+
+  /** 미뤄 둔 저장을 지금 한다 */
+  private flush(): void {
+    if (this.#saveTimer === undefined) return;
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    const snowmen = [...this.#port.state.snowmen.values()].map((s) => ({
+      id: s.id,
+      x: s.x,
+      z: s.z,
+      ry: s.ry,
+      balls: [...s.balls],
+      face: s.face,
+      hat: s.hat,
+      scarf: s.scarf,
+      arms: s.arms,
+      makers: this.#makers.get(s.id) ?? [],
+    }));
+    try {
+      this.#store?.save(snowmen);
+    } catch (err) {
+      console.error('눈사람 저장 실패', err);
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.#wakeTimer);
+    this.#wakeTimer = undefined;
+    this.flush();
+  }
+}
+
+/** 바뀐 때만 써서 패치를 줄인다 */
+function replaceAll(list: SnowmanState['owners'], next: readonly string[]): void {
+  if (list.length === next.length && next.every((v, i) => list[i] === v)) return;
+  list.splice(0, list.length, ...next);
+}
