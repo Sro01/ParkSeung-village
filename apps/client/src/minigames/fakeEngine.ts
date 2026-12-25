@@ -19,6 +19,7 @@ export function createFakeEngine(): Engine & { canvas: HTMLCanvasElement } {
     renderer: { domElement: canvas } as unknown as WebGLRenderer,
     quality: 'high',
     size: { width: 844, height: 390 },
+    scriptMs: 0,
     start() {},
     stop() {},
     onFrame: () => () => {},

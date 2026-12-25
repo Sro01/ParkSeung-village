@@ -14,7 +14,7 @@ import { createPipeline } from './pipeline';
 import { pixelRatioFor, type QualityTier } from './quality';
 
 // 탭 복귀·디버거 정지 뒤 첫 프레임에 물체가 순간이동하지 않게 한 프레임 시간을 자른다
-const MAX_FRAME_MS = 100;
+export const MAX_FRAME_MS = 100;
 
 export interface Engine {
   /** 지금 그리는 씬. 바꿀 때는 setView. */
@@ -24,6 +24,8 @@ export interface Engine {
   readonly quality: QualityTier;
   /** 캔버스의 CSS 픽셀 크기 */
   readonly size: { readonly width: number; readonly height: number };
+  /** 직전 프레임에 스크립트가 쓴 시간(ms). GPU가 그리는 시간은 들어가지 않는다 */
+  readonly scriptMs: number;
   start(): void;
   stop(): void;
   /** 렌더 직전에 매 프레임 불린다. dtMs는 0~100. 반환값은 구독 해제. */
@@ -61,6 +63,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   let raf: number | null = null;
   let last: number | null = null;
   let disposed = false;
+  let scriptMs = 0;
 
   const applyAspect = () => {
     camera.aspect = size.width / size.height;
@@ -80,8 +83,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     raf = requestAnimationFrame(tick);
     const dt = last === null ? 0 : Math.min(Math.max(now - last, 0), MAX_FRAME_MS);
     last = now;
+    const began = performance.now();
     for (const cb of callbacks) cb(dt);
     pipeline.render(scene, camera, dt);
+    scriptMs = performance.now() - began;
   };
 
   const run = () => {
@@ -119,6 +124,9 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       return quality;
     },
     size,
+    get scriptMs() {
+      return scriptMs;
+    },
     start() {
       wanted = true;
       run();
