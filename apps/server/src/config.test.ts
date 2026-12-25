@@ -1,3 +1,4 @@
+import { XMAS_ENDS_AT } from '@psv/shared';
 import { describe, expect, test } from 'vitest';
 import { allowedOrigin, loadConfig } from './config';
 
@@ -8,6 +9,7 @@ describe('loadConfig', () => {
       dbPath: './data/psv.sqlite',
       corsOrigins: [],
       trustProxy: false,
+      xmasEndsAt: XMAS_ENDS_AT,
     });
   });
 
@@ -23,6 +25,7 @@ describe('loadConfig', () => {
       dbPath: '/tmp/x.sqlite',
       corsOrigins: ['https://a.app', 'https://b.app'],
       trustProxy: false,
+      xmasEndsAt: XMAS_ENDS_AT,
     });
   });
 
@@ -31,6 +34,14 @@ describe('loadConfig', () => {
     expect(loadConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true);
     expect(loadConfig({ TRUST_PROXY: '0' }).trustProxy).toBe(false);
     expect(loadConfig({ TRUST_PROXY: 'yes please' }).trustProxy).toBe(false);
+  });
+
+  test('XMAS_ENDS_AT은 시간대가 있는 시각만 받는다', () => {
+    expect(loadConfig({ XMAS_ENDS_AT: '2027-01-08T00:00:00+09:00' }).xmasEndsAt).toBe(
+      Date.UTC(2027, 0, 7, 15),
+    );
+    expect(() => loadConfig({ XMAS_ENDS_AT: '2027-01-08T00:00:00' })).toThrow();
+    expect(() => loadConfig({ XMAS_ENDS_AT: '내년' })).toThrow();
   });
 
   test('잘못된 PORT는 시작을 멈춘다', () => {
