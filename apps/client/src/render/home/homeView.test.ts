@@ -1,9 +1,9 @@
 import type { Mesh, MeshLambertMaterial } from 'three';
-import { AmbientLight, Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
+import { Group, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_HOME_STYLE, MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';
-import { buildHome, dimLights, type HomeView } from './homeView';
+import { buildHome, roomMood, type HomeView } from './homeView';
 
 const bed: PlacedFurniture = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
 const rug: PlacedFurniture = { id: 'furn_rug_round', x: 4, z: 3, rot: 0 };
@@ -172,15 +172,11 @@ describe('buildHome', () => {
     v.dispose();
   });
 
-  it('dimLights는 여러 번 불러도 원래 세기로 돌아온다', () => {
-    const light = new AmbientLight(0xffffff, 2);
-    const group = new Group().add(light);
-    dimLights(group, true);
-    const dim = light.intensity;
-    dimLights(group, true);
-    expect(light.intensity).toBe(dim);
-    expect(dim).toBeLessThan(2);
-    dimLights(group, false);
-    expect(light.intensity).toBe(2);
+  it('방 불을 끄면 해와 하늘빛은 낮추고, 씅질이 윤곽을 살리는 테두리 빛은 덜 낮춘다', () => {
+    const on = roomMood(false);
+    const off = roomMood(true);
+    expect(off.sun.power).toBeLessThan(on.sun.power * 0.3);
+    expect(off.sky.power).toBeLessThan(on.sky.power * 0.5);
+    expect(off.rim.power).toBeGreaterThan(on.rim.power * 0.5);
   });
 });

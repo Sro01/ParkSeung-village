@@ -223,8 +223,8 @@ function addRim(material: MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
-      float psvRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
-      totalEmissiveRadiance += vec3(0.10, 0.13, 0.20) * psvRim;`,
+      float furRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+      totalEmissiveRadiance += psvFur * furRim;`,
     );
   };
   material.customProgramCacheKey = () => 'psvCatRim';

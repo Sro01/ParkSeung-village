@@ -1,0 +1,161 @@
+import {
+  AdditiveBlending,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  PlaneGeometry,
+  ShaderMaterial,
+  type WebGLProgramParametersWithUniforms,
+} from 'three';
+import { psvUniforms } from './uniforms';
+
+/** 전구마다 다른 위상으로 반짝인다. 완전히 꺼지지는 않는다 */
+const BLINK = /* glsl */ `
+float psvBlink( float phase, float seconds ) {
+  float wave = 0.5 + 0.5 * sin( seconds * ( 1.7 + fract( phase * 7.0 ) * 1.6 ) + phase * 6.2832 );
+  return 0.22 + 0.95 * wave * wave;
+}
+`;
+
+// clone()이 생성자를 다시 부르므로, 반투명 유령(propFader)이 복제해도 셰이더가 따라간다
+
+/** 나뭇잎이 바람에 흔들리는 소품 재질. 땅에서 1m까지는 움직이지 않는다 */
+export class LeafMaterial extends MeshLambertMaterial {
+  override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `
+        vec4 psvAt = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          psvAt = instanceMatrix * psvAt;
+        #endif
+        psvAt = modelMatrix * psvAt;
+        float psvLift = clamp( psvAt.y - 1.0, 0.0, 3.0 );
+        float psvT = psvWorld.x * 1.25 + psvAt.x * 0.33 + psvAt.z * 0.21;
+        psvAt.xz += psvWorld.y * psvLift * ( vec2( sin( psvT ), cos( psvT * 0.83 ) )
+          + 0.35 * vec2( sin( psvT * 3.1 + psvAt.y * 2.0 ), cos( psvT * 2.7 + psvAt.x * 2.0 ) ) );
+        vec4 mvPosition = viewMatrix * psvAt;
+        gl_Position = projectionMatrix * mvPosition;`,
+      );
+  }
+}
+
+/** `_glow`: 버텍스 컬러를 빛 없이 그대로 낸다(안개만 받는다) */
+export class GlowMaterial extends MeshBasicMaterial {
+  override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')
+      .replace(
+        '#include <opaque_fragment>',
+        'outgoingLight *= psvWorld.w;\n#include <opaque_fragment>',
+      );
+  }
+}
+
+/** `_twinkle`: 버텍스 컬러의 알파를 투명도가 아니라 깜빡임 위상으로 읽는다 */
+export class TwinkleMaterial extends MeshBasicMaterial {
+  override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform vec4 psvWorld;\n${BLINK}`)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        #ifdef USE_COLOR_ALPHA
+          diffuseColor.rgb *= psvBlink( vColor.a, psvWorld.x );
+          diffuseColor.a = opacity;
+        #endif`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        'outgoingLight *= psvWorld.w;\n#include <opaque_fragment>',
+      );
+  }
+}
+
+/** 빛나는 덩어리 하나(창문 한 칸, 전구 한 알) */
+export interface GlowSpot {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  g: number;
+  b: number;
+  /** 덩어리의 반지름(m) */
+  radius: number;
+  /** 0~1 = 깜빡임 위상, 음수 = 계속 켜짐 */
+  phase: number;
+}
+
+const HALO_VERTEX = /* glsl */ `
+attribute vec3 spot;
+attribute vec4 tint;
+attribute float size;
+uniform vec4 psvWorld;
+uniform vec4 psvAir;
+varying vec2 vAt;
+varying vec3 vTint;
+${BLINK}
+void main() {
+  vAt = position.xy * 2.0;
+  vec4 mv = viewMatrix * vec4( spot, 1.0 );
+  float far = - mv.z;
+  // 멀리서는 한두 픽셀로 줄어 사라지지 않게 조금 키우고, 그만큼 옅게 한다
+  float grown = max( size, far * 0.011 );
+  mv.xy += position.xy * 2.0 * grown;
+  // 빛나는 면 자신에게 반쯤 파묻히지 않게 카메라 쪽으로 당긴다
+  mv.xyz -= normalize( mv.xyz ) * min( size * 0.6, 0.5 );
+  gl_Position = projectionMatrix * mv;
+  float shown = psvAir.x * ( tint.a < 0.0 ? 1.0 : psvBlink( tint.a, psvWorld.x ) );
+  vTint = tint.rgb * shown * ( size / grown ) * ( 1.0 - smoothstep( 40.0, 110.0, far ) );
+}
+`;
+
+const HALO_FRAGMENT = /* glsl */ `
+varying vec2 vAt;
+varying vec3 vTint;
+void main() {
+  float k = max( 0.0, 1.0 - length( vAt ) );
+  gl_FragColor = vec4( vTint * ( k * k * k * 0.75 + k * k * 0.12 ), 1.0 );
+}
+`;
+
+/** 빛 번짐 전부를 한 번의 드로우콜로 그린다. 자리가 없으면 null */
+export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
+  if (spots.length === 0) return null;
+  const quad = new PlaneGeometry(1, 1);
+  const g = new InstancedBufferGeometry();
+  g.setIndex(quad.index);
+  g.setAttribute('position', quad.getAttribute('position'));
+  const at = new Float32Array(spots.length * 3);
+  const tint = new Float32Array(spots.length * 4);
+  const size = new Float32Array(spots.length);
+  spots.forEach((s, i) => {
+    at.set([s.x, s.y, s.z], i * 3);
+    tint.set([Math.sqrt(s.r), Math.sqrt(s.g), Math.sqrt(s.b), s.phase], i * 4);
+    size[i] = Math.min(1.7, 0.16 + s.radius * 2.1);
+  });
+  g.setAttribute('spot', new InstancedBufferAttribute(at, 3));
+  g.setAttribute('tint', new InstancedBufferAttribute(tint, 4));
+  g.setAttribute('size', new InstancedBufferAttribute(size, 1));
+  g.instanceCount = spots.length;
+  const mesh = new Mesh(
+    g,
+    new ShaderMaterial({
+      name: 'PsvHalo',
+      vertexShader: HALO_VERTEX,
+      fragmentShader: HALO_FRAGMENT,
+      uniforms: psvUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    }),
+  );
+  mesh.name = 'GlowHalos';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  return mesh;
+}

@@ -1,12 +1,20 @@
 import { DEFAULT_OUTFIT } from '@psv/shared';
-import { Color, Fog, Group, MathUtils, type PerspectiveCamera } from 'three';
+import { Group, MathUtils, type PerspectiveCamera } from 'three';
 import { meow, purr, setListener } from '@/audio/audio';
 import type { ActionStream } from '@/input/actions';
 import { UI_ATTR } from '@/input/actions';
 import { DOWN_KEYS, isTypingTarget, LEFT_KEYS, RIGHT_KEYS, UP_KEYS } from '@/input/keyboard';
 import { createSwipeInput, type SwipeDir } from '@/input/swipe';
 import { disposeObject } from '@/render/dispose';
-import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
+import { createBlobShadow, type Engine } from '@/render/engine';
+import {
+  createSkyDome,
+  horizonColor,
+  moodFog,
+  moodOf,
+  setMood,
+  type Mood,
+} from '@/render/pipeline';
 import { createCatView, type CatView } from '@/render/sandbox/catView';
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
 import { hudFrame, setHud } from '@/store/hud';
@@ -37,7 +45,12 @@ import { SLIDE_SHIFT, SLIDE_YAW, createSlidePose, type SlidePose } from './slide
 import { createSparks, type Sparks } from './sparks';
 import { createTrack, type Track } from './track';
 
-const SKY = '#9fdcff';
+// 북쪽(-Z)으로 달린다. 해를 오른쪽 뒤에 두어 장애물의 앞면이 밝고 그림자는 왼쪽 앞으로 눕는다
+const MOOD: Mood = {
+  ...moodOf('parkseung'),
+  sun: { dir: [0.5, 0.72, 0.42], color: '#fff0d2', power: 3.5 },
+  fog: { near: 40, far: 120 },
+};
 const COUNTDOWN_MS = 3000;
 const GO_SHOW_MS = 600;
 /** 붙잡힌 장면을 보여 주는 시간 */
@@ -335,7 +348,7 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
       runnerBlob = new Group();
       runnerBlob.add(createBlobShadow(0.4));
       group.add(
-        createDefaultLights(),
+        createSkyDome(),
         track.root,
         layer.root,
         runnerBlob,
@@ -345,8 +358,9 @@ export function createFlee366(seed: number = (Math.random() * 2 ** 32) >>> 0): F
         sparks.points,
       );
       e.scene.add(group);
-      e.scene.background = new Color(SKY);
-      e.scene.fog = new Fog(SKY, 40, 120);
+      e.scene.background = horizonColor(MOOD);
+      e.scene.fog = moodFog(MOOD);
+      setMood(e.scene, MOOD);
       root = group;
 
       camera = e.camera;

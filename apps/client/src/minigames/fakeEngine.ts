@@ -27,6 +27,7 @@ export function createFakeEngine(): Engine & { canvas: HTMLCanvasElement } {
       scene = nextScene;
       camera = nextCamera;
     },
+    prepare: () => Promise.resolve(),
     dispose() {
       canvas.remove();
     },

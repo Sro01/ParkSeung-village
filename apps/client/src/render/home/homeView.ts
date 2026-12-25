@@ -7,7 +7,6 @@ import {
   DoubleSide,
   Fog,
   Group,
-  Light,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -34,6 +33,7 @@ import {
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
+import { markStatic, moodOf, ROOM_DARK, type Mood } from '../pipeline';
 import { createPropFader } from '../sandbox/propFader';
 import {
   BODY_NAME,
@@ -64,19 +64,8 @@ export interface HomeView extends MapView {
   setLightsOff(off: ReadonlySet<string>): void;
 }
 
-// 어두워도 검은 씅질이의 윤곽이 남게 뒤쪽 림은 덜 낮춘다
-const DIM: Readonly<Record<string, number>> = { hemi: 0.34, sun: 0.16, rim: 0.55 };
-const fullIntensity = new WeakMap<Light, number>();
-
-/** createDefaultLights가 만든 조명을 방 불이 꺼진 만큼 낮추거나 되돌린다. 여러 번 불러도 안전 */
-export function dimLights(lights: Object3D, dim: boolean): void {
-  lights.traverse((o) => {
-    if (!(o instanceof Light)) return;
-    const full = fullIntensity.get(o) ?? o.intensity;
-    fullIntensity.set(o, full);
-    o.intensity = dim ? full * (DIM[o.name] ?? 0.3) : full;
-  });
-}
+/** 방 불을 켰을 때·껐을 때 가구와 주민이 받는 빛 */
+export const roomMood = (dark: boolean): Mood => (dark ? ROOM_DARK : moodOf('myroom'));
 
 const BACKGROUND = '#bcd5dd';
 const NIGHT_BACKGROUND = '#2a3154';
@@ -582,6 +571,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   const room: Room = { x0: 1, z0: 1, x1: map.widthCells - 1, z1: map.depthCells - 1 };
   const root = new Group();
   root.name = `Map_${map.id}`;
+  markStatic(root);
   const portal = buildPortalMarker(map);
   const grid = buildGrid(room);
   const furniture = new Group();
@@ -751,6 +741,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
   return Promise.resolve({
     root,
     background,
+    mood: roomMood(false),
     fog,
     setDecorations() {},
     setResidents() {},

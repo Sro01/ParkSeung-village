@@ -13,7 +13,8 @@ import { meow, setListener } from '@/audio/audio';
 import type { ActionStream } from '@/input/actions';
 import { loadGltf } from '@/render/assets';
 import { disposeObject } from '@/render/dispose';
-import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
+import { createBlobShadow, type Engine } from '@/render/engine';
+import { setMood } from '@/render/pipeline';
 import {
   cameraRelativeMove,
   createCameraZoom,
@@ -106,7 +107,6 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   let current: AnimationAction | null = null;
   let rig: FollowCamera | null = null;
   let zoom: CameraZoom | null = null;
-  let lights: Object3D | null = null;
   let camera: PerspectiveCamera | null = null;
   let offAct: (() => void) | null = null;
   let offProbe: (() => void) | null = null;
@@ -187,7 +187,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   };
 
   const syncScene = (dtMs: number) => {
-    if (!me || !rig || !zoom || !camera || !input || !lights) return;
+    if (!me || !rig || !zoom || !camera || !input) return;
     const delta = input.cameraDelta;
     zoom.update(input.zoom, dtMs);
     rig.height = zoom.height;
@@ -212,7 +212,6 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
     focus.z = target.z;
     rig.distance = zoom.distance;
     rig.update(focus, dtMs, delta);
-    lights.rotation.y = rig.yaw;
     mapView?.fader.update(dtMs, camera.position, focus);
     mapView?.update(dtMs);
   };
@@ -271,13 +270,13 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       for (const clip of gltf.animations) actions.set(clip.name, mixer.clipAction(clip));
       playCat('hide');
 
-      lights = createDefaultLights();
       const group = new Group();
       group.name = 'FindSeungjil';
-      group.add(lights, view.root, me.root, body, blob);
+      group.add(view.root, me.root, body, blob);
       e.scene.add(group);
       e.scene.background = view.background;
       e.scene.fog = view.fog;
+      setMood(e.scene, view.mood);
       root = group;
 
       camera = e.camera;
@@ -364,7 +363,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       mixer = null;
       actions.clear();
       current = null;
-      me = mapView = root = cat = rig = zoom = lights = camera = input = null;
+      me = mapView = root = cat = rig = zoom = camera = input = null;
       if (engine) {
         engine.scene.background = null;
         engine.scene.fog = null;

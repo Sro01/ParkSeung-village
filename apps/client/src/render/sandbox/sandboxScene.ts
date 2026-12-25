@@ -29,7 +29,8 @@ import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
 import { hiss, meow, purr, setListener } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
-import { createBlobShadow, createDefaultLights } from '../engine';
+import { createBlobShadow } from '../engine';
+import { setMood } from '../pipeline';
 import { createCameraZoom, createFollowCamera } from '../followCamera';
 import { getStage } from '../stage';
 import {
@@ -196,7 +197,7 @@ export async function createSandbox(
     map.id === 'myroom'
       ? import('../home/homeView').then(async (m) => ({
           view: await m.buildHome(engine, map),
-          dimLights: m.dimLights,
+          roomMood: m.roomMood,
         }))
       : null;
   const loads = await Promise.allSettled([
@@ -222,13 +223,13 @@ export async function createSandbox(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
-  const lights = createDefaultLights();
   const avatars = createAvatarManager(map);
   const myShadow = createBlobShadow(0.4);
   const marks = createBiteMarkLayer();
-  scene.add(lights, mapView.root, avatars.root, me.root, myShadow, cat.root);
+  scene.add(mapView.root, avatars.root, me.root, myShadow, cat.root);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
+  setMood(scene, mapView.mood);
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
   const floatLayer = createFloatLayer(camera, hooks.floatEl, hooks.chatEl);
@@ -759,7 +760,6 @@ export async function createSandbox(
       home?.editor.updateCamera(dt);
     }
     mapView.fader.update(dt, cutscene ? null : camera.position, focus);
-    lights.rotation.y = rig.yaw;
 
     // 원격 주민: 100ms 전 보간 위치
     remote.length = 0;
@@ -828,6 +828,7 @@ export async function createSandbox(
     }
   };
 
+  await engine.prepare(scene, camera);
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
     ? exposeForE2e(
@@ -896,7 +897,7 @@ export async function createSandbox(
       if (!home) return;
       lightsOff = new Set(ids);
       home.view.setLightsOff(lightsOff);
-      loadedHome.dimLights(lights, lightsOff.has(ROOM_LIGHT_ID));
+      setMood(scene, loadedHome.roomMood(lightsOff.has(ROOM_LIGHT_ID)));
     },
     setHomeEdit(editing, selectedId) {
       home?.editor.set(editing, selectedId);

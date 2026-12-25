@@ -22,7 +22,7 @@ import {
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FURNITURE, furnitureDef, type FurnitureId } from '@psv/shared';
 import { disposeObject, markShared } from '../dispose';
-import { createDefaultLights } from '../engine';
+import { STUDIO_MOOD, withStandaloneLight } from '../pipeline';
 import { addCatFace, BLACK_CAT, ShapeKit } from './shapeKit';
 
 // 기본 조명(반구광 + 해)에서 윗면이 하얗게 날아가지 않을 밝기
@@ -756,7 +756,6 @@ async function renderThumbnails(): Promise<Map<string, string>> {
     renderer.setPixelRatio(1);
     renderer.setSize(THUMB_SIZE, THUMB_SIZE, false);
     renderer.setClearColor(0x000000, 0);
-    scene.add(createDefaultLights());
     const camera = new PerspectiveCamera(THUMB_FOV, 1, 0.1, 60);
     for (const { id, solid } of FURNITURE) {
       const model = assemble(id, own, ownGlow, board);
@@ -771,7 +770,7 @@ async function renderThumbnails(): Promise<Map<string, string>> {
       );
       camera.lookAt(center);
       scene.add(model);
-      renderer.render(scene, camera);
+      withStandaloneLight(STUDIO_MOOD, () => renderer.render(scene, camera));
       out.set(id, canvas.toDataURL('image/webp', 0.9));
       scene.remove(model);
       model.traverse((o) => o instanceof Mesh && o.geometry.dispose());
