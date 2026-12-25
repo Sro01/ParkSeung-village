@@ -1,6 +1,7 @@
 import type { Gender, Outfit } from '@psv/shared';
-import { CircleGeometry, Color, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene } from 'three';
-import { createBlobShadow, createDefaultLights } from './engine';
+import { CircleGeometry, Color, Mesh, MeshLambertMaterial, PerspectiveCamera, Scene } from 'three';
+import { createBlobShadow } from './engine';
+import { createSkyDome } from './pipeline';
 import { createResidentView } from './sandbox/avatars';
 import { getStage } from './stage';
 
@@ -35,9 +36,9 @@ export async function openWardrobePreview(
 
   const floor = new Mesh(
     new CircleGeometry(1.1, 32).rotateX(-Math.PI / 2),
-    new MeshBasicMaterial({ color: 0x6cc24a }),
+    new MeshLambertMaterial({ color: 0x79c257 }),
   );
-  scene.add(createDefaultLights(), floor, me.root);
+  scene.add(createSkyDome(), floor, me.root);
   me.root.add(createBlobShadow(0.5));
 
   const leaveView = stage.pushView(scene, camera);

@@ -23,7 +23,7 @@ import type { ActionStream } from '@/input/actions';
 import { UI_ATTR } from '@/input/actions';
 import { loadGltf } from '@/render/assets';
 import { disposeObject } from '@/render/dispose';
-import { createBlobShadow, createDefaultLights, type Engine } from '@/render/engine';
+import { createBlobShadow, type Engine } from '@/render/engine';
 import { hudFrame, setHud } from '@/store/hud';
 import type { Minigame } from '../types';
 import {
@@ -227,7 +227,7 @@ export function createPatChallenge(): PatChallengeGame {
         return h;
       });
 
-      group.add(createDefaultLights(), floor, rug, createBlobShadow(0.3), model, hand, ...hearts);
+      group.add(floor, rug, createBlobShadow(0.3), model, hand, ...hearts);
       e.scene.add(group);
       e.scene.background = new Color('#ffe7c4');
       root = group;

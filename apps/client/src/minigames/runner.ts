@@ -43,6 +43,9 @@ export function runMinigame(id: MinigameId, cb: RunCallbacks): () => void {
       await loaded.load(stage.engine);
       if (aborted) return;
 
+      await stage.engine.prepare(stage.engine.scene, stage.engine.camera);
+      if (aborted) return;
+
       setHudActionHandler(() => stage.input.trigger('act'));
       loaded.start(stage.input, performance.now());
       offFrame = stage.onFrame((dt) => {

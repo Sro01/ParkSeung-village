@@ -1,9 +1,5 @@
 import {
   CanvasTexture,
-  Color,
-  DirectionalLight,
-  Group,
-  HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -13,6 +9,7 @@ import {
 } from 'three';
 import { computeViewportSize } from '@/platform/viewport';
 import { disposeObject, markShared } from './dispose';
+import { createPipeline } from './pipeline';
 import { pixelRatioFor, type QualityTier } from './quality';
 
 // 탭 복귀·디버거 정지 뒤 첫 프레임에 물체가 순간이동하지 않게 한 프레임 시간을 자른다
@@ -30,9 +27,12 @@ export interface Engine {
   stop(): void;
   /** 렌더 직전에 매 프레임 불린다. dtMs는 0~100. 반환값은 구독 해제. */
   onFrame(cb: (dtMs: number) => void): () => void;
-  setQuality(tier: QualityTier): void;
+  /** ratio = 픽셀 비율 상한. 없으면 그 단계의 기본값 */
+  setQuality(tier: QualityTier, ratio?: number): void;
   /** 그릴 씬·카메라를 바꿔 끼운다. 이전 씬은 해제하지 않는다(부른 쪽이 disposeObject). */
   setView(scene: Scene, camera: PerspectiveCamera): void;
+  /** 처음 그릴 때 끊기지 않게 장면의 셰이더를 미리 컴파일한다. setView 전에 기다린다 */
+  prepare(scene: Scene, camera: PerspectiveCamera): Promise<void>;
   /** 루프·리스너를 모두 걷고 현재 씬과 렌더러를 해제한다. */
   dispose(): void;
 }
@@ -47,6 +47,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   canvas.style.display = 'block';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
+
+  const pipeline = createPipeline(renderer);
 
   let scene = new Scene();
   let camera = new PerspectiveCamera(50, 1, 0.1, 300);
@@ -78,7 +80,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     const dt = last === null ? 0 : Math.min(Math.max(now - last, 0), MAX_FRAME_MS);
     last = now;
     for (const cb of callbacks) cb(dt);
-    renderer.render(scene, camera);
+    pipeline.render(scene, camera, dt);
   };
 
   const run = () => {
@@ -100,6 +102,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   else window.addEventListener('resize', resize);
 
   renderer.setPixelRatio(pixelRatioFor(quality, window.devicePixelRatio));
+  pipeline.setQuality(quality);
+  setBlobStrength(quality);
   resize();
 
   return {
@@ -129,9 +133,11 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
         callbacks = callbacks.filter((c) => c !== cb);
       };
     },
-    setQuality(tier) {
+    setQuality(tier, ratio) {
       quality = tier;
-      renderer.setPixelRatio(pixelRatioFor(tier, window.devicePixelRatio));
+      pipeline.setQuality(tier);
+      setBlobStrength(tier);
+      renderer.setPixelRatio(pixelRatioFor(tier, window.devicePixelRatio, ratio));
       renderer.setSize(size.width, size.height, false);
     },
     setView(nextScene, nextCamera) {
@@ -139,6 +145,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       camera = nextCamera;
       applyAspect();
     },
+    prepare: (nextScene, nextCamera) => pipeline.prepare(nextScene, nextCamera),
     dispose() {
       if (disposed) return;
       wanted = false;
@@ -149,32 +156,10 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       if (observer) observer.disconnect();
       else window.removeEventListener('resize', resize);
       disposeObject(scene);
+      pipeline.dispose();
       renderer.dispose();
     },
   };
-}
-
-/**
- * 검은 씅질이의 형태가 읽히는 기본 조명: 반구광 + 앞옆 위의 해 + 카메라 반대편 위의 푸른 림.
- * 해와 림은 카메라가 +Z 쪽에서 -Z를 볼 때 기준이므로 `group.rotation.y = 카메라 yaw`로 맞춘다.
- */
-export function createDefaultLights(): Group {
-  const group = new Group();
-  group.name = 'DefaultLights';
-
-  const hemi = new HemisphereLight(new Color(0.88, 0.9, 0.93), new Color(0.55, 0.52, 0.46), 2.6);
-  hemi.name = 'hemi';
-
-  const sun = new DirectionalLight(0xffffff, 3);
-  sun.name = 'sun';
-  sun.position.set(0.32, 0.77, 0.56);
-
-  const rim = new DirectionalLight(new Color(0.75, 0.85, 1.0), 1.6);
-  rim.name = 'rim';
-  rim.position.set(0, 0.57, -0.82);
-
-  group.add(hemi, sun, rim);
-  return group;
 }
 
 let blobParts: { geometry: PlaneGeometry; material: MeshBasicMaterial } | null = null;
@@ -207,6 +192,11 @@ function blobShared() {
   markShared(geometry, material);
   blobParts = { geometry, material };
   return blobParts;
+}
+
+/** 진짜 그림자가 있으면 블롭은 발밑이 닿은 자리만 짚는다 */
+function setBlobStrength(tier: QualityTier): void {
+  blobShared().material.opacity = tier === 'low' ? 0.38 : 0.2;
 }
 
 /** 바닥에 까는 둥근 그림자. 지오메트리·재질은 모든 블롭이 공유하므로 disposeObject가 건너뛴다. */

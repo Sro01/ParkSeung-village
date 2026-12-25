@@ -4,7 +4,7 @@ import {
   Color,
   CylinderGeometry,
   DoubleSide,
-  Fog,
+  type Fog,
   Group,
   InstancedMesh,
   Matrix3,
@@ -32,12 +32,33 @@ import {
   type MapDef,
   type MapProp,
   type PortalMap,
-  type SurfaceKind,
+  type PropKind,
   type Vec2,
 } from '@psv/shared';
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
 import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
+import {
+  createGroundMaterial,
+  createHalos,
+  createSkyDome,
+  GlowMaterial,
+  glowSpots,
+  islandCenters,
+  horizonColor,
+  KIND_INDEX,
+  LeafMaterial,
+  markMoving,
+  markStatic,
+  moodFog,
+  moodOf,
+  PLAIN_KIND,
+  SURFACE_COLORS,
+  TwinkleMaterial,
+  type ContactRect,
+  type GlowSpot,
+  type Mood,
+} from '../pipeline';
 import { createHousePlates } from './housePlates';
 import { PROP_FADES } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
@@ -60,6 +81,8 @@ export interface MapView {
   readonly root: Group;
   /** 씬에 넣을 하늘색·안개(부르는 쪽이 scene.background·scene.fog에 넣는다) */
   readonly background: Color;
+  /** 이 맵의 빛·공기(부르는 쪽이 setMood로 씬에 건다) */
+  readonly mood: Mood;
   readonly fog: Fog;
   /** 발전도 장식(deco_N)을 켜고 끈다. 목록에 없는 장식은 숨긴다 */
   setDecorations(ids: readonly string[]): void;
@@ -81,30 +104,11 @@ export interface MapView {
   dispose(): void;
 }
 
-export const SKY_COLOR = '#8fd3ff';
-const FOG_NEAR = 90;
-const FOG_FAR = 260;
 const OUTSIDE_MARGIN = 160;
 const OUTSIDE_Y = -0.04;
 const LINE_LIFT = 0.012;
 const PHOTO_URL = '/images/seungjil-billboard.webp';
 
-// 화면에 보이는 색 그대로(MeshBasicMaterial). 밝은 면은 눈부시지 않게 조금 낮췄다
-const SURFACE_COLORS: Readonly<Record<SurfaceKind, string>> = {
-  grass: '#74c157',
-  road: '#4b4e57',
-  sidewalk: '#ded5c3',
-  plaza: '#e9dfc8',
-  paving: '#d2cdc4',
-  sand: '#e3cd94',
-  dirt: '#c4ad83',
-  slope: '#5d8d44',
-  parking: '#8a8c92',
-  snow: '#eef4fb',
-  snowPath: '#d9e3ee',
-  ice: '#b9dcf2',
-};
-const OUTSIDE_COLOR = '#63a948';
 const SKIRT_COLOR = '#8c7656';
 const CENTER_LINE_COLOR = '#f2c230';
 const ENTRANCE_COLOR = '#ffd23f';
@@ -158,26 +162,51 @@ function childMeshes(node: Object3D): Mesh[] {
 class ColoredMesh {
   pos: number[] = [];
   col: number[] = [];
+  nor: number[] = [];
+  kind: number[] = [];
   private c = new Color();
+  private n = new Vector3();
+  private e = new Vector3();
 
-  quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: string): void {
+  quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: string, kind: number): void {
     this.c.set(color);
+    this.n.subVectors(b, a).cross(this.e.subVectors(c, a)).normalize();
     for (const v of [a, b, c, a, c, d]) {
       this.pos.push(v.x, v.y, v.z);
+      this.nor.push(this.n.x, this.n.y, this.n.z);
       this.col.push(this.c.r, this.c.g, this.c.b);
+      this.kind.push(kind);
     }
   }
 
   build(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    g.setAttribute('kind', new BufferAttribute(new Float32Array(this.kind), 1));
     g.computeBoundingSphere();
     return g;
   }
 }
 
-function buildGround(map: MapDef): Mesh {
+/** 땅에 닿은 소품의 바닥 넓이. 통과형 아치는 기둥만 닿아 뺀다 */
+function contactsOf(map: MapDef): ContactRect[] {
+  return map.props.flatMap((p) => {
+    const { w, d, h, walkable } = PROP_FOOTPRINTS[p.kind];
+    if (walkable) return [];
+    return {
+      x: p.at.x,
+      z: p.at.z,
+      rotY: p.rotY,
+      halfW: w / 2,
+      halfD: d / 2,
+      reach: Math.min(1.1, 0.35 + h * 0.13),
+    };
+  });
+}
+
+function buildGround(map: MapDef, mood: Mood, glows: readonly GlowSpot[]): Mesh {
   const plan = groundPlan(map);
   const w = map.widthCells * map.cellSize;
   const d = map.depthCells * map.cellSize;
@@ -191,7 +220,8 @@ function buildGround(map: MapDef): Mesh {
     v(-o, OUTSIDE_Y, d + o),
     v(w + o, OUTSIDE_Y, d + o),
     v(w + o, OUTSIDE_Y, -o),
-    OUTSIDE_COLOR,
+    mood.outside.color,
+    KIND_INDEX[mood.outside.kind],
   );
 
   for (const q of plan.quads) {
@@ -201,7 +231,8 @@ function buildGround(map: MapDef): Mesh {
       v(q.min.x, y(q.min.x, q.max.z), q.max.z),
       v(q.max.x, y(q.max.x, q.max.z), q.max.z),
       v(q.max.x, y(q.max.x, q.min.z), q.min.z),
-      SURFACE_COLORS[q.kind],
+      mood.surfaces?.[q.kind] ?? SURFACE_COLORS[q.kind],
+      KIND_INDEX[q.kind],
     );
   }
   for (const l of roadCenterLines(map.surfaces)) {
@@ -212,6 +243,7 @@ function buildGround(map: MapDef): Mesh {
       v(l.max.x, y(l.max.x, l.max.z), l.max.z),
       v(l.max.x, y(l.max.x, l.min.z), l.min.z),
       CENTER_LINE_COLOR,
+      PLAIN_KIND,
     );
   }
   for (const s of plan.skirts) {
@@ -222,10 +254,18 @@ function buildGround(map: MapDef): Mesh {
       v(s.b.x, OUTSIDE_Y, s.b.z),
       v(s.b.x, s.topB, s.b.z),
       SKIRT_COLOR,
+      PLAIN_KIND,
     );
   }
 
-  const mesh = new Mesh(m.build(), new MeshBasicMaterial({ vertexColors: true }));
+  const material = createGroundMaterial(
+    mood,
+    { width: w, depth: d },
+    map.surfaces,
+    contactsOf(map),
+    glows,
+  );
+  const mesh = new Mesh(m.build(), material);
   mesh.name = 'Ground';
   freeze(mesh);
   return mesh;
@@ -236,6 +276,7 @@ function buildGround(map: MapDef): Mesh {
 interface BodyData {
   pos: Float32Array;
   nor: Float32Array;
+  /** RGBA. A는 _twinkle의 깜빡임 위상 */
   col: Float32Array;
   index: Uint32Array;
 }
@@ -255,7 +296,7 @@ function bodyData(child: Mesh): BodyData {
   const out: BodyData = {
     pos: new Float32Array(n * 3),
     nor: new Float32Array(n * 3),
-    col: new Float32Array(n * 3),
+    col: new Float32Array(n * 4).fill(1),
     index: g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: n }, (_, i) => i),
   };
   const t = new Vector3();
@@ -271,8 +312,8 @@ function bodyData(child: Mesh): BodyData {
       out.nor.set([t.x, t.y, t.z], i * 3);
     }
     if (col)
-      out.col.set([col.getComponent(i, 0), col.getComponent(i, 1), col.getComponent(i, 2)], i * 3);
-    else out.col.fill(1, i * 3, i * 3 + 3);
+      for (let k = 0; k < Math.min(4, col.itemSize); k++)
+        out.col[i * 4 + k] = col.getComponent(i, k);
   }
   return out;
 }
@@ -281,10 +322,18 @@ function isBody(child: Object3D): boolean {
   return child.name.endsWith('_body');
 }
 
-function mergeBodies(
+/** 소품을 이루는 층: 빛을 받는 몸통, 계속 켜진 면, 반짝이는 전구 */
+const LAYERS = ['_body', '_glow', '_twinkle'] as const;
+type PropLayer = (typeof LAYERS)[number];
+
+const layerOf = (child: Object3D): PropLayer | undefined =>
+  LAYERS.find((l) => child.name.endsWith(l));
+
+function mergeLayer(
   gltf: GLTF,
   map: MapDef,
   props: readonly MapProp[],
+  layer: PropLayer,
   material: Material,
 ): Mesh | null {
   const cache = new Map<string, BodyData[]>();
@@ -293,7 +342,11 @@ function mergeBodies(
     let list = cache.get(p.kind);
     if (!list) {
       const node = gltf.scene.getObjectByName(p.kind);
-      list = node ? childMeshes(node).filter(isBody).map(bodyData) : [];
+      list = node
+        ? childMeshes(node)
+            .filter((c) => layerOf(c) === layer)
+            .map(bodyData)
+        : [];
       cache.set(p.kind, list);
     }
     const m = placement(map, p.at, p.rotY);
@@ -305,7 +358,7 @@ function mergeBodies(
 
   const pos = new Float32Array(vertexCount * 3);
   const nor = new Float32Array(vertexCount * 3);
-  const col = new Float32Array(vertexCount * 3);
+  const col = new Float32Array(vertexCount * 4);
   const index = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const t = new Vector3();
   const nm = new Matrix3();
@@ -323,7 +376,7 @@ function mergeBodies(
         .normalize()
         .toArray(nor, (vo + i) * 3);
     }
-    col.set(data.col, vo * 3);
+    col.set(data.col, vo * 4);
     for (let k = 0; k < data.index.length; k++) index[io + k] = (data.index[k] ?? 0) + vo;
     vo += n;
     io += data.index.length;
@@ -331,13 +384,75 @@ function mergeBodies(
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('normal', new BufferAttribute(nor, 3));
-  g.setAttribute('color', new BufferAttribute(col, 3));
+  // 몸통 재질은 알파를 투명도로 읽으므로 쓰는 층에만 남긴다
+  g.setAttribute(
+    'color',
+    new BufferAttribute(layer === '_twinkle' ? col : dropAlpha(col), layer === '_twinkle' ? 4 : 3),
+  );
+  if (layer !== '_body')
+    g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 0.002, BULB_MAX), 3));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();
   const mesh = new Mesh(g, material);
-  mesh.name = 'PropsMerged';
+  mesh.name = layer === '_body' ? 'PropsMerged' : `PropsMerged${layer}`;
   freeze(mesh);
   return mesh;
+}
+
+/** 이보다 큰 빛나는 면(m, 가운데에서 끝까지)은 창문·간판이라 가까이 가도 그대로 둔다 */
+const BULB_MAX = 0.3;
+
+/** 전구가 제 가운데로 오므라들 수 있게 가운데 속성을 더한다. 나머지 속성은 glb 원본과 같이 쓴다 */
+function withCenters(mesh: Mesh): BufferGeometry {
+  const source = mesh.geometry;
+  const p = source.getAttribute('position');
+  const pos = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++)
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.getComponent(i, k);
+  const index = source.index?.array ?? Uint32Array.from({ length: p.count }, (_, i) => i);
+  const g = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes))
+    g.setAttribute(name, attribute);
+  g.setIndex(source.index);
+  // 압축된 좌표는 단위가 m가 아니라 -1~1이라 같은 자리로 볼 거리도 줄인다
+  const largest = BULB_MAX / mesh.scale.x;
+  g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 1e-4, largest), 3));
+  g.boundingSphere = source.boundingSphere;
+  g.boundingBox = source.boundingBox;
+  return g;
+}
+
+function dropAlpha(rgba: Float32Array): Float32Array {
+  const out = new Float32Array((rgba.length / 4) * 3);
+  for (let i = 0; i * 4 < rgba.length; i++) out.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
+  return out;
+}
+
+// 잎이 바람에 흔들리는 소품
+const LEAFY: ReadonlySet<string> = new Set(['tree', 'pine', 'pine_snow']);
+
+/** 맵의 모든 빛나는 덩어리 자리(빛 번짐용) */
+function mapGlowSpots(gltf: GLTF, map: MapDef): GlowSpot[] {
+  const local = new Map<string, GlowSpot[]>();
+  const at = new Vector3();
+  return map.props.flatMap((p) => {
+    let spots = local.get(p.kind);
+    if (!spots) {
+      const node = gltf.scene.getObjectByName(p.kind);
+      spots = (node ? childMeshes(node) : []).flatMap((c) => {
+        const layer = layerOf(c);
+        if (layer !== '_glow' && layer !== '_twinkle') return [];
+        const d = bodyData(c);
+        return glowSpots(d.pos, d.col, d.index, layer === '_twinkle');
+      });
+      local.set(p.kind, spots);
+    }
+    const m = placement(map, p.at, p.rotY);
+    return spots.map((s) => {
+      at.set(s.x, s.y, s.z).applyMatrix4(m);
+      return { ...s, x: at.x, y: at.y, z: at.z };
+    });
+  });
 }
 
 /** 반투명해질 수 있는 소품 → 그 소품을 이루는 메시들. 몸통과 글자 면을 놓을 때 채운다 */
@@ -346,17 +461,20 @@ type FadeParts = ReadonlyMap<MapProp, FadePart[]>;
 function instanceBodies(
   gltf: GLTF,
   map: MapDef,
-  kind: string,
+  kind: PropKind,
   props: readonly MapProp[],
-  material: Material,
+  materials: Readonly<Record<PropLayer, Material>>,
   fadeParts: FadeParts,
 ): Mesh[] {
   const node = gltf.scene.getObjectByName(kind);
   if (!node) return [];
   const out: Mesh[] = [];
-  for (const child of childMeshes(node).filter(isBody)) {
+  for (const child of childMeshes(node)) {
+    const layer = layerOf(child);
+    if (!layer || (layer !== '_body' && !PROP_FADES[kind])) continue;
     child.updateMatrix();
-    const im = new InstancedMesh(child.geometry, material, props.length);
+    const geometry = layer === '_body' ? child.geometry : withCenters(child);
+    const im = new InstancedMesh(geometry, materials[layer], props.length);
     im.name = `Props_${kind}`;
     props.forEach((prop, i) => {
       const m = placement(map, prop.at, prop.rotY).multiply(child.matrix);
@@ -490,24 +608,45 @@ export async function buildMap(
   gltf.scene.updateMatrixWorld(true);
   const anisotropy = Math.min(4, engine.renderer.capabilities.getMaxAnisotropy());
 
+  const mood = moodOf(map.id);
   const root = new Group();
   root.name = `Map_${map.id}`;
-  root.add(buildGround(map));
+  // 낮 맵은 번짐이 없어 자리를 찾지 않는다
+  const glows = mood.glow.halo > 0 ? mapGlowSpots(gltf, map) : [];
+  root.add(createSkyDome(), buildGround(map, mood, glows));
+  markStatic(root);
 
   // 모든 소품 몸통이 같이 쓰는 재질: 흰색 × 버텍스 컬러(Lambert가 폰에서 Standard보다 싸다)
   const propMat = new MeshLambertMaterial({ vertexColors: true });
   propMat.name = 'PropColorLambert';
+  const layers: Record<PropLayer, Material> = {
+    _body: propMat,
+    _glow: new GlowMaterial({ vertexColors: true }),
+    _twinkle: new TwinkleMaterial({ vertexColors: true }),
+  };
+  const leafy = { ...layers, _body: new LeafMaterial({ vertexColors: true }) };
   const batches = planPropBatches(map.props);
   const fadeParts: FadeParts = new Map(
     map.props.filter((p) => PROP_FADES[p.kind]).map((p) => [p, []]),
   );
-  const merged = mergeBodies(gltf, map, batches.merged, propMat);
-  if (merged) root.add(merged);
+  // 빛나는 층은 몸통을 인스턴싱하는 소품 것까지 한 메시로 합친다. 하나씩 숨겨야 하는(반투명해지는) 소품만 따로 둔다
+  const steady = batches.instanced.filter((b) => !PROP_FADES[b.kind]).flatMap((b) => b.props);
+  for (const layer of LAYERS) {
+    const props = layer === '_body' ? batches.merged : [...batches.merged, ...steady];
+    const merged = mergeLayer(gltf, map, props, layer, layers[layer]);
+    if (merged) root.add(merged);
+  }
   for (const b of batches.instanced)
-    root.add(...instanceBodies(gltf, map, b.kind, b.props, propMat, fadeParts));
+    root.add(
+      ...instanceBodies(gltf, map, b.kind, b.props, LEAFY.has(b.kind) ? leafy : layers, fadeParts),
+    );
 
   const swings = createSwings(map, gltf, propMat);
+  markMoving(swings.root);
   root.add(swings.root);
+
+  const halos = createHalos(glows);
+  if (halos) root.add(halos);
 
   const faces = faceMaterials(anisotropy, photo);
   const faceGroup = new Group();
@@ -520,7 +659,7 @@ export async function buildMap(
   const portalGroup = new Group();
   portalGroup.name = 'Portal';
   for (const p of batches.portal) {
-    portalGroup.add(...instanceBodies(gltf, map, p.kind, [p], propMat, fadeParts));
+    portalGroup.add(...instanceBodies(gltf, map, p.kind, [p], layers, fadeParts));
     placeFaces(gltf, map, p, faces, portalGroup, fadeParts);
   }
 
@@ -580,8 +719,11 @@ export async function buildMap(
     if (!at || !node) continue;
     const deco = node.clone();
     for (const child of childMeshes(deco)) {
-      if (isBody(child)) child.material = propMat;
-      else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
+      const layer = layerOf(child);
+      if (layer) {
+        child.material = layers[layer];
+        if (layer !== '_body') child.geometry = withCenters(child);
+      } else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
     }
     deco.position.set(at.x, groundHeight(map, at), at.z);
     deco.visible = false;
@@ -598,14 +740,15 @@ export async function buildMap(
   root.add(decoGroup);
   const fader = createPropFader(fadeTargets);
 
-  const background = new Color(SKY_COLOR);
-  const fog = new Fog(SKY_COLOR, FOG_NEAR, FOG_FAR);
+  const background = horizonColor(mood);
+  const fog = moodFog(mood);
   let clock = 0;
   let disposed = false;
 
   return {
     root,
     background,
+    mood,
     fog,
     setDecorations(ids) {
       const on = new Set(ids);
@@ -639,6 +782,8 @@ export async function buildMap(
       disposeObject(root);
       markerGeo.dispose();
       eventMat.dispose();
+      // 이 맵에 그 층이 없으면 어느 메시에도 달리지 않은 재질이다
+      for (const m of [...Object.values(layers), leafy._body]) m.dispose();
       photo?.dispose();
       decorations.clear();
       releaseProps(url);

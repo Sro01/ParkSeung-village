@@ -1,70 +1,116 @@
 import { describe, expect, it } from 'vitest';
-import { createFpsGovernor, lowerTier, pixelRatioFor } from './quality';
+import { createQualityGovernor, pixelRatioFor, QUALITY_STEPS } from './quality';
 
-function feed(gov: ReturnType<typeof createFpsGovernor>, dtMs: number, totalMs: number) {
-  let changed = null;
-  for (let t = 0; t < totalMs - 1e-6; t += dtMs) changed = gov.sample(dtMs) ?? changed;
-  return changed;
+const LAST = QUALITY_STEPS.length - 1;
+
+/** fpsAt(칸)의 속도로 seconds초를 흘려보내고 거쳐 간 칸들을 돌려준다 */
+function play(
+  gov: ReturnType<typeof createQualityGovernor>,
+  seconds: number,
+  fpsAt: (step: number) => number,
+): number[] {
+  const visited: number[] = [];
+  for (let t = 0; t < seconds * 1000;) {
+    const dt = 1000 / fpsAt(gov.step);
+    t += dt;
+    const next = gov.sample(dt);
+    if (next !== null) visited.push(next);
+  }
+  return visited;
 }
 
-describe('createFpsGovernor', () => {
-  it('평균 28fps 미만이 5초 이어지면 한 단계 내린다', () => {
-    const gov = createFpsGovernor('high');
-    expect(feed(gov, 50, 5000)).toBe('mid');
-    expect(gov.tier).toBe('mid');
+describe('createQualityGovernor', () => {
+  it('60fps가 나오면 내리지 않는다', () => {
+    const gov = createQualityGovernor(0);
+    expect(play(gov, 60, () => 60)).toEqual([]);
   });
 
-  it('4.9초면 유지한다', () => {
-    const gov = createFpsGovernor('high');
-    expect(feed(gov, 50, 4900)).toBeNull();
-    expect(gov.tier).toBe('high');
+  it('50fps가 이어지면 5초 안에 한 칸 내린다', () => {
+    const gov = createQualityGovernor(3);
+    expect(play(gov, 5, () => 50)[0]).toBe(4);
   });
 
-  it('평균이 28 이상이면 유지한다', () => {
-    const gov = createFpsGovernor('high');
-    expect(feed(gov, 1000 / 30, 20000)).toBeNull();
+  it('57fps는 봐준다', () => {
+    const gov = createQualityGovernor(3);
+    expect(play(gov, 30, () => 57)).toEqual([]);
   });
 
-  it('잠깐 느려진 구간이 있어도 최근 5초 평균이 28 이상이면 유지한다', () => {
-    const gov = createFpsGovernor('high');
-    feed(gov, 50, 2000);
-    expect(feed(gov, 1000 / 60, 3000)).toBeNull();
-    expect(gov.tier).toBe('high');
+  it('1초쯤 느려졌다 돌아오거나 한 번씩 길게 끊겨도 내리지 않는다', () => {
+    const gov = createQualityGovernor(0);
+    play(gov, 5, () => 60);
+    play(gov, 1, () => 25);
+    play(gov, 5, () => 60);
+    for (let i = 0; i < 10; i++) {
+      gov.sample(100);
+      play(gov, 1, () => 60);
+    }
+    expect(gov.step).toBe(0);
   });
 
-  it('내린 뒤에는 새 단계에서 다시 5초를 본다', () => {
-    const gov = createFpsGovernor('high');
-    feed(gov, 50, 5000);
-    expect(feed(gov, 50, 4900)).toBeNull();
-    expect(feed(gov, 50, 100)).toBe('low');
+  it('길게 끊기는 일이 잦으면 진짜 느린 것으로 센다', () => {
+    const gov = createQualityGovernor(0);
+    expect(play(gov, 6, () => 12).length).toBeGreaterThan(0);
   });
 
-  it('low에서는 더 내려가지 않는다', () => {
-    const gov = createFpsGovernor('low');
-    expect(feed(gov, 100, 30000)).toBeNull();
-    expect(gov.tier).toBe('low');
+  it('탭에서 돌아온 직후(dt 0)에는 새로 잰다', () => {
+    const gov = createQualityGovernor(3);
+    play(gov, 3, () => 40);
+    gov.sample(0);
+    expect(play(gov, 2.5, () => 40)).toEqual([]);
   });
 
-  it('reset은 쌓인 기록을 비운다', () => {
-    const gov = createFpsGovernor('mid');
-    feed(gov, 50, 4900);
-    gov.reset();
-    expect(feed(gov, 50, 4900)).toBeNull();
+  it('여유가 있으면 한 칸씩 올라가고, 느렸던 칸으로는 다시 가지 않는다', () => {
+    const gov = createQualityGovernor(3);
+    // 1번 칸부터는 이 기기에 벅차다
+    const visited = play(gov, 120, (s) => (s <= 1 ? 45 : 60));
+    expect(visited).toEqual([2, 1, 2]);
+  });
+
+  it('60에서 30으로 뚝 떨어지는 기기도 60이 나오는 칸까지 내려간다', () => {
+    const gov = createQualityGovernor(3);
+    play(gov, 40, (s) => (s >= 5 ? 60 : 30));
+    expect(gov.step).toBe(5);
+    expect(gov.target).toBe(60);
+  });
+
+  it('화면이 30Hz로 묶였으면 칸을 되돌리고 30을 목표로 삼는다', () => {
+    const gov = createQualityGovernor(3);
+    play(gov, 60, () => 30);
+    expect(gov.step).toBe(3);
+    expect(gov.target).toBeCloseTo(30, 0);
+    // 저전력 모드가 풀리면 다시 60을 지킨다
+    play(gov, 5, () => 60);
+    expect(gov.target).toBe(60);
+  });
+
+  it('120Hz 화면에서 70fps로 도는 것은 느린 것이 아니다', () => {
+    const gov = createQualityGovernor(0);
+    expect(play(gov, 20, () => 70)).toEqual([]);
+  });
+
+  it('조금씩 빨라지면 가장 싼 칸까지 내려가 머문다', () => {
+    const gov = createQualityGovernor(0);
+    play(gov, 60, (s) => 20 + s * 4);
+    expect(gov.step).toBe(LAST);
+    expect(gov.target).toBe(60);
   });
 });
 
-describe('품질 단계 값', () => {
-  it('lowerTier', () => {
-    expect(lowerTier('high')).toBe('mid');
-    expect(lowerTier('mid')).toBe('low');
-    expect(lowerTier('low')).toBeNull();
-  });
-
-  it('픽셀 비율 상한은 2, low는 1', () => {
+describe('픽셀 비율', () => {
+  it('상한을 주지 않으면 단계의 기본값(high 2, mid 1.5, low 1)을 쓴다', () => {
     expect(pixelRatioFor('high', 3)).toBe(2);
-    expect(pixelRatioFor('high', 1.5)).toBe(1.5);
-    expect(pixelRatioFor('mid', 3)).toBeLessThanOrEqual(2);
+    expect(pixelRatioFor('mid', 3)).toBe(1.5);
     expect(pixelRatioFor('low', 3)).toBe(1);
     expect(pixelRatioFor('low', 0.8)).toBe(0.8);
+    expect(pixelRatioFor('mid', 3, 1.25)).toBe(1.25);
+  });
+
+  it('내려갈수록 싸진다', () => {
+    const cost = { high: 2, mid: 1, low: 0 };
+    QUALITY_STEPS.slice(1).forEach((s, i) => {
+      const prev = QUALITY_STEPS[i]!;
+      expect(s.ratio).toBeLessThanOrEqual(prev.ratio);
+      expect(cost[s.tier]).toBeLessThanOrEqual(cost[prev.tier]);
+    });
   });
 });
