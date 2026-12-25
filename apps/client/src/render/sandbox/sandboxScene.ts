@@ -861,7 +861,7 @@ export async function createSandbox(
       snowSelf.pose = pose;
       snowSelf.chased = chased;
       snowSelf.busy = place !== null || (self?.exclusive ?? '') !== '' || cutscene !== null;
-      snow.update(dt, now, snowSelf, remote);
+      snow.update(dt, now, snowSelf, remote, engine.quality);
       snow.updateTag(engine.size, onTop && !cutscene);
     }
 
