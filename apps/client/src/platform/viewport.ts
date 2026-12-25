@@ -31,8 +31,23 @@ export function isPortrait(size: ViewportSize): boolean {
   return size.height > size.width;
 }
 
-function readViewportSize(): ViewportSize {
+export function readViewportSize(): ViewportSize {
   return computeViewportSize(window.visualViewport ?? null, window);
+}
+
+/** 크기·방향이 바뀌었을 수 있을 때마다 부른다. 반환값은 해제 */
+export function onViewportChange(cb: () => void): () => void {
+  const vv = window.visualViewport;
+  vv?.addEventListener('resize', cb);
+  vv?.addEventListener('scroll', cb);
+  window.addEventListener('resize', cb);
+  window.addEventListener('orientationchange', cb);
+  return () => {
+    vv?.removeEventListener('resize', cb);
+    vv?.removeEventListener('scroll', cb);
+    window.removeEventListener('resize', cb);
+    window.removeEventListener('orientationchange', cb);
+  };
 }
 
 export function useVisualViewportSize(): ViewportSize {
@@ -43,18 +58,9 @@ export function useVisualViewportSize(): ViewportSize {
       const next = readViewportSize();
       setSize((prev) => (prev.width === next.width && prev.height === next.height ? prev : next));
     };
-    const vv = window.visualViewport;
-    vv?.addEventListener('resize', update);
-    vv?.addEventListener('scroll', update);
-    window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    const off = onViewportChange(update);
     update();
-    return () => {
-      vv?.removeEventListener('resize', update);
-      vv?.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
-    };
+    return off;
   }, []);
 
   return size;

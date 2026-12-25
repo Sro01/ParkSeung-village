@@ -112,6 +112,21 @@ describe('궁디팡팡 챌린지', () => {
     expect(game.result()).toEqual({ score: 0, durationMs: PAT_CHALLENGE_MS });
   });
 
+  it('앱을 내리거나 세로로 돌려 엔진이 멈췄던 시간은 세지 않는다', () => {
+    tapAt(PLAY + 1000);
+    step(PLAY + 1000);
+    // 엔진은 다시 돌기 시작한 첫 프레임에 0을 준다
+    now = PLAY + 9000;
+    game.update(0);
+    tapAt(PLAY + 9000);
+    step(PLAY + PAT_CHALLENGE_MS + 7999);
+    expect(useMinigameHud.getState().caption).not.toBe('끝!');
+    step(PLAY + PAT_CHALLENGE_MS + 8000);
+    expect(useMinigameHud.getState().caption).toBe('끝!');
+    tapAt(PLAY + PAT_CHALLENGE_MS + 8000);
+    expect(game.result().score).toBe(2);
+  });
+
   it('탭 수에 따라 골골 → 꼬리 바짝 → 녹아내림, 단계에 들어설 때 골골 소리', () => {
     let t = PLAY + 10;
     const tapUntil = (n: number) => {
