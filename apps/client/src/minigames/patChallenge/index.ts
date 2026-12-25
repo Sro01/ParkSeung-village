@@ -24,6 +24,7 @@ import { UI_ATTR } from '@/input/actions';
 import { loadGltf } from '@/render/assets';
 import { disposeObject } from '@/render/dispose';
 import { createBlobShadow, type Engine } from '@/render/engine';
+import { CAT_URL, paintCat } from '@/render/sandbox/catView';
 import { hudFrame, setHud } from '@/store/hud';
 import type { Minigame } from '../types';
 import {
@@ -35,7 +36,6 @@ import {
   type PatReaction,
 } from './rules';
 
-const CAT_URL = '/models/seungjil.glb';
 const REACTION_CLIP: Readonly<Record<PatReaction, string>> = {
   calm: 'idle',
   purr: 'purr',
@@ -212,6 +212,7 @@ export function createPatChallenge(): PatChallengeGame {
 
       // 엉덩이가 화면을 향하도록 앞(+Z)을 뒤로 돌리고 살짝 비스듬히 둔다
       const model = cloneSkinned(gltf.scene);
+      paintCat(model);
       model.rotation.y = Math.PI + 0.2;
       cat = model;
 

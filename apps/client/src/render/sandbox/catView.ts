@@ -253,18 +253,8 @@ function lightEyes(material: MeshStandardMaterial): void {
   material.customProgramCacheKey = () => 'psvCatEyes';
 }
 
-export async function createCatView(opts: { costume?: CatCostume } = {}): Promise<CatView> {
-  const [gltf, costume] = await Promise.all([
-    loadGltf(CAT_URL),
-    opts.costume ? loadCostume(opts.costume) : null,
-  ]);
-  const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
-
-  const root = new Group();
-  root.name = 'CatView';
-  const body = cloneSkinned(gltf.scene);
-  body.name = 'Seungjil';
-  // 털과 눈 재질만 복제해 셰이더를 단다(원본은 미니게임과 공유)
+/** 씅질이 복제본의 털과 눈에 우리 셰이더를 단다. 재질은 복제하므로 캐시된 glb 원본은 그대로다 */
+export function paintCat(body: Object3D): void {
   body.traverse((o) => {
     if (!(o instanceof Mesh) || !(o.material instanceof MeshStandardMaterial)) return;
     const light =
@@ -277,6 +267,20 @@ export async function createCatView(opts: { costume?: CatCostume } = {}): Promis
     o.material = o.material.clone();
     light(o.material);
   });
+}
+
+export async function createCatView(opts: { costume?: CatCostume } = {}): Promise<CatView> {
+  const [gltf, costume] = await Promise.all([
+    loadGltf(CAT_URL),
+    opts.costume ? loadCostume(opts.costume) : null,
+  ]);
+  const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
+
+  const root = new Group();
+  root.name = 'CatView';
+  const body = cloneSkinned(gltf.scene);
+  body.name = 'Seungjil';
+  paintCat(body);
   costume?.wear(body);
   body.scale.setScalar(CAT_VIEW_SCALE);
   // 몸통 폭 0.36m·길이 0.82m(배율 1.0)를 덮는 정도

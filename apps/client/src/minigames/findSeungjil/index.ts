@@ -23,7 +23,7 @@ import {
   type FollowCamera,
 } from '@/render/followCamera';
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
-import { CAT_URL, CAT_VIEW_SCALE } from '@/render/sandbox/catView';
+import { CAT_URL, CAT_VIEW_SCALE, paintCat } from '@/render/sandbox/catView';
 import { buildMap, type MapView } from '@/render/sandbox/mapBuilder';
 import { stepPlayer } from '@/render/sandbox/sandboxRules';
 import { hudFrame, setHud } from '@/store/hud';
@@ -259,6 +259,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
       // 숨은 씅질이: 모델은 앱 내내 캐시에 두고 복제본만 쓴다
       const body = cloneSkinned(gltf.scene);
       body.name = 'HiddenSeungjil';
+      paintCat(body);
       body.scale.setScalar(CAT_VIEW_SCALE);
       body.position.set(hide.x, 0, hide.z);
       // 길(z=20)을 향해 웅크린다
