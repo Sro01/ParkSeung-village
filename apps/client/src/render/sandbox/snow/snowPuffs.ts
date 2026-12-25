@@ -1,8 +1,8 @@
 import {
-  IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshLambertMaterial,
+  OctahedronGeometry,
   Quaternion,
   Vector3,
 } from 'three';
@@ -27,7 +27,7 @@ export function createSnowPuffs(): SnowPuffs {
     emissive: 0x8fa6cc,
     opacity: NO_SHADOW_OPACITY,
   });
-  const mesh = new InstancedMesh(new IcosahedronGeometry(1, 0), material, CAPACITY);
+  const mesh = new InstancedMesh(new OctahedronGeometry(1), material, CAPACITY);
   mesh.name = 'SnowPuffs';
   mesh.frustumCulled = false;
   mesh.visible = false;

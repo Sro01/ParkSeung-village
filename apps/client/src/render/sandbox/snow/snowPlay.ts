@@ -23,6 +23,7 @@ import type { PlayerView, RoomHandle } from '@/net/room';
 import type { QualityTier } from '../../quality';
 import type { AvatarManager, ResidentSnapshot, ResidentView } from '../avatars';
 import { createBodySnow } from './bodySnow';
+import { createHitFeel } from './hitFeel';
 import { createFootprints } from './footprints';
 import { createRollingBalls } from './rollingBalls';
 import { createSnowfall } from './snowfall';
@@ -184,6 +185,7 @@ export function createSnowPlay(
   let status = EMPTY_SNOW;
   const sample = { ...EMPTY_SNOW };
   let struck = 0;
+  const feel = createHitFeel();
 
   const report = () => {
     let key: keyof SnowStatus;
@@ -349,6 +351,7 @@ export function createSnowPlay(
         feet.z = pose.z;
         react(view, mySnow, p, feet);
         bodies.add(view, mySnow.snowed, mySnow.frozen);
+        feel.update(struck, p.snowHits ?? 0, camera, dt);
       }
       targets.length = 0;
       for (const seen of others.values()) seen.fresh = false;
