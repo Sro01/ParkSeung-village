@@ -182,7 +182,8 @@ void main() {
   float contact = 1.0 - info.b * 0.55;
   float facing = dot( n, psvSunDir );
   vec3 light = psvAmbient( n ) * contact + psvLamps( vWorld, n );
-  vec3 warm = texture2D( glowMap, uv ).rgb;
+  // 색색의 전구가 섞여도 바닥에는 따뜻한 빛으로 깔린다
+  vec3 warm = texture2D( glowMap, uv ).rgb * vec3( 1.0, 0.84, 0.64 );
   light += warm * warm * ${GLOW_RANGE.toFixed(1)};
   float sun = 0.0;
   if ( facing > 0.0 ) {
@@ -221,7 +222,7 @@ export function createGroundMaterial(
   const map = new DataTexture(baked.data, baked.width, baked.height);
   map.magFilter = map.minFilter = LinearFilter;
   map.needsUpdate = true;
-  const lit = bakeGroundGlow(size.width, size.depth, glows, mood.glow.halo);
+  const lit = bakeGroundGlow(size.width, size.depth, glows, mood.glow.ground);
   const glowMap = new DataTexture(lit.data, lit.width, lit.height);
   glowMap.magFilter = glowMap.minFilter = LinearFilter;
   glowMap.needsUpdate = true;

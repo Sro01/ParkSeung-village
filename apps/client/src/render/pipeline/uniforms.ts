@@ -69,6 +69,8 @@ export const values = {
   grade: f32(4),
   /** x = 초, y = 바람(m), z = 눈 반짝임, w = 빛나는 면의 밝기 */
   world: f32(4),
+  /** 전구가 숨쉬는 밝기 폭 */
+  pulse: f32(1),
   /** x = 빛 번짐, y = 구름, z = 별, w = 광원 쪽 지평선 세기 */
   air: f32(4),
   zenith: f32(3),
@@ -99,6 +101,7 @@ export const psvUniforms = {
   psvLampColor: { value: values.lampColor },
   psvGrade: { value: values.grade },
   psvWorld: { value: values.world },
+  psvPulse: { value: values.pulse },
   psvAir: { value: values.air },
   psvZenith: { value: values.zenith },
   psvHorizon: { value: values.horizon },

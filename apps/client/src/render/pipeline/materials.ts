@@ -1,21 +1,24 @@
 import {
-  AdditiveBlending,
+  CustomBlending,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  OneFactor,
+  OneMinusSrcColorFactor,
   PlaneGeometry,
   ShaderMaterial,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { psvUniforms } from './uniforms';
 
-/** 전구마다 다른 위상으로 반짝인다. 완전히 꺼지지는 않는다 */
+/** 전구마다 다른 위상·주기(3~6초)로 숨쉬듯 밝기만 조금 오간다. 꺼지지 않는다. 움직임을 줄인 기기에서는 psvPulse가 0이다 */
 const BLINK = /* glsl */ `
+uniform float psvPulse[ 1 ];
 float psvBlink( float phase, float seconds ) {
-  float wave = 0.5 + 0.5 * sin( seconds * ( 1.7 + fract( phase * 7.0 ) * 1.6 ) + phase * 6.2832 );
-  return 0.22 + 0.95 * wave * wave;
+  float speed = mix( 1.05, 2.09, fract( phase * 7.31 ) );
+  return 0.88 + psvPulse[ 0 ] * sin( seconds * speed + phase * 6.2832 );
 }
 `;
 
@@ -44,27 +47,33 @@ export class LeafMaterial extends MeshLambertMaterial {
   }
 }
 
-/** 카메라 바로 앞의 전구는 제 가운데로 오므라들어 사라진다(center = 전구 가운데, 정점마다) */
-function shrinkNear(shader: WebGLProgramParametersWithUniforms): void {
+/**
+ * 전구 크기를 화면에 맞춘다(center = 전구 가운데, 정점마다).
+ * 카메라 바로 앞에서는 오므라들어 사라지고, 멀리서는 두 화소보다 작아지지 않아 카메라가 돌 때 화소 사이로 튀지 않는다
+ */
+function fitBulbs(shader: WebGLProgramParametersWithUniforms): void {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec3 center;')
     .replace(
       '#include <project_vertex>',
-      /* glsl */ `
+      /* glsl */ `#include <project_vertex>
       vec4 psvMid = vec4( center, 1.0 );
       #ifdef USE_INSTANCING
         psvMid = instanceMatrix * psvMid;
       #endif
       psvMid = modelViewMatrix * psvMid;
-      transformed = mix( center, transformed, smoothstep( 1.6, 3.2, - psvMid.z ) );
-      #include <project_vertex>`,
+      vec3 psvArm = mvPosition.xyz - psvMid.xyz;
+      float psvFar = - psvMid.z;
+      float psvGrow = max( 1.0, psvFar * 0.0024 / max( length( psvArm ), 1e-4 ) );
+      mvPosition.xyz = psvMid.xyz + psvArm * psvGrow * smoothstep( 1.6, 3.2, psvFar );
+      gl_Position = projectionMatrix * mvPosition;`,
     );
 }
 
 /** `_glow`: 버텍스 컬러를 빛 없이 그대로 낸다(안개만 받는다) */
 export class GlowMaterial extends MeshBasicMaterial {
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
-    shrinkNear(shader);
+    fitBulbs(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')
       .replace(
@@ -77,7 +86,7 @@ export class GlowMaterial extends MeshBasicMaterial {
 /** `_twinkle`: 버텍스 컬러의 알파를 투명도가 아니라 깜빡임 위상으로 읽는다 */
 export class TwinkleMaterial extends MeshBasicMaterial {
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
-    shrinkNear(shader);
+    fitBulbs(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform vec4 psvWorld;\n${BLINK}`)
       .replace(
@@ -123,7 +132,7 @@ void main() {
   vec4 mv = viewMatrix * vec4( spot, 1.0 );
   float far = - mv.z;
   // 멀리서는 한두 픽셀로 줄어 사라지지 않게 조금 키우고, 그만큼 옅게 한다
-  float grown = max( size, far * 0.009 );
+  float grown = max( size, far * 0.007 );
   // 카메라 바로 앞의 전구 번짐은 화면을 덮으므로 없앤다. 번짐을 끈 단계에서는 크기도 0이라 그리는 픽셀이 없다
   grown *= smoothstep( 1.5, 3.4, far ) * step( 0.001, psvAir.x );
   mv.xy += position.xy * 2.0 * grown;
@@ -132,7 +141,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   // 늘 켜진 것(네온 글자·창문)은 크기가 커서 같은 세기면 글자가 뭉개진다
   float shown = psvAir.x * ( tint.a < 0.0 ? 0.55 : psvBlink( tint.a, psvWorld.x ) );
-  vTint = tint.rgb * shown * ( size / max( size, far * 0.009 ) ) * ( 1.0 - smoothstep( 40.0, 110.0, far ) );
+  vTint = tint.rgb * shown * ( size / max( size, far * 0.007 ) ) * ( 1.0 - smoothstep( 14.0, 60.0, far ) * 0.85 );
 }
 `;
 
@@ -164,10 +173,10 @@ export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
   for (const s of spots) crowd.set(cell(s), (crowd.get(cell(s)) ?? 0) + 1);
   spots.forEach((s, i) => {
     at.set([s.x, s.y, s.z], i * 3);
-    const share = Math.min(1, 1.6 / (crowd.get(cell(s)) ?? 1));
+    const share = Math.min(1, 1.3 / (crowd.get(cell(s)) ?? 1));
     const [r = 0, g = 0, b = 0] = [s.r, s.g, s.b].map((v) => Math.sqrt(v) * share);
     tint.set([r, g, b, s.phase], i * 4);
-    size[i] = Math.min(1.7, 0.16 + s.radius * 2.1);
+    size[i] = Math.min(0.8, 0.16 + s.radius * 2.1);
   });
   g.setAttribute('spot', new InstancedBufferAttribute(at, 3));
   g.setAttribute('tint', new InstancedBufferAttribute(tint, 4));
@@ -182,7 +191,10 @@ export function createHalos(spots: readonly GlowSpot[]): Mesh | null {
       uniforms: psvUniforms,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      // 더하기 대신 스크린: 번짐이 겹쳐도 흰색으로 타지 않는다
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcColorFactor,
     }),
   );
   mesh.name = 'GlowHalos';

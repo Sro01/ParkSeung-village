@@ -55,8 +55,8 @@ export interface Mood {
   sparkle: number;
   /** knee = 이 밝기부터 부드럽게 눌러 흰색으로 날아가지 않게 한다 */
   grade: { exposure: number; saturation: number; knee: number };
-  /** 스스로 빛나는 면(_glow·_twinkle)의 밝기와 둘레 번짐 세기 */
-  glow: { power: number; halo: number };
+  /** 스스로 빛나는 면(_glow·_twinkle)의 밝기, 둘레 번짐 세기, 바닥에 굽는 빛의 세기 */
+  glow: { power: number; halo: number; ground: number };
   /** 나뭇잎이 흔들리는 폭(m) */
   wind: number;
   lamps: readonly Lamp[];
@@ -85,7 +85,7 @@ const DAY: Mood = {
   outside: { kind: 'grass', color: '#6db04c' },
   sparkle: 0,
   grade: { exposure: 1, saturation: 1.1, knee: 0.7 },
-  glow: { power: 1, halo: 0 },
+  glow: { power: 1, halo: 0, ground: 0 },
   wind: 0.045,
   lamps: [],
 };
@@ -128,7 +128,7 @@ export const ROOM_DARK: Mood = {
 
 /** 달 밝은 밤의 눈 마을 */
 const SNOW_NIGHT: Mood = {
-  sun: { dir: [-0.66, 0.62, -0.36], color: '#b4cbff', power: 1.9 },
+  sun: { dir: [-0.66, 0.62, -0.36], color: '#a9c4ff', power: 1.75 },
   sky: { color: '#4a63b8', power: 1.5 },
   bounce: { color: '#5c6fb4', power: 0.95 },
   rim: { color: '#b4ccff', power: 1.15 },
@@ -147,9 +147,9 @@ const SNOW_NIGHT: Mood = {
     discSize: 0.05,
   },
   outside: { kind: 'snow', color: '#e6eefb' },
-  sparkle: 1,
+  sparkle: 0.3,
   grade: { exposure: 1.12, saturation: 1.08, knee: 0.72 },
-  glow: { power: 1.25, halo: 1 },
+  glow: { power: 1.1, halo: 0.7, ground: 0.1 },
   wind: 0.02,
   lamps: [
     { x: 20, y: 1, z: 32, color: '#ff8a3c', radius: 9, strength: 9, flicker: 1 }, // 모닥불
@@ -220,8 +220,8 @@ export function writeDisplay(out: Float32Array, at: number, color: string): void
 /** 모닥불 일렁임. 서로 어긋나는 사인 셋이라 규칙이 보이지 않는다 */
 export function flickerAt(seconds: number, amount: number, seed: number): number {
   if (amount <= 0) return 1;
-  const t = seconds + seed * 7.3;
+  const t = seconds * 0.22 + seed * 7.3;
   const n =
     Math.sin(t * 9.1) * 0.5 + Math.sin(t * 15.7 + 1.3) * 0.3 + Math.sin(t * 4.3 + 2.1) * 0.2;
-  return 1 + amount * 0.22 * n;
+  return 1 + amount * 0.14 * n;
 }

@@ -119,6 +119,10 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
   const dynamicCamera = new OrthographicCamera();
   dynamicCamera.layers.set(DYNAMIC_LAYER);
 
+  // 움직임을 줄이도록 한 기기에서는 전구와 모닥불이 일렁이지 않는다
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  values.pulse[0] = calm ? 0 : 0.12;
+
   let level = 2;
   let bakedScene: Scene | null = null;
   let bakedSign = 0;
@@ -206,7 +210,7 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           values.lampColor,
           i * 3,
           l.color,
-          l.strength * flickerAt(seconds, l.flicker ?? 0, i),
+          l.strength * flickerAt(seconds, calm ? 0 : (l.flicker ?? 0), i),
         );
       }
 
