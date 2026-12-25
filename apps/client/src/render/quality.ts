@@ -62,7 +62,7 @@ const SETTLE_MS = 700;
 const FULL_WINDOWS = 8;
 /** 내린 뒤 이만큼은 빨라져야 그리는 양 탓이었다고 본다 */
 const FASTER = 1.08;
-/** 목표의 이만큼도 안 나오면(60이면 27) 아주 느린 것으로 보고 두 칸씩, bare까지 내린다. 저전력 30Hz는 여기 들지 않는다 */
+/** 목표의 이만큼도 안 나오면(60이면 27) 아주 느린 것으로 보고 더 빨리, 두 칸씩(그 절반도 안 되면 네 칸씩) bare까지 내린다. 저전력 30Hz는 여기 들지 않는다 */
 const CRAWL = 0.45;
 
 export interface QualityGovernor {
@@ -123,8 +123,8 @@ export function createQualityGovernor(
     }
     full = 0;
     slow += 1;
-    if (slow < SLOW_WINDOWS) return null;
     const crawling = fps < target * CRAWL;
+    if (slow < (crawling ? SLOW_WINDOWS - 1 : SLOW_WINDOWS)) return null;
     const floor = crawling ? steps - 1 : Math.max(step, Math.min(LAST_FULL_STEP, steps - 1));
     if (trialFrom >= 0 && step === floor) {
       const back = trialFrom;
@@ -142,7 +142,8 @@ export function createQualityGovernor(
       trialFps = fps;
     }
     ceiling = Math.max(ceiling, step + 1);
-    return go(Math.min(floor, step + (crawling ? 2 : 1)));
+    const down = !crawling ? 1 : fps < (target * CRAWL) / 2 ? 4 : 2;
+    return go(Math.min(floor, step + down));
   };
 
   return {

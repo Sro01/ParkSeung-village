@@ -88,9 +88,9 @@ describe('createQualityGovernor', () => {
     expect(play(gov, 20, () => 70)).toEqual([]);
   });
 
-  it('아주 느리면 두 칸씩 bare 끝까지 내려간다', () => {
+  it('아주 느리면 여러 칸씩 bare 끝까지 내려간다', () => {
     const gov = createQualityGovernor(3);
-    expect(play(gov, 60, (s) => 8 + s * 1.5)).toEqual([5, 7, LAST]);
+    expect(play(gov, 60, (s) => 8 + s * 1.5)).toEqual([7, LAST]);
   });
 
   it('조금 느린 기기는 bare로 가지 않는다', () => {
