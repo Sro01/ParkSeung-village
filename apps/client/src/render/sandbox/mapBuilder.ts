@@ -31,6 +31,7 @@ import {
   type HouseResident,
   type MapDef,
   type MapProp,
+  type PropKind,
   type Vec2,
 } from '@psv/shared';
 import { loadGltf, unloadGltf, type GLTF } from '../assets';
@@ -453,7 +454,7 @@ type FadeParts = ReadonlyMap<MapProp, FadePart[]>;
 function instanceBodies(
   gltf: GLTF,
   map: MapDef,
-  kind: string,
+  kind: PropKind,
   props: readonly MapProp[],
   materials: Readonly<Record<PropLayer, Material>>,
   fadeParts: FadeParts,
@@ -463,7 +464,7 @@ function instanceBodies(
   const out: Mesh[] = [];
   for (const child of childMeshes(node)) {
     const layer = layerOf(child);
-    if (!layer) continue;
+    if (!layer || (layer !== '_body' && !PROP_FADES[kind])) continue;
     child.updateMatrix();
     const geometry = layer === '_twinkle' ? withCenters(child.geometry) : child.geometry;
     const im = new InstancedMesh(geometry, materials[layer], props.length);
@@ -621,8 +622,11 @@ export async function buildMap(
   const fadeParts: FadeParts = new Map(
     map.props.filter((p) => PROP_FADES[p.kind]).map((p) => [p, []]),
   );
+  // 빛나는 층은 몸통을 인스턴싱하는 소품 것까지 한 메시로 합친다. 하나씩 숨겨야 하는(반투명해지는) 소품만 따로 둔다
+  const steady = batches.instanced.filter((b) => !PROP_FADES[b.kind]).flatMap((b) => b.props);
   for (const layer of LAYERS) {
-    const merged = mergeLayer(gltf, map, batches.merged, layer, layers[layer]);
+    const props = layer === '_body' ? batches.merged : [...batches.merged, ...steady];
+    const merged = mergeLayer(gltf, map, props, layer, layers[layer]);
     if (merged) root.add(merged);
   }
   for (const b of batches.instanced)
