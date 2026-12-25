@@ -1,0 +1,545 @@
+import { defineServer } from '@colyseus/core';
+import type { Room as ClientRoom } from '@colyseus/sdk';
+import { boot, type ColyseusTestServer } from '@colyseus/testing';
+import { isWarm, mapSeats, SNOWMAN_KEEP_CLEAR_M } from '@psv/game-core';
+import {
+  createProgress,
+  DEFAULT_OUTFIT,
+  isWalkable,
+  MAPS,
+  ROLL_GROWTH_PER_M,
+  ROLL_MIN_RADIUS,
+  ROOM_CLOSE_EVENT_ENDED,
+  SNOW_FREEZE_MS,
+  SNOW_HIT_WINDOW_MS,
+  SNOW_IMMUNE_MS,
+  SNOWMEN_MAX,
+  VILLAGE_ROOM,
+  XMAS_ENDS_AT,
+  type JoinOptions,
+  type ServerMessages,
+  type Vec2,
+} from '@psv/shared';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { getDb, type Db } from '../db/database';
+import { putPlayerProgress } from '../db/players';
+import { moveSnowmen, saveVillageSnowmen, villageSnowmen } from '../db/snowmen';
+import { createVillage } from '../db/villages';
+import { EVENT_CLOSE_MS } from './eventClock';
+import { SNOW_TICK_MS } from './snowController';
+import type { PlayerState, RoomState } from './state';
+import {
+  defineVillageRoom,
+  notifyPlayerMerged,
+  syncResident,
+  type VillageRoom,
+} from './VillageRoom';
+
+const FAR_FUTURE = Date.UTC(2100, 0, 1);
+let db: Db;
+let colyseus: ColyseusTestServer;
+const event = { endsAt: FAR_FUTURE };
+
+beforeAll(async () => {
+  db = getDb(':memory:');
+  colyseus = await boot(
+    defineServer({
+      rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, undefined, event) },
+      greet: false,
+      gracefullyShutdown: false,
+    }),
+  );
+});
+afterEach(async () => {
+  event.endsAt = FAR_FUTURE;
+  await colyseus.cleanup();
+});
+afterAll(async () => {
+  await colyseus.shutdown();
+  db.close();
+});
+
+type Client = ClientRoom<VillageRoom, RoomState>;
+interface Joined {
+  client: Client;
+  room: VillageRoom;
+  me: PlayerState;
+  thrown: ServerMessages['snowThrown'][];
+  hits: ServerMessages['snowHit'][];
+  positions: ServerMessages['position'][];
+  ended: unknown[];
+}
+
+const map = MAPS.xmas;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let seq = 0;
+const options = (patch: Partial<JoinOptions> = {}): JoinOptions => ({
+  kind: 'public',
+  map: 'xmas',
+  playerId: `snow-secret-${++seq}`,
+  nickname: `눈${seq}`,
+  gender: 'female',
+  outfit: { ...DEFAULT_OUTFIT },
+  level: 1,
+  ...patch,
+});
+
+async function join(patch: Partial<JoinOptions> = {}): Promise<Joined> {
+  const client = (await colyseus.sdk.joinOrCreate(VILLAGE_ROOM, options(patch))) as Client;
+  const lists = { thrown: [], hits: [], positions: [], ended: [] } as Pick<
+    Joined,
+    'thrown' | 'hits' | 'positions' | 'ended'
+  >;
+  client.onMessage('*', (type: string | number, message: never) => {
+    if (type === 'snowThrown') lists.thrown.push(message);
+    if (type === 'snowHit') lists.hits.push(message);
+    if (type === 'position') lists.positions.push(message);
+    if (type === 'eventEnded') lists.ended.push(message);
+  });
+  await client.waitForInitialState();
+  const room = colyseus.getRoomById(client.roomId) as unknown as VillageRoom;
+  return { client, room, me: room.state.players.get(client.sessionId)!, ...lists };
+}
+
+const joinError = (patch: Partial<JoinOptions>) =>
+  colyseus.sdk.joinOrCreate(VILLAGE_ROOM, options(patch)).then(
+    () => 'joined',
+    (e: Error) => e.message,
+  );
+
+/** 방의 시계를 손으로 돌린다 */
+function handClock(room: VillageRoom) {
+  room.autoTick = false;
+  let now = Date.now();
+  room.now = () => now;
+  return {
+    skip(ms: number) {
+      now += ms;
+      room.snow!.tick();
+    },
+    set(ms: number) {
+      now = ms;
+    },
+  };
+}
+type Clock = ReturnType<typeof handClock>;
+
+/** 메시지 하나가 처리될 때까지. 빈도 제한에 안 걸리게 시계를 1초 보낸다 */
+async function send(j: Joined, clock: Clock, type: string, message?: unknown): Promise<void> {
+  clock.skip(1000);
+  j.client.send(type, message);
+  await j.room.waitForMessage(type);
+}
+
+/** 사방 half칸이 비고 따뜻하지 않고 포털·스폰에서 떨어진 곳들 */
+function openFields(half: number): Vec2[] {
+  const found: Vec2[] = [];
+  const keep = [map.spawn, ...map.portals.map((p) => p.at)];
+  for (let cz = half; cz < map.depthCells - half; cz++)
+    for (let cx = half; cx < map.widthCells - half; cx++) {
+      const at = { x: cx + 0.5, z: cz + 0.5 };
+      const rows = map.blocked.slice(cz - half, cz + half + 1);
+      const open = rows.every((r) => !r.slice(cx - half, cx + half + 1).includes('#'));
+      const near = (p: Vec2, d: number) => Math.hypot(p.x - at.x, p.z - at.z) < d;
+      if (!open || keep.some((p) => near(p, SNOWMAN_KEEP_CLEAR_M + half + 2))) continue;
+      if (map.snow!.warm.some((w) => near(w.at, w.radius + half + 1))) continue;
+      if (found.every((p) => !near(p, 2 * half + 1))) found.push(at);
+    }
+  return found;
+}
+const FIELD = openFields(4)[0]!;
+const place = (p: PlayerState, at: Vec2, ry = 0) => Object.assign(p, { ...at, ry });
+const south = (at: Vec2, d: number) => ({ x: at.x, z: at.z + d });
+
+/** 따뜻한 자리의 테두리에서 gap만큼 바깥과 안쪽. ry는 안쪽을 보는 방향 */
+function warmEdge(gap: number): { out: Vec2; in: Vec2; ry: number } {
+  const { at, radius } = map.snow!.warm[0]!;
+  const open = (p: Vec2) => isWalkable(map, p);
+  for (let i = 0; i < 72; i++) {
+    const ry = (i * Math.PI) / 36;
+    const ring = (r: number) => ({ x: at.x - Math.sin(ry) * r, z: at.z - Math.cos(ry) * r });
+    const edge = { out: ring(radius + gap), in: ring(radius - gap), ry };
+    if (open(edge.out) && open(edge.in) && open(ring(radius))) return edge;
+  }
+  throw new Error('따뜻한 자리로 걸어 들어갈 길이 없다');
+}
+
+/** a가 남쪽 3m의 b를 한 번 맞힌다 */
+async function hit(a: Joined, clock: Clock): Promise<void> {
+  await send(a, clock, 'throwSnow', { ry: 0, lift: 0 });
+  clock.skip(400);
+}
+
+describe('이벤트 기간', () => {
+  test('끝난 뒤에는 공개·친구 마을 모두 EVENT_ENDED, 다른 맵은 그대로', async () => {
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    // 친구 마을은 반전 전에도 들어간다
+    expect((await join({ kind: 'friend', code })).room.state.channelLabel).toBe(
+      `크리스마스 마을 · ${code}`,
+    );
+    event.endsAt = Date.now() - 1;
+    expect(await joinError({})).toBe('EVENT_ENDED');
+    expect(await joinError({ kind: 'friend', code })).toBe('EVENT_ENDED');
+    expect(await joinError({ map: 'parkseung' })).toBe('joined');
+  });
+
+  test('열린 방은 끝나는 순간 알리고, 10초 뒤 남은 연결을 닫는다', async () => {
+    event.endsAt = XMAS_ENDS_AT + 40 * 86_400_000;
+    // 시작할 때 이미 지난 이벤트로 입장이 막히지 않게 실제 시각보다 뒤인지 본다
+    expect(event.endsAt).toBeGreaterThan(Date.now());
+    const a = await join();
+    const gone = await join();
+    const clock = handClock(a.room);
+    clock.set(event.endsAt - 1);
+    await sleep(1100);
+    expect(a.ended).toHaveLength(0);
+
+    gone.client.reconnection.enabled = false;
+    await gone.client.leave(false);
+    await vi.waitFor(() => expect(a.room.reconnecting).toBe(1));
+    const closed = vi.fn();
+    a.client.onLeave(closed);
+    clock.set(event.endsAt);
+    await vi.waitFor(() => expect(a.ended).toHaveLength(1), 2000);
+    // 재접속을 기다리던 자리는 바로 정리한다
+    expect(a.room.reconnecting).toBe(0);
+    expect(a.room.members.size).toBe(1);
+
+    clock.set(event.endsAt + EVENT_CLOSE_MS - 1);
+    await sleep(1100);
+    expect(closed).not.toHaveBeenCalled();
+    clock.set(event.endsAt + EVENT_CLOSE_MS);
+    await vi.waitFor(() => expect(closed).toHaveBeenCalled(), 2000);
+    expect(closed.mock.calls[0]?.[0]).toBe(ROOM_CLOSE_EVENT_ENDED);
+    expect(a.ended).toHaveLength(1);
+    expect(a.room.members.size).toBe(0);
+  });
+});
+
+describe('눈싸움', () => {
+  async function duel() {
+    const a = await join();
+    const b = await join();
+    const clock = handClock(a.room);
+    place(a.me, FIELD);
+    place(b.me, south(FIELD, 3));
+    return { a, b, clock };
+  }
+
+  test('3번 맞으면 얼고, 그동안 못 움직이고 못 던지고 못 굴린다. 풀리면 잠시 맞지 않는다', async () => {
+    const { a, b, clock } = await duel();
+    await send(b, clock, 'rollSnow');
+    expect(b.me.roll).toBeGreaterThan(0);
+    await hit(a, clock);
+    expect([b.me.snowed, b.me.frozen, a.me.snowHits]).toEqual([1, false, 1]);
+    await hit(a, clock);
+    expect(b.me.roll).toBeGreaterThan(0);
+    await hit(a, clock);
+    expect([b.me.snowed, b.me.frozen, b.me.roll, a.me.snowHits]).toEqual([3, true, 0, 3]);
+    await vi.waitFor(() => expect(b.hits).toHaveLength(3));
+    const id = b.client.sessionId;
+    expect(b.hits.map((h) => [h.target, h.froze])).toEqual([
+      [id, false],
+      [id, false],
+      [id, true],
+    ]);
+    expect(b.thrown[0]).toMatchObject({ from: a.client.sessionId, x: FIELD.x });
+
+    const before = { x: b.me.x, z: b.me.z, ry: b.me.ry };
+    b.client.send('move', { x: before.x + 0.1, z: before.z, ry: 1 });
+    b.client.send('rollSnow');
+    b.client.send('throwSnow', { ry: 0, lift: 0 });
+    await b.room.waitForMessage('throwSnow');
+    await vi.waitFor(() => expect(b.positions).toHaveLength(1));
+    expect(b.positions[0]).toEqual(before);
+    expect({ x: b.me.x, z: b.me.z, ry: b.me.ry }).toEqual(before);
+    expect(b.me.roll).toBe(0);
+    expect(a.thrown).toHaveLength(3);
+
+    clock.skip(SNOW_FREEZE_MS);
+    expect([b.me.snowed, b.me.frozen]).toEqual([0, false]);
+    await hit(a, clock);
+    expect([b.me.snowed, a.me.snowHits]).toEqual([0, 3]);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(4));
+    expect(a.hits[3]).toMatchObject({ target: id, froze: false });
+    clock.skip(SNOW_IMMUNE_MS);
+    await hit(a, clock);
+    expect(b.me.snowed).toBe(1);
+    clock.skip(SNOW_HIT_WINDOW_MS);
+    expect(b.me.snowed).toBe(0);
+  });
+
+  test('앉은 사람·씅질이를 데린 사람·따뜻한 자리의 사람은 맞아도 쌓이지 않고 던지지도 못한다', async () => {
+    const { a, b, clock } = await duel();
+    const nothing = async () => {
+      const n = a.hits.length;
+      await hit(a, clock);
+      expect([b.me.snowed, a.me.snowHits]).toEqual([0, 0]);
+      await vi.waitFor(() => expect(a.hits).toHaveLength(n + 1));
+      expect(a.hits.at(-1)?.target).toBe(b.client.sessionId);
+      const thrown = a.thrown.length;
+      await send(b, clock, 'throwSnow', { ry: 0, lift: 0 });
+      await send(b, clock, 'rollSnow');
+      await sleep(30);
+      expect(a.thrown.length).toBe(thrown);
+      expect(b.me.roll).toBe(0);
+    };
+    b.me.exclusive = 'hold';
+    await nothing();
+    b.me.exclusive = '';
+    Object.assign(b.room.state.cat, { targetId: b.client.sessionId, state: 'lapSit' });
+    await nothing();
+    Object.assign(b.room.state.cat, { targetId: '', state: 'idle' });
+
+    const edge = warmEdge(1);
+    place(a.me, edge.out);
+    place(b.me, edge.in);
+    await send(b, clock, 'throwSnow', { ry: 0, lift: 0 });
+    await send(a, clock, 'throwSnow', { ry: edge.ry, lift: 0 });
+    clock.skip(400);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(3));
+    expect(a.hits[2]?.target).toBe(b.client.sessionId);
+    expect([b.me.snowed, a.me.snowHits]).toEqual([0, 0]);
+    expect(a.thrown.every((t) => t.from === a.client.sessionId)).toBe(true);
+  });
+
+  test('앉으면 굴리던 덩이를 놓치고, 앉은 채로는 맞아도 쌓이지 않고 던지지 못한다. 언 채로는 못 앉는다', async () => {
+    const { a, b, clock } = await duel();
+    const seat = mapSeats(map).find((s) => !isWarm(map, s))!;
+    const front = (d: number) => ({
+      x: seat.x + Math.sin(seat.ry) * d,
+      z: seat.z + Math.cos(seat.ry) * d,
+    });
+    place(b.me, front(1.2));
+    b.me.frozen = true;
+    await send(b, clock, 'seat', { seat: seat.key });
+    expect(b.me.seat).toBe('');
+    b.me.frozen = false;
+    b.me.roll = 0.4;
+    await send(b, clock, 'seat', { seat: seat.key });
+    expect([b.me.seat, b.me.roll]).toEqual([seat.key, 0]);
+
+    place(a.me, front(3));
+    await send(b, clock, 'throwSnow', { ry: 0, lift: 0 });
+    await send(a, clock, 'throwSnow', { ry: seat.ry - Math.PI, lift: 0 });
+    clock.skip(400);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(1));
+    expect(a.hits[0]?.target).toBe(b.client.sessionId);
+    expect([b.me.snowed, a.me.snowHits, a.thrown.length]).toEqual([0, 0, 1]);
+  });
+
+  test('따뜻한 자리에 걸어 들어가면 몸의 눈이 녹는다', async () => {
+    const { a, b, clock } = await duel();
+    await hit(a, clock);
+    expect(b.me.snowed).toBe(1);
+    const edge = warmEdge(0.2);
+    place(b.me, edge.out);
+    await send(b, clock, 'move', { ...edge.in, ry: 0 });
+    expect(b.me.x).toBeCloseTo(edge.in.x, 3);
+    expect(b.me.snowed).toBe(0);
+  });
+
+  test('눈사람 뒤에 있으면 눈사람이 대신 맞고, 씅질이는 통과한다', async () => {
+    const { a, b, clock } = await duel();
+    Object.assign(a.room.state.cat, south(FIELD, 1.5));
+    await hit(a, clock);
+    expect(b.me.snowed).toBe(1);
+    const c = await join();
+    place(c.me, south(FIELD, 0.8));
+    c.me.roll = 0.8;
+    c.me.ry = 0;
+    await send(c, clock, 'dropSnow');
+    expect(a.room.state.snowmen.size).toBe(1);
+    place(c.me, south(FIELD, -3));
+    clock.skip(SNOW_HIT_WINDOW_MS);
+    await hit(a, clock);
+    expect(b.me.snowed).toBe(0);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(2));
+    expect(a.hits[1]).toMatchObject({ target: '', froze: false });
+  });
+
+  test('공도 녹을 눈도 없으면 타이머가 돌지 않고, 던지면 저절로 돌다 멈춘다', async () => {
+    const a = await join();
+    place(a.me, FIELD);
+    expect(a.room.snow!.awake).toBe(false);
+    a.client.send('throwSnow', { ry: 0, lift: 0 });
+    await a.room.waitForMessage('throwSnow');
+    expect(a.room.snow!.awake).toBe(true);
+    await vi.waitFor(() => expect(a.hits).toHaveLength(1), 1500);
+    await sleep(SNOW_TICK_MS * 2);
+    expect(a.room.snow!.awake).toBe(false);
+  });
+
+  test('쉬지 않고 던지는 사람이 있어도 틱이 밀리지 않는다', async () => {
+    const room = (await join()).room;
+    const crowd = await Promise.all(Array.from({ length: 8 }, () => join()));
+    for (const c of crowd) place(c.me, FIELD);
+    const watcher = crowd[0]!;
+    const until = Date.now() + 1500;
+    for (let i = 0; Date.now() < until; i++) {
+      room.snow!.throwSnow(crowd[i % 8]!.client.sessionId, crowd[i % 8]!.me, 0, 0);
+      await sleep(15);
+    }
+    expect(watcher.hits.length).toBeGreaterThan(20);
+  });
+
+  test('틀린 값·너무 잦은 던지기·눈이 없는 맵의 메시지는 버린다', async () => {
+    const { a, clock } = await duel();
+    clock.skip(5000);
+    for (const bad of [null, {}, { ry: 1e9, lift: 0 }, { ry: 0, lift: 2 }, { ry: 'x', lift: 0 }])
+      a.client.send('throwSnow', bad);
+    a.client.send('decorateSnowman', { id: 'x'.repeat(99), look: {} });
+    a.client.send('removeSnowman', { id: '__proto__' });
+    a.client.send('dropSnow');
+    for (let i = 0; i < 6; i++) a.client.send('throwSnow', { ry: 0, lift: 0 });
+    await sleep(150);
+    expect(a.thrown).toHaveLength(3);
+    expect(a.room.state.snowmen.size).toBe(0);
+
+    const p = await join({ map: 'parkseung' });
+    for (const type of ['rollSnow', 'dropSnow']) p.client.send(type);
+    p.client.send('throwSnow', { ry: 0, lift: 0 });
+    await p.room.waitForMessage('throwSnow');
+    await sleep(50);
+    expect(p.room.snow).toBeNull();
+    expect(p.me.roll).toBe(0);
+    expect(p.thrown).toHaveLength(0);
+  });
+});
+
+describe('눈사람', () => {
+  test('서버가 받아들인 걸음만큼만 커지고, 굴리는 동안 느리다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    place(a.me, FIELD);
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
+    await send(a, clock, 'move', { ...south(FIELD, 3), ry: 0 });
+    const grown = ROLL_MIN_RADIUS + 3 * ROLL_GROWTH_PER_M;
+    expect(a.me.roll).toBeCloseTo(grown, 5);
+    // 걷기 속도(6 × 1.25)로는 되지만 굴리기 속도(× 0.7)로는 안 되는 거리
+    place(a.me, south(FIELD, -3));
+    await send(a, clock, 'move', { ...south(FIELD, 3), ry: 0 });
+    expect(a.me.z).toBeCloseTo(FIELD.z - 3, 3);
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBeCloseTo(grown, 5);
+
+    // 추격이 시작되면 굴리던 덩이는 사라지고, 쫓기는 동안은 다시 굴리지 못한다
+    Object.assign(a.me, a.room.cat.brain.pos);
+    vi.spyOn(a.room.cat.brain, 'react').mockReturnValue({
+      events: [{ type: 'chaseStart', playerId: a.client.sessionId }],
+      accepted: true,
+    });
+    await send(a, clock, 'interact', { interaction: 'pat' });
+    expect([a.me.chased, a.me.roll]).toEqual([true, 0]);
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBe(0);
+  });
+
+  test('여럿이 쌓고, 누구나 꾸미고, 만든 사람만 치운다. 원본 playerId는 상태에 없다', async () => {
+    const a = await join({ nickname: '하나' });
+    const b = await join({ nickname: '두리' });
+    const c = await join({ nickname: '세찌' });
+    const clock = handClock(a.room);
+    for (const j of [a, b, c]) place(j.me, FIELD);
+    const look = { face: 'cat', hat: 'santa', scarf: '', arms: 'twig' };
+    const drop = async (j: Joined, r: number) => {
+      j.me.roll = r;
+      await send(j, clock, 'dropSnow');
+      expect(j.me.roll).toBe(0);
+    };
+    const { snowmen } = a.room.state;
+    await drop(a, 0.6);
+    const s = [...snowmen.values()][0]!;
+    await send(c, clock, 'decorateSnowman', { id: s.id, look });
+    expect(s.face).toBe('');
+    await drop(b, 0.8);
+    await drop(a, 0.3);
+    expect(snowmen.size).toBe(1);
+    expect([...s.balls].map((r) => Number(r.toFixed(3)))).toEqual([0.6, 0.51, 0.3]);
+    expect([...s.builders]).toEqual(['하나', '두리']);
+    expect([...s.owners]).toEqual([a.client.sessionId, b.client.sessionId]);
+    // 앞면은 만든 사람을 본다
+    expect(Math.abs(s.ry)).toBeCloseTo(Math.PI, 3);
+
+    await send(c, clock, 'decorateSnowman', { id: s.id, look });
+    expect(s).toMatchObject(look);
+    await send(c, clock, 'decorateSnowman', { id: s.id, look: { ...look, hat: 'bomb' } });
+    expect(s.hat).toBe('santa');
+    expect(JSON.stringify(a.room.state.toJSON())).not.toContain('snow-secret');
+
+    await send(c, clock, 'removeSnowman', { id: s.id });
+    expect(snowmen.size).toBe(1);
+    place(b.me, south(FIELD, -4));
+    await send(b, clock, 'removeSnowman', { id: s.id });
+    expect(snowmen.size).toBe(1);
+    a.client.reconnection.enabled = false;
+    await a.client.leave();
+    await vi.waitFor(() => expect([...s.owners]).toEqual([b.client.sessionId]));
+    place(b.me, FIELD);
+    await send(b, clock, 'removeSnowman', { id: s.id });
+    expect(snowmen.size).toBe(0);
+  });
+
+  test('놓을 곳이 없으면 계속 굴린다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    // 막힌 칸에 갇힌 셈이라 어디로도 손이 닿지 않는다
+    place(a.me, { x: 0.5, z: 0.5 });
+    a.me.roll = 0.3;
+    await send(a, clock, 'dropSnow');
+    expect(a.me.roll).toBe(0.3);
+    expect(a.room.state.snowmen.size).toBe(0);
+  });
+
+  test('16개를 넘으면 가장 오래된 것부터 녹는다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    const { snowmen } = a.room.state;
+    const ids: string[] = [];
+    // 서로 겹치지 않게 작은 덩이를 줄지어 놓고, 쌓이지 않게 이미 놓은 것은 3단으로 만든다
+    for (let i = 0; i < SNOWMEN_MAX + 2; i++) {
+      place(a.me, { x: FIELD.x - 2 + (i % 5), z: FIELD.z - 3 + Math.floor(i / 5) * 1.5 });
+      a.me.roll = 0.25;
+      await send(a, clock, 'dropSnow');
+      const last = [...snowmen.values()].at(-1)!;
+      last.balls.push(0.2, 0.15);
+      ids.push(last.id);
+    }
+    expect(new Set(ids).size).toBe(SNOWMEN_MAX + 2);
+    expect([...snowmen.keys()]).toEqual(ids.slice(2));
+  });
+
+  test('친구 마을은 방이 닫혀도 남고, 막힌 자리의 것은 버리고, 이름과 임자를 따라간다', async () => {
+    const code = createVillage(db, 'owner', Date.now(), Math.random);
+    const me = { kind: 'friend', code, playerId: 'keeper', nickname: '지킴이' } as const;
+    const a = await join(me);
+    const clock = handClock(a.room);
+    place(a.me, FIELD);
+    a.me.roll = 0.5;
+    await send(a, clock, 'dropSnow');
+    const id = [...a.room.state.snowmen.keys()][0]!;
+    // 몰아서 저장하므로 아직 DB에는 없고, 방이 닫힐 때 남는다
+    expect(villageSnowmen(db, code)).toEqual([]);
+    await a.room.disconnect();
+    const saved = villageSnowmen(db, code);
+    expect(saved).toMatchObject([{ id, balls: [0.5], makers: [{ playerId: 'keeper' }] }]);
+
+    saveVillageSnowmen(db, code, [...saved, { ...saved[0]!, id: 'stuck', x: 0.5, z: 0.5 }]);
+    const b = await join({ ...me, playerId: 'guest', nickname: '손님' });
+    const shown = b.room.state.snowmen.get(id)!;
+    expect([...b.room.state.snowmen.keys()]).toEqual([id]);
+    expect([[...shown.builders], [...shown.owners]]).toEqual([['지킴이'], []]);
+
+    putPlayerProgress(db, createProgress('keeper', '새이름', 'female', 1));
+    syncResident(db, 'keeper');
+    expect([...shown.builders]).toEqual(['새이름']);
+    moveSnowmen(db, 'keeper', 'guest');
+    notifyPlayerMerged('keeper', 'guest');
+    expect([...shown.owners]).toEqual([b.client.sessionId]);
+    await b.room.disconnect();
+    expect(villageSnowmen(db, code)).toMatchObject([
+      { id, makers: [{ playerId: 'guest', nickname: '새이름' }] },
+    ]);
+  });
+});

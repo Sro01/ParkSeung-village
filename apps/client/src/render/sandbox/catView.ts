@@ -16,6 +16,7 @@ import type { CatStateName, Vec2 } from '@psv/shared';
 import { loadGltf } from '../assets';
 import { disposeObject } from '../dispose';
 import { createBlobShadow } from '../engine';
+import { loadCostume, type CatCostume } from './catCostume';
 import { createGuestMotion, type CatPose } from './guestMotion';
 
 export const CAT_URL = '/models/seungjil.glb';
@@ -230,8 +231,11 @@ function addRim(material: MeshStandardMaterial): void {
   material.customProgramCacheKey = () => 'psvCatRim';
 }
 
-export async function createCatView(): Promise<CatView> {
-  const gltf = await loadGltf(CAT_URL);
+export async function createCatView(opts: { costume?: CatCostume } = {}): Promise<CatView> {
+  const [gltf, costume] = await Promise.all([
+    loadGltf(CAT_URL),
+    opts.costume ? loadCostume(opts.costume) : null,
+  ]);
   const clips = new Map<string, AnimationClip>(gltf.animations.map((c) => [c.name, c]));
 
   const root = new Group();
@@ -246,6 +250,7 @@ export async function createCatView(): Promise<CatView> {
     addRim(fur);
     o.material = fur;
   });
+  costume?.wear(body);
   body.scale.setScalar(CAT_VIEW_SCALE);
   // 몸통 폭 0.36m·길이 0.82m(배율 1.0)를 덮는 정도
   const blob = createBlobShadow(0.3 * CAT_VIEW_SCALE);
@@ -426,6 +431,7 @@ export async function createCatView(): Promise<CatView> {
       attached = null;
       // 씅질이 glb 원본은 앱 내내 캐시: 복제본과 복제한 털 재질만 해제된다
       disposeObject(root);
+      costume?.unload();
     },
   };
 }

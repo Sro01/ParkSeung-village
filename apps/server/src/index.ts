@@ -6,7 +6,12 @@ import { allowedOrigin, loadConfig } from './config';
 import { getDb } from './db/database';
 import { createApp } from './http/routes';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from './rateLimit';
-import { defineVillageRoom, notifyVillagePlay, syncResident } from './rooms/VillageRoom';
+import {
+  defineVillageRoom,
+  notifyPlayerMerged,
+  notifyVillagePlay,
+  syncResident,
+} from './rooms/VillageRoom';
 
 const config = loadConfig();
 const db = getDb(config.dbPath);
@@ -22,6 +27,7 @@ const httpServer = createServer(
     corsOrigins: config.corsOrigins,
     onVillagePlay: notifyVillagePlay,
     onResidentChange: (playerId) => syncResident(db, playerId),
+    onPlayerMerged: notifyPlayerMerged,
     ...guard,
   }),
 );
@@ -36,7 +42,7 @@ matchMaker.controller.getCorsHeaders = (headers) => ({
 matchMaker.controller.exposedMethods = ['joinOrCreate', 'join', 'joinById', 'reconnect'];
 
 const gameServer = defineServer({
-  rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, guard) },
+  rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, guard, { endsAt: config.xmasEndsAt }) },
   transport: new WebSocketTransport({ server: httpServer }),
   greet: false,
 });
