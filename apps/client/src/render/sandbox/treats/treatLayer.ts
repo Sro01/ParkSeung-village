@@ -69,6 +69,9 @@ const LEVEL_AHEAD = 4;
 const AIM_TAU_MS = 140;
 const AIM_MAX_YAW = 1.15;
 const FLAME_Y = 0.75;
+// 폰에서 색이 읽히게 실제보다 크게 그린다
+const MALLOW_SCALE = 1.3;
+const MUG_SCALE = 1.4;
 const PUFFS = 3;
 const PUFF_MS = 1500;
 const STEAM = new Color('#ffffff');
@@ -194,13 +197,24 @@ export function createTreatLayer(
     put(sticks, at, turn, size.setScalar(1));
     if (h.biteMs > BITE_MS.marshmallow * BITE_GONE) return;
     tip.addScaledVector(dir, -0.05);
-    put(mallows, tip, turn, size.setScalar(roastPuff(h.level)), roastColor(h.level, color));
+    put(
+      mallows,
+      tip,
+      turn,
+      size.setScalar(MALLOW_SCALE * roastPuff(h.level)),
+      roastColor(h.level, color),
+    );
     const smoke = roastSmoke(h.level);
-    if (smoke > 0) rise(tip, 0.05, smoke, SMOKE, h.phase);
+    if (smoke > 0) rise(tip, 0.075, smoke, SMOKE, h.phase);
     const flame = roastFlame(h.level);
     if (flame > 0) {
       const flicker = 1 + 0.18 * Math.sin(clock / 47 + h.phase * 30);
-      put(flames, tip, upright, size.set(flame, flame * flicker, flame));
+      put(
+        flames,
+        tip,
+        upright,
+        size.set(flame, flame * flicker, flame).multiplyScalar(MALLOW_SCALE),
+      );
     }
   };
 
@@ -208,17 +222,17 @@ export function createTreatLayer(
     turn.setFromAxisAngle(UP, h.view.root.rotation.y);
     turn.multiply(tilt.setFromAxisAngle(RIGHT, -0.75 * bite));
     // 손잡이가 손에 오게 몸 안쪽으로 민다
-    at.set(-0.12, -0.075, 0.02).applyQuaternion(turn).add(hand);
-    put(mugs, at, turn, size.setScalar(1));
+    at.set(-0.17, -0.1, 0.03).applyQuaternion(turn).add(hand);
+    put(mugs, at, turn, size.setScalar(MUG_SCALE));
     const full = clamp(h.level / COCOA_SIPS, 0, 1);
     if (full > 0.02) {
-      const y = MUG_RIM_Y * (0.25 + 0.68 * full);
+      const y = MUG_SCALE * MUG_RIM_Y * (0.25 + 0.68 * full);
       tip.set(0, y, 0).applyQuaternion(turn).add(at);
-      put(toppings, tip, turn, size.set(0.94, 0.35 + 0.65 * full, 0.94));
+      put(toppings, tip, turn, size.set(0.94, 0.35 + 0.65 * full, 0.94).multiplyScalar(MUG_SCALE));
     }
     if (bite === 0) {
       tip.copy(at);
-      tip.y += MUG_RIM_Y + 0.05;
+      tip.y += MUG_SCALE * MUG_RIM_Y + 0.06;
       rise(tip, 0.045, 0.5 + 0.5 * full, STEAM, h.phase);
     }
   };

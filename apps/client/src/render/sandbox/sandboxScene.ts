@@ -843,7 +843,8 @@ export async function createSandbox(
     reportStatus(sample);
     sampleFloats(
       dt,
-      place === null && !patting && !cutscene && !home?.editor.active,
+      // 의자의 "앉기"가 불 쪽으로 뻗은 마시멜로를 가린다
+      place === null && !patting && !cutscene && !home?.editor.active && treat !== 'marshmallow',
       !chased && sample.exclusive === '',
     );
 

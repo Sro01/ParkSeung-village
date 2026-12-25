@@ -2,6 +2,7 @@ import { MAPS } from '@psv/shared';
 import {
   BookOpen,
   Cat,
+  Coffee,
   DoorOpen,
   Fish,
   Flame,
@@ -247,7 +248,8 @@ function ActionArea() {
   const action = useSandboxHud((s) => s.action);
   const mashing = useCatStore((s) => s.patMash !== null);
   if (mashing || !action) return null;
-  const Icon = ACTION_ICONS[action.kind];
+  const Icon =
+    action.kind === 'treat' && action.treat === 'cocoa' ? Coffee : ACTION_ICONS[action.kind];
   return (
     <div
       data-coin-source="action"
