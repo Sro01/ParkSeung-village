@@ -109,6 +109,16 @@ export function fitAround(
   place(camera, mid);
 }
 
+/**
+ * 덮는 넓이의 모양에 맞춘 지도 크기. 칸 수는 그대로 두고 긴 쪽에 더 나눠 준다.
+ * 긴 마을(박승마을)을 정사각형에 담으면 긴 쪽 칸만 세 배 커서 처마 그림자가 톱니처럼 보인다
+ */
+export function mapShape(width: number, height: number, texels: number): [number, number] {
+  if (width > height * 2) return [texels * 2, texels / 2];
+  if (height > width * 2) return [texels / 2, texels * 2];
+  return [texels, texels];
+}
+
 const TO_UV = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
 /** 월드 좌표 → 그림자 지도 좌표(0~1)와 깊이 */

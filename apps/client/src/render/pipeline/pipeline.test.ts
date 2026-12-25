@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { installChunks } from './chunks';
 import { glowSpots, islandCenters } from './glowSpots';
 import { flickerAt, MAX_LAMPS, moodOf } from './mood';
-import { fitAround, fitToBox, groundFocus, shadowMatrix } from './shadowMath';
+import { fitAround, fitToBox, groundFocus, shadowMatrix, mapShape } from './shadowMath';
 import {
   bakeGroundGlow,
   bakeSurfaceMap,
@@ -158,4 +158,10 @@ describe('분위기와 셰이더 청크', () => {
     expect(ShaderLib.lambert.uniforms).toHaveProperty('psvStaticMap');
     expect(ShaderLib.standard.uniforms).toHaveProperty('psvStaticMap');
   });
+});
+
+it('긴 맵의 그림자 지도는 칸 수를 그대로 두고 긴 쪽에 더 나눠 준다', () => {
+  expect(mapShape(103, 37, 2048)).toEqual([4096, 1024]);
+  expect(mapShape(37, 103, 2048)).toEqual([1024, 4096]);
+  expect(mapShape(60, 50, 2048)).toEqual([2048, 2048]);
 });

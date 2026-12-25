@@ -15,7 +15,6 @@ import { createNoiseTexture } from './noise';
 /** 맵 전체를 한 번 굽는 지도와, 카메라 둘레의 움직이는 것만 매 프레임 그리는 지도 */
 export const STATIC_TEXELS = 2048;
 export const DYNAMIC_TEXELS = 1024;
-export const DYNAMIC_SIZE = 20;
 
 function shadowTarget(size: number): WebGLRenderTarget {
   const depth = new DepthTexture(size, size, UnsignedShortType);

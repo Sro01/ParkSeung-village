@@ -39,6 +39,38 @@ uniform vec4 psvLampAt[ ${MAX_LAMPS} ];
 uniform vec3 psvLampColor[ ${MAX_LAMPS} ];
 uniform vec4 psvGrade;
 
+// 칸 안의 자리에 따라 읽는 곳과 무게를 옮겨, 칸이 커도 가장자리가 계단이나 물결 없이 이어진다(하드웨어 2×2 필터 이용)
+/** 3×3칸 텐트 필터. 네 번 읽는다 */
+float psvTent3( sampler2DShadow map, vec2 t, vec3 c ) {
+  vec2 uv = c.xy / t;
+  vec2 base = floor( uv + 0.5 );
+  vec2 f = uv + 0.5 - base;
+  base -= 0.5;
+  vec2 w0 = 3.0 - 2.0 * f;
+  vec2 w1 = 1.0 + 2.0 * f;
+  vec2 a = ( base + ( 2.0 - f ) / w0 - 1.0 ) * t;
+  vec2 b = ( base + f / w1 + 1.0 ) * t;
+  return ( w0.x * w0.y * texture( map, vec3( a, c.z ) ) + w1.x * w0.y * texture( map, vec3( b.x, a.y, c.z ) )
+    + w0.x * w1.y * texture( map, vec3( a.x, b.y, c.z ) ) + w1.x * w1.y * texture( map, vec3( b, c.z ) ) ) / 16.0;
+}
+
+/** 5×5칸 텐트 필터. 아홉 번 읽는다 */
+float psvTent5( sampler2DShadow map, vec2 t, vec3 c ) {
+  vec2 uv = c.xy / t;
+  vec2 base = floor( uv + 0.5 );
+  vec2 f = uv + 0.5 - base;
+  base -= 0.5;
+  vec2 w0 = 4.0 - 3.0 * f;
+  vec2 w2 = 1.0 + 3.0 * f;
+  vec2 p0 = ( base + ( 3.0 - 2.0 * f ) / w0 - 2.0 ) * t;
+  vec2 p1 = ( base + ( 3.0 + f ) / 7.0 ) * t;
+  vec2 p2 = ( base + f / w2 + 2.0 ) * t;
+  float s = w0.y * ( w0.x * texture( map, vec3( p0, c.z ) ) + 7.0 * texture( map, vec3( p1.x, p0.y, c.z ) ) + w2.x * texture( map, vec3( p2.x, p0.y, c.z ) ) );
+  s += 7.0 * ( w0.x * texture( map, vec3( p0.x, p1.y, c.z ) ) + 7.0 * texture( map, vec3( p1, c.z ) ) + w2.x * texture( map, vec3( p2.x, p1.y, c.z ) ) );
+  s += w2.y * ( w0.x * texture( map, vec3( p0.x, p2.y, c.z ) ) + 7.0 * texture( map, vec3( p1.x, p2.y, c.z ) ) + w2.x * texture( map, vec3( p2, c.z ) ) );
+  return s / 144.0;
+}
+
 float psvStaticShadow( vec3 p, vec3 n ) {
   vec3 c = ( psvStaticMatrix * vec4( p + n * psvShadowP.x, 1.0 ) ).xyz;
   if ( psvTexel.x == 0.0 || any( greaterThan( abs( c - 0.5 ), vec3( 0.5 ) ) ) ) return 1.0;
@@ -47,17 +79,7 @@ float psvStaticShadow( vec3 p, vec3 n ) {
 #else
   vec2 t = psvTexel.xy;
   if ( psvShadowP.z < 0.5 ) return texture( psvStaticMap, c );
-  // 비스듬히 놓인 네 점 × 하드웨어 2×2: 네 번 읽어 열여섯 칸을 섞는다
-  float s = texture( psvStaticMap, vec3( c.xy + t * vec2( -0.9, -0.35 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( 0.35, -0.9 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( 0.9, 0.35 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( -0.35, 0.9 ), c.z ) );
-  if ( psvShadowP.z < 1.5 ) return s * 0.25;
-  s += texture( psvStaticMap, vec3( c.xy + t * vec2( -1.7, 1.3 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( 1.3, 1.7 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( 1.7, -1.3 ), c.z ) )
-    + texture( psvStaticMap, vec3( c.xy + t * vec2( -1.3, -1.7 ), c.z ) );
-  return s * 0.125;
+  return psvShadowP.z < 1.5 ? psvTent3( psvStaticMap, t, c ) : psvTent5( psvStaticMap, t, c );
 #endif
 }
 
@@ -65,11 +87,7 @@ float psvDynamicShadow( vec3 p, vec3 n ) {
   if ( psvTexel.z == 0.0 ) return 1.0;
   vec3 c = ( psvDynamicMatrix * vec4( p + n * psvShadowP.y, 1.0 ) ).xyz;
   if ( any( greaterThan( abs( c - 0.5 ), vec3( 0.5 ) ) ) ) return 1.0;
-  if ( psvShadowP.z < 1.5 ) return texture( psvDynamicMap, c );
-  vec2 t = psvTexel.zw;
-  return ( texture( psvDynamicMap, vec3( c.xy + t * vec2( -0.8, 0.4 ), c.z ) )
-    + texture( psvDynamicMap, vec3( c.xy + t * vec2( 0.8, 0.4 ), c.z ) )
-    + texture( psvDynamicMap, vec3( c.xy + t * vec2( 0.0, -0.9 ), c.z ) ) ) / 3.0;
+  return psvTent3( psvDynamicMap, psvTexel.zw, c );
 }
 
 float psvShadow( vec3 p, vec3 n ) {

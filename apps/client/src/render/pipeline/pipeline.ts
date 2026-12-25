@@ -22,10 +22,9 @@ import { applyMood } from './applyMood';
 import { installChunks } from './chunks';
 import { HALO_NAME } from './materials';
 import { flickerAt, MAX_LAMPS, moodIn, writeLight, type Mood } from './mood';
-import { fitAround, fitToBox, groundFocus, shadowMatrix } from './shadowMath';
+import { fitAround, fitToBox, groundFocus, mapShape, shadowMatrix } from './shadowMath';
 import {
   dynamicTarget,
-  DYNAMIC_SIZE,
   DYNAMIC_TEXELS,
   noise,
   STATIC_TEXELS,
@@ -262,11 +261,15 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
           bounds.makeEmpty();
           growBounds(scene);
           fitToBox(staticCamera, sun.fromArray(values.sunDir), bounds);
+          const wide = staticCamera.right * 2;
+          const tall = staticCamera.top * 2;
+          const [w, h] = mapShape(wide, tall, STATIC_TEXELS);
+          staticTarget.setSize(w, h);
           drawShadow(scene, staticCamera, staticTarget);
           writeMatrix(values.staticMatrix, shadowMatrix(staticCamera, matrix));
-          const cell = (Math.max(staticCamera.right, staticCamera.top) * 2) / STATIC_TEXELS;
-          values.texel[0] = values.texel[1] = 1 / STATIC_TEXELS;
-          values.shadow[0] = cell * 1.6;
+          values.texel[0] = 1 / w;
+          values.texel[1] = 1 / h;
+          values.shadow[0] = Math.max(wide / w, tall / h) * 1.6;
         }
       }
 
@@ -274,18 +277,19 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       values.texel[2] = values.texel[3] = live ? 1 / DYNAMIC_TEXELS : 0;
       if (live) {
         camera.getWorldDirection(look);
-        groundFocus(camera.position, look, FOCUS_REACH, focus);
+        const span = mood.shadowSpan;
+        groundFocus(camera.position, look, Math.min(FOCUS_REACH, span / 2), focus);
         fitAround(
           dynamicCamera,
           sun.fromArray(values.sunDir),
           focus,
-          DYNAMIC_SIZE,
+          span,
           DYNAMIC_TEXELS,
           DYNAMIC_DEPTH,
         );
         drawShadow(scene, dynamicCamera, dynamicTarget);
         writeMatrix(values.dynamicMatrix, shadowMatrix(dynamicCamera, matrix));
-        values.shadow[1] = (DYNAMIC_SIZE / DYNAMIC_TEXELS) * 1.6;
+        values.shadow[1] = (span / DYNAMIC_TEXELS) * 1.6;
       }
 
       const auto = scene.matrixWorldAutoUpdate;
