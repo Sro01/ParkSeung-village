@@ -26,6 +26,8 @@ float psvBlink( float phase, float seconds ) {
 
 /** 나뭇잎이 바람에 흔들리는 소품 재질. 땅에서 1m까지는 움직이지 않는다 */
 export class LeafMaterial extends MeshLambertMaterial {
+  override defines = { PSV_LEAF: '' };
+
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')

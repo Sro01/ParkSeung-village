@@ -105,6 +105,7 @@ uniform vec3 psvRimDir;
 uniform vec3 psvRim;
 uniform vec3 psvFill;
 uniform vec3 psvFur;
+uniform vec4 psvPeople;
 `;
 
 const LIT = 'defined( LAMBERT ) || defined( STANDARD ) || defined( PHONG ) || defined( TOON )';
@@ -132,6 +133,12 @@ const AMBIENT = /* glsl */ `${AMBIENT_LINE}
   // 땅에 가까울수록 하늘이 덜 보인다: 물체 아래쪽이 조금 가라앉아 땅에 붙어 보인다
   irradiance += psvAmbient( psvN ) * mix( 0.78, 1.0, smoothstep( 0.0, 1.1, psvP.y ) ) + psvLamps( psvP, psvN )
     + psvFill * max( dot( geometryNormal, geometryViewDir ), 0.0 );
+  #ifdef PSV_PERSON
+    irradiance += psvPeople.rgb * ( 0.3 + 0.7 * max( dot( geometryNormal, geometryViewDir ), 0.0 ) );
+  #endif
+  #ifdef PSV_LEAF
+    irradiance += psvSunColor * vec3( 1.0, 1.05, 0.55 ) * psvPeople.w;
+  #endif
 #endif
 `;
 

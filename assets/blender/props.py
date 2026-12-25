@@ -105,10 +105,10 @@ class Part:
                             affect="EDGES", profile=0.5)
         return self._add(tmp, trs(loc, rot), color, smooth)
 
-    def cyl(self, r, h, loc, color, seg=8, r2=None, rot=(0, 0, 0), smooth=True):
+    def cyl(self, r, h, loc, color, seg=8, r2=None, rot=(0, 0, 0), smooth=True, caps=True):
         """loc = 밑면 중심. r2를 주면 윗면 반지름(0이면 원뿔). 옆면만 부드럽게."""
         tmp = bmesh.new()
-        bmesh.ops.create_cone(tmp, cap_ends=True, cap_tris=False, segments=seg, radius1=r,
+        bmesh.ops.create_cone(tmp, cap_ends=caps, cap_tris=False, segments=seg, radius1=r,
                               radius2=r if r2 is None else r2, depth=h,
                               matrix=Matrix.Translation((0, 0, h / 2)))
         tmp.faces.index_update()

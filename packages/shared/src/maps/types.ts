@@ -253,7 +253,13 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   light_star: { w: 2.6, d: 0.6, h: 2.9, walkable: false, label: '전구로 만든 큰 별' },
   light_snowflake: { w: 2.6, d: 0.6, h: 2.9, walkable: false, label: '전구로 만든 큰 눈꽃' },
   light_gift: { w: 1, d: 1, h: 1.2, walkable: false, label: '빛나는 선물 상자' },
-  pond_lights: { w: 13, d: 10, h: 0.5, walkable: true, label: '언 연못 둘레의 낮은 전구' },
+  pond_lights: {
+    w: 13,
+    d: 10,
+    h: 0.5,
+    walkable: true,
+    label: '땅에 꽂아 두른 낮은 전구 고리(연못·눈사람 마당)',
+  },
   xmas_arch: {
     w: 6,
     d: 1,

@@ -29,6 +29,10 @@ export interface Mood {
   rim: { color: string; power: number };
   /** 카메라 쪽에서 오는 약한 빛. 광원을 등진 얼굴과 검은 털에도 형태가 남는다 */
   fill: { color: string; power: number };
+  /** 주민에게만 더하는 약한 채움빛. 광원을 등져도 얼굴이 읽힌다 */
+  people: { color: string; power: number };
+  /** 그늘진 나뭇잎을 뚫고 비치는 햇빛(0~1) */
+  leaf: number;
   /** 검은 씅질이 털에만 더하는 윤곽 밝기 */
   fur: { color: string; power: number };
   fog: { near: number; far: number };
@@ -69,6 +73,8 @@ const DAY: Mood = {
   bounce: { color: '#c9bd98', power: 1.45 },
   rim: { color: '#d6e6ff', power: 0.55 },
   fill: { color: '#fff4e2', power: 0.5 },
+  people: { color: '#fff1de', power: 0.4 },
+  leaf: 0.22,
   fur: { color: '#b4ccff', power: 0.16 },
   fog: { near: 34, far: 165 },
   air: {
@@ -123,6 +129,7 @@ export const ROOM_DARK: Mood = {
   bounce: { ...ROOM.bounce, power: ROOM.bounce.power * 0.34 },
   rim: { ...ROOM.rim, power: ROOM.rim.power * 0.6 },
   fill: { ...ROOM.fill, power: 0.25 },
+  people: { ...ROOM.people, power: 0.5 },
   fur: { ...ROOM.fur, power: 0.2 },
 };
 
@@ -133,6 +140,8 @@ const SNOW_NIGHT: Mood = {
   bounce: { color: '#5c6fb4', power: 0.95 },
   rim: { color: '#b4ccff', power: 1.15 },
   fill: { color: '#c3d2ff', power: 0.95 },
+  people: { color: '#ffe6cc', power: 1.5 },
+  leaf: 0,
   fur: { color: '#a9c6ff', power: 0.15 },
   fog: { near: 38, far: 150 },
   air: {
