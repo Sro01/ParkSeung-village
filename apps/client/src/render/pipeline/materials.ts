@@ -44,9 +44,27 @@ export class LeafMaterial extends MeshLambertMaterial {
   }
 }
 
+/** 카메라 바로 앞의 전구는 제 가운데로 오므라들어 사라진다(center = 전구 가운데, 정점마다) */
+function shrinkNear(shader: WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec3 center;')
+    .replace(
+      '#include <project_vertex>',
+      /* glsl */ `
+      vec4 psvMid = vec4( center, 1.0 );
+      #ifdef USE_INSTANCING
+        psvMid = instanceMatrix * psvMid;
+      #endif
+      psvMid = modelViewMatrix * psvMid;
+      transformed = mix( center, transformed, smoothstep( 1.6, 3.2, - psvMid.z ) );
+      #include <project_vertex>`,
+    );
+}
+
 /** `_glow`: 버텍스 컬러를 빛 없이 그대로 낸다(안개만 받는다) */
 export class GlowMaterial extends MeshBasicMaterial {
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
+    shrinkNear(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec4 psvWorld;')
       .replace(
@@ -59,20 +77,7 @@ export class GlowMaterial extends MeshBasicMaterial {
 /** `_twinkle`: 버텍스 컬러의 알파를 투명도가 아니라 깜빡임 위상으로 읽는다 */
 export class TwinkleMaterial extends MeshBasicMaterial {
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
-    // 카메라 바로 앞의 전구는 제 가운데로 오므라들어 사라진다(center = 전구 가운데, 정점마다)
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 center;')
-      .replace(
-        '#include <project_vertex>',
-        /* glsl */ `
-        vec4 psvMid = vec4( center, 1.0 );
-        #ifdef USE_INSTANCING
-          psvMid = instanceMatrix * psvMid;
-        #endif
-        psvMid = modelViewMatrix * psvMid;
-        transformed = mix( center, transformed, smoothstep( 1.6, 3.2, - psvMid.z ) );
-        #include <project_vertex>`,
-      );
+    shrinkNear(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform vec4 psvWorld;\n${BLINK}`)
       .replace(

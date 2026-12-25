@@ -38,11 +38,15 @@ function islands(
   return find;
 }
 
-/** 정점마다 자기가 속한 전구의 가운데(xyz). unit = 같은 자리로 볼 거리 */
+/**
+ * 정점마다 자기가 속한 전구의 가운데(xyz). unit = 같은 자리로 볼 거리.
+ * 가운데에서 largest보다 먼 정점이 있는 덩어리(창문·간판)는 오므라들지 않게 정점 자리를 그대로 준다
+ */
 export function islandCenters(
   pos: ArrayLike<number>,
   index: ArrayLike<number>,
   unit = 0.002,
+  largest = Infinity,
 ): Float32Array {
   const n = pos.length / 3;
   const find = islands(pos, index, unit);
@@ -54,10 +58,15 @@ export function islandCenters(
     sums.set(find(i), s);
   }
   const out = new Float32Array(n * 3);
+  const large = new Set<number>();
   for (let i = 0; i < n; i++) {
     const [x, y, z, count] = sums.get(find(i)) ?? [0, 0, 0, 1];
     out.set([x / count, y / count, z / count], i * 3);
+    const away = [0, 1, 2].map((k) => (pos[i * 3 + k] ?? 0) - (out[i * 3 + k] ?? 0));
+    if (Math.hypot(...away) > largest) large.add(find(i));
   }
+  for (let i = 0; i < n; i++)
+    if (large.has(find(i))) for (let k = 0; k < 3; k++) out[i * 3 + k] = pos[i * 3 + k] ?? 0;
   return out;
 }
 

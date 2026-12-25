@@ -70,7 +70,7 @@ const DAY: Mood = {
   rim: { color: '#d6e6ff', power: 0.55 },
   fill: { color: '#fff4e2', power: 0.5 },
   fur: { color: '#b4ccff', power: 0.3 },
-  fog: { near: 28, far: 125 },
+  fog: { near: 34, far: 165 },
   air: {
     zenith: '#3f9bf0',
     horizon: '#cdeaf8',
@@ -100,6 +100,7 @@ const STUDIO: Mood = {
   fill: { color: '#fff4e6', power: 0.4 },
   fur: { color: '#b4ccff', power: 0.24 },
   air: { ...DAY.air, clouds: 0.4, glowPower: 0.3 },
+  grade: { exposure: 1.16, saturation: 1.12, knee: 0.74 },
   wind: 0,
 };
 

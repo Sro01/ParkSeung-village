@@ -387,8 +387,8 @@ function mergeLayer(
     'color',
     new BufferAttribute(layer === '_twinkle' ? col : dropAlpha(col), layer === '_twinkle' ? 4 : 3),
   );
-  if (layer === '_twinkle')
-    g.setAttribute('center', new BufferAttribute(islandCenters(pos, index), 3));
+  if (layer !== '_body')
+    g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 0.002, BULB_MAX), 3));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();
   const mesh = new Mesh(g, material);
@@ -397,8 +397,12 @@ function mergeLayer(
   return mesh;
 }
 
+/** 이보다 큰 빛나는 면(m, 가운데에서 끝까지)은 창문·간판이라 가까이 가도 그대로 둔다 */
+const BULB_MAX = 0.3;
+
 /** 전구가 제 가운데로 오므라들 수 있게 가운데 속성을 더한다. 나머지 속성은 glb 원본과 같이 쓴다 */
-function withCenters(source: BufferGeometry): BufferGeometry {
+function withCenters(mesh: Mesh): BufferGeometry {
+  const source = mesh.geometry;
   const p = source.getAttribute('position');
   const pos = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++)
@@ -409,7 +413,8 @@ function withCenters(source: BufferGeometry): BufferGeometry {
     g.setAttribute(name, attribute);
   g.setIndex(source.index);
   // 압축된 좌표는 단위가 m가 아니라 -1~1이라 같은 자리로 볼 거리도 줄인다
-  g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 1e-4), 3));
+  const largest = BULB_MAX / mesh.scale.x;
+  g.setAttribute('center', new BufferAttribute(islandCenters(pos, index, 1e-4, largest), 3));
   g.boundingSphere = source.boundingSphere;
   g.boundingBox = source.boundingBox;
   return g;
@@ -466,7 +471,7 @@ function instanceBodies(
     const layer = layerOf(child);
     if (!layer || (layer !== '_body' && !PROP_FADES[kind])) continue;
     child.updateMatrix();
-    const geometry = layer === '_twinkle' ? withCenters(child.geometry) : child.geometry;
+    const geometry = layer === '_body' ? child.geometry : withCenters(child);
     const im = new InstancedMesh(geometry, materials[layer], props.length);
     im.name = `Props_${kind}`;
     props.forEach((prop, i) => {
@@ -707,9 +712,10 @@ export async function buildMap(
     const deco = node.clone();
     for (const child of childMeshes(deco)) {
       const layer = layerOf(child);
-      if (layer) child.material = layers[layer];
-      if (layer === '_twinkle') child.geometry = withCenters(child.geometry);
-      else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
+      if (layer) {
+        child.material = layers[layer];
+        if (layer !== '_body') child.geometry = withCenters(child);
+      } else if (isSignFaceNode(child.name)) child.material = faces.get(child.name);
     }
     deco.position.set(at.x, groundHeight(map, at), at.z);
     deco.visible = false;

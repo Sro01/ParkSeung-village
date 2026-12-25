@@ -197,6 +197,8 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
       const mood = moodIn(scene);
       applyMood(mood);
       values.world[0] = seconds;
+      // 번짐은 같은 자리를 여러 번 덧칠해 가장 비싸다. low에서는 바닥에 구운 빛만 남긴다
+      values.air[0] = level > 0 ? mood.glow.halo : 0;
       for (let i = 0; i < mood.lamps.length && i < MAX_LAMPS; i++) {
         const l = mood.lamps[i];
         if (!l) continue;
