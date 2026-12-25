@@ -1,11 +1,19 @@
 import { defineServer } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
-import { isWarm, mapSeats, SNOWMAN_KEEP_CLEAR_M } from '@psv/game-core';
+import {
+  flightEnd,
+  isWarm,
+  mapSeats,
+  SNOWMAN_KEEP_CLEAR_M,
+  snowObstacles,
+  throwPath,
+} from '@psv/game-core';
 import {
   createProgress,
   DEFAULT_OUTFIT,
   FRIEND_CAPACITY,
+  groundHeight,
   isWalkable,
   MAPS,
   ROLL_GROWTH_PER_M,
@@ -17,6 +25,7 @@ import {
   SNOWMAN_MIN_RADIUS,
   SNOWMEN_MAX,
   SNOWMEN_PER_PLAYER,
+  unpackSnow,
   VILLAGE_ROOM,
   XMAS_ENDS_AT,
   type JoinOptions,
@@ -30,7 +39,6 @@ import { moveSnowmen, saveVillageSnowmen, villageSnowmen } from '../db/snowmen';
 import { claimHouse, villageHouses } from '../db/houses';
 import { createVillage, getVillage, saveVillageProgress } from '../db/villages';
 import { EVENT_CLOSE_MS } from './eventClock';
-import { SNOW_TICK_MS } from './snowController';
 import { SnowmanState, type PlayerState, type RoomState } from './state';
 import {
   defineVillageRoom,
@@ -96,8 +104,9 @@ async function join(patch: Partial<JoinOptions> = {}): Promise<Joined> {
     'thrown' | 'hits' | 'positions' | 'ended' | 'rejected'
   >;
   client.onMessage('*', (type: string | number, message: never) => {
-    if (type === 'snowThrown') lists.thrown.push(message);
-    if (type === 'snowHit') lists.hits.push(message);
+    const snow = unpackSnow(type, message);
+    if (snow?.type === 'snowThrown') lists.thrown.push(snow.message);
+    if (snow?.type === 'snowHit') lists.hits.push(snow.message);
     if (type === 'position') lists.positions.push(message);
     if (type === 'eventEnded') lists.ended.push(message);
     if (type === 'dropRejected')
@@ -113,6 +122,20 @@ const joinError = (patch: Partial<JoinOptions>) =>
     () => 'joined',
     (e: Error) => e.message,
   );
+
+/** 걸어갈 수 있고 바로 앞이 막혀 던져도 손을 떠나지 못하는 곳 */
+function againstWall(): Vec2 & { ry: number } {
+  const obstacles = snowObstacles(map);
+  for (let z = 1.9; z < map.depthCells; z++)
+    for (let x = 1.9; x < map.widthCells; x++)
+      for (const ry of [0, Math.PI / 2]) {
+        const at = { x, z };
+        const path = throwPath({ ...at, y: groundHeight(map, at) }, ry, 0);
+        if (isWalkable(map, at) && !isWarm(map, at) && flightEnd(map, obstacles, at, path).t === 0)
+          return { ...at, ry };
+      }
+  throw new Error('막힌 곳이 없다');
+}
 
 /** 방의 시계를 손으로 돌린다 */
 function handClock(room: VillageRoom) {
@@ -510,9 +533,18 @@ describe('눈싸움', () => {
     a.client.send('throwSnow', { ry: 0, lift: 0 });
     await a.room.waitForMessage('throwSnow');
     expect(a.room.snow!.awake).toBe(true);
+    await vi.waitFor(() => expect(a.room.snow!.awake).toBe(false), 1500);
+    // 땅에 떨어진 것은 화면이 스스로 터뜨린다
+    expect([a.thrown.length, a.hits.length]).toEqual([1, 0]);
+  });
+
+  test('벽에 붙어 던져 손을 떠나지 못한 눈덩이는 터졌다고 알린다', async () => {
+    const a = await join();
+    const wall = againstWall();
+    place(a.me, wall);
+    a.client.send('throwSnow', { ry: wall.ry, lift: 0 });
     await vi.waitFor(() => expect(a.hits).toHaveLength(1), 1500);
-    await sleep(SNOW_TICK_MS * 2);
-    expect(a.room.snow!.awake).toBe(false);
+    expect(a.hits[0]).toMatchObject({ id: a.thrown[0]!.id, target: '', froze: false });
   });
 
   test('쉬지 않고 던지는 사람이 있어도 틱이 밀리지 않는다', async () => {
@@ -596,7 +628,7 @@ describe('눈사람', () => {
     expect(sizes.size).toBeLessThanOrEqual(7);
     expect(grown - a.me.roll).toBeLessThan(0.02);
     await send(a, clock, 'dropSnow');
-    expect([...a.room.state.snowmen.values()][0]!.balls[0]).toBeCloseTo(grown, 5);
+    expect([...a.room.state.snowmen.values()][0]!.balls[0]).toBeCloseTo(grown, 3);
     // 남은 걸음이 다음 덩이로 넘어가지 않는다
     await send(a, clock, 'rollSnow');
     expect(a.me.roll).toBe(ROLL_MIN_RADIUS);

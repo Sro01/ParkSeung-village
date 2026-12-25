@@ -12,6 +12,7 @@ export * from './furniture';
 export * from './homeStyle';
 export * from './houses';
 export * from './snow';
+export * from './snowWire';
 export * from './treats';
 export * from './xmas';
 export * from './progress';

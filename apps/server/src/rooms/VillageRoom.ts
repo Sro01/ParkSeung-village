@@ -25,6 +25,7 @@ import {
   MAPS,
   normalizeCode,
   outfitFitsGender,
+  packSnow,
   PUBLIC_SEATED_MAX_MS,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_EVENT_ENDED,
@@ -506,8 +507,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         send: (publicId, type, message) => {
           this.clients.get(publicId)?.send(type, message);
         },
-        broadcast: (type, message) => {
-          this.broadcast(type, message);
+        broadcast: (message) => {
+          const { type, body } = packSnow(message);
+          this.broadcast(type, body);
         },
       },
       map,
