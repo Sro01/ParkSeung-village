@@ -599,6 +599,9 @@ function markerMaterial(color: string): MeshBasicMaterial {
 
 // ---------- 조립 ----------
 
+/** 맵 짓기를 여러 조각으로 나눠 불러오는 화면과 입력이 오래 멈추지 않게 한다 */
+const breathe = () => new Promise<void>((done) => setTimeout(done));
+
 export async function buildMap(
   engine: Engine,
   map: MapDef,
@@ -624,7 +627,9 @@ export async function buildMap(
   root.name = `Map_${map.id}`;
   // 낮 맵은 번짐이 없어 자리를 찾지 않는다
   const glows = mood.glow.halo > 0 ? mapGlowSpots(gltf, map) : [];
+  await breathe();
   root.add(createSkyDome(), buildGround(map, mood, glows));
+  await breathe();
   markStatic(root);
 
   // 모든 소품 몸통이 같이 쓰는 재질: 흰색 × 버텍스 컬러(Lambert가 폰에서 Standard보다 싸다)
@@ -646,6 +651,7 @@ export async function buildMap(
     const props = layer === '_body' ? batches.merged : [...batches.merged, ...steady];
     const merged = mergeLayer(gltf, map, props, layer, layers[layer]);
     if (merged) root.add(merged);
+    await breathe();
   }
   for (const b of batches.instanced)
     root.add(
@@ -704,6 +710,7 @@ export async function buildMap(
   portalGroup.visible = false;
   root.add(portalGroup);
 
+  await breathe();
   const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => {
     const parent = batches.portal.includes(prop) ? portalGroup : root;
     return { parent, blockers: blockersOf(parent, parts), parts };
