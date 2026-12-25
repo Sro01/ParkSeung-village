@@ -385,7 +385,8 @@ describe('드나들기', () => {
     expect(guest.client.roomId).toBe(street.client.roomId);
     const { door, rotY } = houses[7]!;
     expect(playerOf(guest)).toMatchObject(door);
-    expect(playerOf(guest).ry).toBeCloseTo(rotY, 5);
+    // -π와 π는 같은 방향이다
+    expect(Math.cos(playerOf(guest).ry - rotY)).toBeCloseTo(1, 5);
 
     const nearSpawn = (j: Joined) => {
       const { x, z } = playerOf(j);

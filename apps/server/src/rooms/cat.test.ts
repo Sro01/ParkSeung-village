@@ -26,6 +26,12 @@ import { homeIdOf } from '../homeId';
 import type { RoomState } from './state';
 import { defineVillageRoom, type VillageRoom } from './VillageRoom';
 
+/** 상태의 자리는 1/512m 칸이라 7.2가 딱 떨어지지 않는다 */
+const HOME_DOOR = {
+  x: expect.closeTo(MAPS.myroom.spawn.x, 2) as number,
+  z: expect.closeTo(MAPS.myroom.spawn.z, 2) as number,
+};
+
 let db: Db;
 let colyseus: ColyseusTestServer;
 
@@ -572,10 +578,10 @@ describe('추격', () => {
     me.x = run.x;
     me.z = run.z;
     await send(a, room, 'move', { x: run.x + first, z: run.z, ry: 0 });
-    expect(me.x).toBeCloseTo(run.x + first, 3);
+    expect(me.x).toBeCloseTo(run.x + first, 2);
     clock.advance(500);
     await send(a, room, 'move', { x: run.x + first + second, z: run.z, ry: 0 });
-    expect(me.x).toBeCloseTo(run.x + first, 3);
+    expect(me.x).toBeCloseTo(run.x + first, 2);
   });
 
   test('다른 주민이 북어를 드리면 해제되고 방 전체에 rescued 토스트, 구한 주민에게 grant', async () => {
@@ -670,7 +676,7 @@ describe('추격', () => {
     await send(a, room, 'ignoreDemand');
     clock.tick();
     expect(me).toMatchObject({ chased: true, seat: '' });
-    expect(me.z).toBeCloseTo(stand.z, 3);
+    expect(me.z).toBeCloseTo(stand.z, 2);
     clock.advance(1000);
     await send(a, room, 'seat', { seat: bench.key });
     expect(me.seat).toBe('');
@@ -787,7 +793,7 @@ describe('마이룸 초대', () => {
     await send(owner, room, 'inviteCat', { here: true });
     expect(room.state.catHere).toBe(true);
     expect(room.catTicking).toBe(true);
-    expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
+    expect(room.state.cat).toMatchObject(HOME_DOOR);
     clock.tick();
     clock.tick();
     expect(room.state.cat.targetId).toBe(owner.id);
@@ -886,7 +892,7 @@ test('마이룸 배치가 바뀌어 구석에 갇힌 씅질이는 문 앞으로,
   await send(owner, room, 'endExclusive');
   expect(room.state.cat).toMatchObject({ x: 1.5, z: 1.5 });
   await send(owner, room, 'homeLayout', { layout: walls, style: DEFAULT_HOME_STYLE });
-  expect(room.state.cat).toMatchObject(MAPS.myroom.spawn);
+  expect(room.state.cat).toMatchObject(HOME_DOOR);
 });
 
 describe('마이룸 가구를 함께 쓰기', () => {
@@ -985,7 +991,7 @@ describe('마이룸 가구를 함께 쓰기', () => {
     for (let i = 0; i < 100; i++) clock.tick();
     expect(g.seat).toBe('furn_sofa:0');
     expect(room.state.cat).toMatchObject({ state: 'lapSit', spot: '', targetId: guest.id });
-    expect(room.state.cat.x).toBeCloseTo(7.7, 3);
+    expect(room.state.cat.x).toBeCloseTo(7.7, 2);
     expect(await interact(guest, room, 'napTogether')).toMatchObject({ ok: true });
     expect(g.seat).toBe('');
     for (let i = 0; i < 100; i++) clock.tick();
@@ -1036,7 +1042,7 @@ describe('마이룸 가구를 함께 쓰기', () => {
     await interact(guest, room, 'pat');
     expect(room.state.cat.spot).toBe('');
     await invite(true);
-    expect(room.state.cat).toMatchObject({ ...MAPS.myroom.spawn, spot: '' });
+    expect(room.state.cat).toMatchObject({ ...HOME_DOOR, spot: '' });
 
     Object.assign(g, { x: 3.5, z: 2.5 });
     Object.assign(o, { x: 3.5, z: 3 });

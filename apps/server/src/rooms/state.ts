@@ -1,5 +1,18 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
-import type { HouseResident, Snowman } from '@psv/shared';
+import type { HouseResident, Snowman, Vec2 } from '@psv/shared';
+
+// 걷는 동안 패치마다 가는 값은 2바이트로 싣는다. 형식은 입장할 때 서버가 알려 주므로 옛 클라이언트도 그대로 읽는다.
+// 자리는 1/512m 칸이라 .5·.25 같은 맵 좌표가 어긋나지 않는다(clamp는 65535로 나눠 어긋난다). 방향은 0.006도 칸이다
+export const COORD_LIMIT = 128;
+const coord = () => t.quantized({ min: 0, max: COORD_LIMIT, mode: 'wrap' }).default(0);
+const yaw = () => t.quantized({ min: -Math.PI, max: Math.PI, mode: 'wrap' }).default(0);
+
+/**
+ * 상태에 실리는 칸으로 내린 자리. 그냥 쓰면 반올림돼, 벽에 바짝 붙은 사람이 막힌 맵 칸에 선 것이 된다.
+ * 내리면 늘 제 맵 칸에 남는다
+ */
+export const snapToState = ({ x, z }: Vec2): Vec2 => ({ x: snapDown(x), z: snapDown(z) });
+const snapDown = (v: number) => Math.floor((v * 65_536) / COORD_LIMIT) / (65_536 / COORD_LIMIT);
 
 // 원본 playerId는 비밀(이전 코드 발급 권한)이라 상태에 넣지 않는다. id는 방 안 공개 id(세션 id)다.
 export const PlayerState = schema(
@@ -11,9 +24,9 @@ export const PlayerState = schema(
     outfitBottom: t.string().default(''),
     outfitHat: t.string().default(''),
     level: t.uint8().default(1),
-    x: t.float32().default(0),
-    z: t.float32().default(0),
-    ry: t.float32().default(0),
+    x: coord(),
+    z: coord(),
+    ry: yaw(),
     chased: t.boolean().default(false),
     exclusive: t.string().default(''),
     emote: t.string().default(''),
@@ -41,9 +54,9 @@ export type PlayerState = SchemaType<typeof PlayerState>;
 
 export const CatState = schema(
   {
-    x: t.float32().default(0),
-    z: t.float32().default(0),
-    ry: t.float32().default(0),
+    x: coord(),
+    z: coord(),
+    ry: yaw(),
     state: t.string().default('idle'),
     targetId: t.string().default(''),
     mood: t.string().default('normal'),
