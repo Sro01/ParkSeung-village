@@ -155,7 +155,7 @@ export function createSnowPlay(
   const snowfall = createSnowfall();
   const steps = createFootprints(map);
   const tag = createSnowmanTag(container, camera);
-  root.add(snowfall.points, steps.mesh, puffs.mesh, balls.mesh, snowmen.root, rolls.mesh);
+  root.add(snowfall.points, steps.mesh, puffs.mesh, balls.mesh, snowmen.mesh, rolls.mesh);
 
   const others = new Map<string, Seen>();
   /** 내 눈덩이가 맞을 수 있는 몸(다른 주민과 눈사람) */
@@ -349,7 +349,7 @@ export function createSnowPlay(
         }
       balls.update(dt, now, targets);
       puffs.update(dt);
-      snowmen.update(dt);
+      snowmen.update(dt, self.pose);
 
       pouch = refillPouch(pouch, now);
       sample.balls = pouch.count;
