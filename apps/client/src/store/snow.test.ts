@@ -6,7 +6,12 @@ import { bindSnow, pressRollSnow, setSnow } from './snow';
 
 const notify = vi.fn();
 const send = vi.fn();
-const scene = { throwSnow: vi.fn(), previewSnowman: vi.fn() };
+const scene = {
+  throwSnow: vi.fn(),
+  aimSnow: vi.fn(),
+  endAim: vi.fn(),
+  previewSnowman: vi.fn(),
+};
 let reject: ((m: ServerMessages['dropRejected']) => void) | null;
 let unbind: () => void;
 

@@ -38,35 +38,32 @@ export interface SnowTarget extends Vec2 {
   y1: number;
 }
 
-type Range = readonly [number, number];
-const NEVER: Range = [1, 0];
+// 조준선이 매 프레임 같은 판정을 하므로 객체를 만들지 않고 여기에 좁혀 간다: 선분(0~1)에서 겹치는 구간
+let start = 0;
+let end = 1;
 
-/** 선분(0~1)에서 한 축의 값이 lo~hi 안에 있는 구간 */
-function within(from: number, to: number, lo: number, hi: number): Range {
+/** 구간을 한 축의 값이 lo~hi 안에 있는 곳으로 좁힌다. 남는 곳이 없으면 false */
+function clip(from: number, to: number, lo: number, hi: number): boolean {
   const d = to - from;
   // 칸 경계를 따라 곧게 던져도 이웃한 벽 사이로 새지 않게, 경계는 cellOf처럼 뒤 칸의 것이다
-  if (d === 0) return from >= lo && from < hi ? [0, 1] : NEVER;
+  if (d === 0) return from >= lo && from < hi && start < end;
   const a = (lo - from) / d;
   const b = (hi - from) / d;
-  return a < b ? [a, b] : [b, a];
+  start = Math.max(start, Math.min(a, b));
+  end = Math.min(end, Math.max(a, b));
+  return start < end;
 }
 
-/** 모든 구간이 겹치기 시작하는 곳(0~1). 스치기만 하면 null */
-function firstOverlap(...ranges: readonly Range[]): number | null {
-  const start = Math.max(0, ...ranges.map((r) => r[0]));
-  const end = Math.min(1, ...ranges.map((r) => r[1]));
-  return start < end ? start : null;
-}
-
+/** 선분에서 처음 부딪히는 곳(0~1). 스치기만 하면 null */
 function hitObstacle(a: Point3, b: Point3, o: SnowObstacle): number | null {
   // 던질 때마다 맵의 소품 수백 개를 훑으니 멀리 있는 것은 먼저 거른다
   if (Math.max(a.x, b.x) < o.x0 || Math.min(a.x, b.x) > o.x1) return null;
   if (Math.max(a.z, b.z) < o.z0 || Math.min(a.z, b.z) > o.z1) return null;
-  return firstOverlap(
-    within(a.x, b.x, o.x0, o.x1),
-    within(a.z, b.z, o.z0, o.z1),
-    within(a.y, b.y, o.y0, o.y1),
-  );
+  start = 0;
+  end = 1;
+  return clip(a.x, b.x, o.x0, o.x1) && clip(a.z, b.z, o.z0, o.z1) && clip(a.y, b.y, o.y0, o.y1)
+    ? start
+    : null;
 }
 
 function hitTarget(a: Point3, b: Point3, t: SnowTarget): number | null {
@@ -79,7 +76,9 @@ function hitTarget(a: Point3, b: Point3, t: SnowTarget): number | null {
   const root = qb * qb - qa * (ox * ox + oz * oz - t.r * t.r);
   if (qa === 0 || root <= 0) return null;
   const half = Math.sqrt(root);
-  return firstOverlap([(-qb - half) / qa, (-qb + half) / qa], within(a.y, b.y, t.y0, t.y1));
+  start = Math.max(0, (-qb - half) / qa);
+  end = Math.min(1, (-qb + half) / qa);
+  return clip(a.y, b.y, t.y0, t.y1) ? start : null;
 }
 
 /** 맵에서 눈덩이를 막는 것들. 맵은 바뀌지 않으므로 한 번 만들어 들고 쓴다 */
@@ -112,8 +111,26 @@ export interface FlightEnd {
   at: Point3;
 }
 
+const segA: Point3 = { x: 0, y: 0, z: 0 };
+const segB: Point3 = { x: 0, y: 0, z: 0 };
+
+function firstObstacle(obstacles: readonly SnowObstacle[], a: Point3, b: Point3): number {
+  let first = Infinity;
+  for (const o of obstacles) {
+    const s = hitObstacle(a, b, o);
+    if (s !== null && s < first) first = s;
+  }
+  return first;
+}
+
+function mix(a: Point3, b: Point3, s: number, out: Point3): void {
+  out.x = a.x + (b.x - a.x) * s;
+  out.y = a.y + (b.y - a.y) * s;
+  out.z = a.z + (b.z - a.z) * s;
+}
+
 /**
- * 사람과 눈사람이 없을 때 눈덩이가 터지는 곳: 소품·벽·바닥·맵 가장자리.
+ * 사람과 눈사람이 없을 때 눈덩이가 터지는 곳(소품·벽·바닥·맵 가장자리)을 out에 쓴다.
  * 몸(body)과 손 사이에 벽이 있으면 t = 0이다(벽에 붙어 서서 너머로 던지지 못한다)
  */
 export function flightEnd(
@@ -121,63 +138,73 @@ export function flightEnd(
   obstacles: readonly SnowObstacle[],
   body: Vec2,
   path: SnowballPath,
+  out: FlightEnd = { t: 0, at: { x: 0, y: 0, z: 0 } },
 ): FlightEnd {
-  const blockedAt = (a: Point3, b: Point3): number | null => {
-    let first: number | null = null;
-    for (const o of obstacles) {
-      const s = hitObstacle(a, b, o);
-      if (s !== null && (first === null || s < first)) first = s;
-    }
-    return first;
-  };
-  const mix = (a: Point3, b: Point3, s: number): Point3 => ({
-    x: a.x + (b.x - a.x) * s,
-    y: a.y + (b.y - a.y) * s,
-    z: a.z + (b.z - a.z) * s,
-  });
-
-  const hand = { x: path.x, y: path.y, z: path.z };
-  const shoulder = { ...body, y: path.y };
-  const arm = blockedAt(shoulder, hand);
-  if (arm !== null) return { t: 0, at: mix(shoulder, hand, arm) };
-
-  let a: Point3 = hand;
+  segA.x = body.x;
+  segA.y = path.y;
+  segA.z = body.z;
+  snowballAt(path, 0, segB);
+  const arm = firstObstacle(obstacles, segA, segB);
+  if (arm <= 1) {
+    out.t = 0;
+    mix(segA, segB, arm, out.at);
+    return out;
+  }
   for (let step = 1; ; step++) {
     const t = step * STEP_SEC;
-    const b = snowballAt(path, t, { x: 0, y: 0, z: 0 });
-    const ground = groundHeight(map, b);
-    const stops = [blockedAt(a, b)];
-    if (b.y <= ground) stops.push(a.y <= ground ? 0 : (a.y - ground) / (a.y - b.y));
-    const { cx, cz } = cellOf(map, b);
-    if (cx < 0 || cz < 0 || cx >= map.widthCells || cz >= map.depthCells) stops.push(1);
-    const first = Math.min(...stops.filter((s) => s !== null));
-    if (first <= 1) return { t: t - STEP_SEC + first * STEP_SEC, at: mix(a, b, first) };
-    a = b;
+    snowballAt(path, t - STEP_SEC, segA);
+    snowballAt(path, t, segB);
+    let first = firstObstacle(obstacles, segA, segB);
+    const ground = groundHeight(map, segB);
+    if (segB.y <= ground)
+      first = Math.min(first, segA.y <= ground ? 0 : (segA.y - ground) / (segA.y - segB.y));
+    const { cx, cz } = cellOf(map, segB);
+    if (cx < 0 || cz < 0 || cx >= map.widthCells || cz >= map.depthCells)
+      first = Math.min(first, 1);
+    if (first > 1) continue;
+    out.t = t - STEP_SEC + first * STEP_SEC;
+    mix(segA, segB, first, out.at);
+    return out;
   }
 }
 
-/** 던진 지 t0~t1초 사이에 처음 맞는 대상 */
+/** 던진 지 t0~t1초 사이에 처음 맞는 대상. 맞은 곳은 at에 쓴다 */
+export function snowTargetHit<T extends SnowTarget>(
+  path: SnowballPath,
+  t0: number,
+  t1: number,
+  targets: readonly T[],
+  at: Point3,
+): T | null {
+  for (let from = t0; from < t1; from += STEP_SEC) {
+    const to = Math.min(t1, from + STEP_SEC);
+    snowballAt(path, from, segA);
+    snowballAt(path, to, segB);
+    let best: T | null = null;
+    let bestS = Infinity;
+    for (const target of targets) {
+      const s = hitTarget(segA, segB, target);
+      if (s === null || s >= bestS) continue;
+      best = target;
+      bestS = s;
+    }
+    if (!best) continue;
+    snowballAt(path, from + (to - from) * bestS, at);
+    return best;
+  }
+  return null;
+}
+
+/** 던진 지 t0~t1초 사이에 처음 맞는 대상과 맞은 곳 */
 export function firstSnowTarget<T extends SnowTarget>(
   path: SnowballPath,
   t0: number,
   t1: number,
   targets: readonly T[],
 ): { target: T; at: Point3 } | null {
-  for (let from = t0; from < t1; from += STEP_SEC) {
-    const to = Math.min(t1, from + STEP_SEC);
-    const a = snowballAt(path, from, { x: 0, y: 0, z: 0 });
-    const b = snowballAt(path, to, { x: 0, y: 0, z: 0 });
-    let best: { target: T; s: number } | null = null;
-    for (const target of targets) {
-      const s = hitTarget(a, b, target);
-      if (s !== null && (best === null || s < best.s)) best = { target, s };
-    }
-    if (best) {
-      const t = from + (to - from) * best.s;
-      return { target: best.target, at: snowballAt(path, t, { x: 0, y: 0, z: 0 }) };
-    }
-  }
-  return null;
+  const at = { x: 0, y: 0, z: 0 };
+  const target = snowTargetHit(path, t0, t1, targets, at);
+  return target && { target, at };
 }
 
 /** 따뜻한 자리(모닥불 둘레) 안인지 */

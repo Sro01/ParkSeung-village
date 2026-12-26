@@ -10,7 +10,7 @@ import {
 } from '@psv/shared';
 import { describe, expect, test, vi } from 'vitest';
 import type { SnowPuffs } from './snowPuffs';
-import { createSnowballs, type Snowballs } from './snowballs';
+import { BALL_PARTS, createSnowballs, type Snowballs } from './snowballs';
 
 const map = MAPS.xmas;
 const obstacles = snowObstacles(map);
@@ -20,11 +20,11 @@ function setup() {
   const bursts = vi.fn<(at: Vec2) => void>();
   const puff = vi.fn();
   const puffs = { burst: puff } as unknown as SnowPuffs;
-  return { balls: createSnowballs(map, puffs, bursts), bursts, puff };
+  return { balls: createSnowballs(map, obstacles, puffs, bursts), bursts, puff };
 }
 
 /** 화면에 보이는 눈덩이 수 */
-const shown = ({ mesh }: Snowballs) => (mesh.visible ? mesh.count : 0);
+const shown = ({ mesh }: Snowballs) => (mesh.visible ? mesh.count / BALL_PARTS : 0);
 
 const pathFrom = (at: Vec2, ry: number, lift: number) =>
   throwPath({ ...at, y: groundHeight(map, at) }, ry, lift);
@@ -160,4 +160,21 @@ describe('탭을 가렸다가 돌아왔을 때', () => {
     balls.hit({ id: 9_999, x: 1, y: 1, z: 1, target: 'other', froze: false });
     expect([bursts.mock.calls.length, shown(balls)]).toEqual([1, flying + 1]);
   });
+});
+
+test('같은 자리를 돌려쓴 눈덩이도 앞서 날던 것의 상태를 물려받지 않는다', () => {
+  const { balls, bursts } = setup();
+  const [a, b] = longThrows(2) as [
+    ReturnType<typeof longThrows>[0],
+    ReturnType<typeof longThrows>[0],
+  ];
+  let now = 0;
+  for (let id = 1; id <= 300; id++, now += 3_000) {
+    const { path, sec } = id % 2 ? a! : b!;
+    balls.thrown({ id, from: 'other', ...path }, false, now);
+    balls.update(FRAME_MS, now + 100, []);
+    expect(shown(balls)).toBe(1);
+    balls.update(FRAME_MS, now + sec * 1000 + 1, []);
+    expect([shown(balls), bursts.mock.calls.length]).toEqual([0, id]);
+  }
 });

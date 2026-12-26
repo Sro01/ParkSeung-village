@@ -202,6 +202,8 @@ describe('처음 안내 말풍선', () => {
     tap();
     expect(shown()).toBe(textOf('snowFight'));
     tap();
+    expect(shown()).toBe(textOf('snowAim'));
+    tap();
     expect(shown()).toBe(textOf('snowman'));
     tap();
     expect(shown()).toBeNull();

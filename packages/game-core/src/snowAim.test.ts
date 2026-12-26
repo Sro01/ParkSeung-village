@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { AIM_RANGE_M, aimSnowball, FREE_LIFT, type AimTarget } from './snowAim';
+import {
+  AIM_RANGE_M,
+  aimSnowball,
+  DRAG_FAR_M,
+  DRAG_NEAR_M,
+  dragLift,
+  FREE_LIFT,
+  type AimTarget,
+} from './snowAim';
 import { snowballAt, throwPath, type SnowballPath } from './snow';
 import { firstSnowTarget, SNOW_BODY_HEIGHT, SNOW_BODY_RADIUS } from './snowFight';
 
@@ -45,15 +53,15 @@ test('옆으로 걷는 사람은 앞질러 맞힌다', () => {
   expect(hits(at(0, 9, { vx: -2 }))).toBe(true);
 });
 
-test('바라보는 쪽 ±35°, 14m 안의 사람만 겨누고, 없으면 바라보는 쪽으로 던진다', () => {
+test('앞쪽 ±50°, 14m 안의 사람만 겨누고, 없으면 앞쪽으로 던진다', () => {
   const free = { target: null, ry: 0.4, lift: FREE_LIFT };
   expect(aimSnowball(me, 0.4, [], open)).toEqual(free);
   expect(aimSnowball(me, 0.4, [at(0, AIM_RANGE_M + 0.1), at(0, -3)], open)).toEqual(free);
   const deg = (a: number) =>
     at(Math.sin((a * Math.PI) / 180) * 5, Math.cos((a * Math.PI) / 180) * 5);
-  const inside = deg(34);
+  const inside = deg(49);
   expect(aimSnowball(me, 0, [inside], open).target).toBe(inside);
-  expect(aimSnowball(me, 0, [deg(36)], open).target).toBeNull();
+  expect(aimSnowball(me, 0, [deg(51)], open).target).toBeNull();
   // 등 뒤(±π)를 넘어가도 각도를 바르게 잰다
   const behind = at(-0.3, -5);
   expect(aimSnowball(me, Math.PI - 0.05, [behind], open).target).toBe(behind);
@@ -68,4 +76,28 @@ test('정면에 가깝고 가까운 사람을 고르고, 벽 뒤 사람은 건�
   const near = at(1.5, 4);
   expect(aimSnowball(me, 0, [front, near], wallAtFive).target).toBe(near);
   expect(aimSnowball(me, 0, [front], wallAtFive).target).toBeNull();
+});
+
+test('겨누던 사람은 비슷한 사람이 끼어들어도 그대로고, 확실히 나은 사람이 오면 넘어간다', () => {
+  const a = at(1, 7);
+  const b = at(-0.9, 6.9);
+  const pick = (held: AimTarget | null, ...all: AimTarget[]) =>
+    aimSnowball(me, 0, all, open, held).target;
+  expect(pick(null, a, b)).toBe(b);
+  expect(pick(a, a, b)).toBe(a);
+  expect(pick(a, a, at(0, 3))).not.toBe(a);
+  // 범위 끝을 넘나들어도 깜빡이지 않는다
+  const edge = at(0, AIM_RANGE_M + 0.5);
+  expect([pick(null, edge), pick(edge, edge)]).toEqual([null, edge]);
+});
+
+test('끈 세기만큼 떨어진 땅에 닿는다: 발치부터 최대 거리까지', () => {
+  for (const power of [0, 0.1, 0.3, 0.5, 0.8, 1]) {
+    const path = throwPath(me, 0, dragLift(power));
+    let t = 0;
+    while (snowballAt(path, t, { ...me }).y > 0) t += 0.001;
+    const want = DRAG_NEAR_M + (DRAG_FAR_M - DRAG_NEAR_M) * power;
+    expect(snowballAt(path, t, { ...me }).z).toBeCloseTo(want, 1);
+  }
+  expect([dragLift(-1), dragLift(9)]).toEqual([dragLift(0), dragLift(1)]);
 });

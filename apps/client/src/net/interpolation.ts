@@ -110,8 +110,8 @@ function samePose(a: Pose, b: Pose): boolean {
 }
 
 export interface MoveThrottle {
-  /** 매 프레임 불러도 된다. 간격이 지났고 마지막으로 보낸 값과 다를 때만 send */
-  update(pose: Pose, nowMs: number): void;
+  /** 매 프레임 불러도 된다. 간격이 지났고 마지막으로 보낸 값과 다를 때만 send. urgent면 간격을 기다리지 않는다 */
+  update(pose: Pose, nowMs: number, urgent?: boolean): void;
   /** 서버가 정한 위치(입장·이동 거부)를 마지막으로 보낸 값으로 삼는다 */
   reset(pose: Pose): void;
 }
@@ -123,9 +123,9 @@ export function createMoveThrottle(
   let lastSent: Pose | null = null;
   let lastAt = -Infinity;
   return {
-    update(pose, nowMs) {
+    update(pose, nowMs, urgent = false) {
       if (lastSent && samePose(lastSent, pose)) return;
-      if (nowMs - lastAt < intervalMs) return;
+      if (!urgent && nowMs - lastAt < intervalMs) return;
       lastSent = { x: pose.x, z: pose.z, ry: pose.ry };
       lastAt = nowMs;
       send(lastSent);

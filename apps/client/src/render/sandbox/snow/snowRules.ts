@@ -36,6 +36,26 @@ export function takeSnowball(pouch: SnowPouch, nowMs: number): SnowPouch | null 
   return { count: pouch.count - 1, refillAt: pouch.refillAt ?? nowMs + REFILL_MS };
 }
 
+/** 이만큼(px) 끌어야 겨누기 시작한다. 되돌아와 이 안에서 떼면 던지지 않는다 */
+export const DRAG_START_PX = 14;
+/** 이만큼 끌면 가장 멀리 던진다. 버튼에서 화면 아래 끝까지의 거리라 뒤로도 끝까지 던질 수 있다 */
+const DRAG_FULL_PX = 72;
+
+/** 던지기 버튼을 누른 채 끈 방향(화면 오른쪽 +x, 아래 +y, 길이 1)과 세기(0~1) */
+export interface SnowDrag {
+  x: number;
+  y: number;
+  power: number;
+}
+
+/** 누른 곳에서 끈 거리(px) → 겨눔. 아직(또는 되돌아와) 버튼 가운데면 null */
+export function snowDrag(dx: number, dy: number): SnowDrag | null {
+  const px = Math.hypot(dx, dy);
+  if (px <= DRAG_START_PX) return null;
+  const power = Math.min(1, (px - DRAG_START_PX) / (DRAG_FULL_PX - DRAG_START_PX));
+  return { x: dx / px, y: dy / px, power };
+}
+
 /** 몸이 눈사람 겉면에서 떨어져야 하는 거리(m). 둥근 덩이라 발치는 조금 파고들어도 된다 */
 const bodyGap = (snowman: Snowman) => (snowman.balls[0] ?? 0) * 0.9 + PLAYER_RADIUS;
 

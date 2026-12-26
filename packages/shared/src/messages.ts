@@ -170,8 +170,8 @@ export const clientMessageSchemas = {
       .min(0)
       .max(MAPS.parkseung.houses.length - 1),
   }),
-  /** 이하 눈 놀이 맵(`MapDef.snow`)에서만. ry = 던지는 방향(라디안), lift = 올려 던지는 정도 */
-  throwSnow: z.object({ ry: z.number().min(-TAU).max(TAU), lift: z.number().min(0).max(1) }),
+  /** 이하 눈 놀이 맵(`MapDef.snow`)에서만. ry = 던지는 방향(라디안), lift = 올려(+)·내려(-) 던지는 정도. 빠르기는 고정이라 싣지 않는다 */
+  throwSnow: z.object({ ry: z.number().min(-TAU).max(TAU), lift: z.number().min(-1).max(1) }),
   /** 눈덩이를 굴리기 시작한다. 크기는 서버가 걸은 거리로 정한다(`PlayerState.roll`) */
   rollSnow: noBody,
   /** 굴리던 눈덩이를 앞에 놓는다. 손 닿는 곳에 덜 쌓인 눈사람이 있으면 그 위에 쌓는다 */
