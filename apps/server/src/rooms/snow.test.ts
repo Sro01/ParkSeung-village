@@ -2,8 +2,11 @@ import { defineServer } from '@colyseus/core';
 import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import {
+  aimSnowball,
   flightEnd,
   isWarm,
+  JUMP_MS,
+  jumpHeight,
   mapSeats,
   SNOWMAN_KEEP_CLEAR_M,
   snowObstacles,
@@ -380,6 +383,98 @@ describe('눈싸움', () => {
     expect(b.me.snowed).toBe(1);
     clock.skip(SNOW_HIT_WINDOW_MS);
     expect(b.me.snowed).toBe(0);
+  });
+
+  /** 가슴을 겨눈 눈덩이가 뛴 사람을 맞히는지. d = 거리, before = 닿기 몇 ms 전에 뛰었는지(null이면 서 있다) */
+  async function dodger() {
+    const { a, b, clock } = await duel();
+    // 14m 앞까지 막힌 것이 없는 곳
+    const obstacles = snowObstacles(map);
+    const shotAt = (at: Vec2, ry: number, d: number) => {
+      const target = { x: at.x + Math.sin(ry) * d, z: at.z + Math.cos(ry) * d, y: 0, vx: 0, vz: 0 };
+      const { lift } = aimSnowball({ ...at, y: 0 }, ry, [target], () => true);
+      const path = throwPath({ ...at, y: 0 }, ry, lift);
+      return { target, lift, sec: (d - 0.9) / Math.hypot(path.vx, path.vz), path };
+    };
+    const lane = Array.from({ length: map.widthCells * map.depthCells * 8 }, (_, i) => ({
+      at: { x: ((i >> 3) % map.widthCells) + 0.5, z: Math.floor((i >> 3) / map.widthCells) + 0.5 },
+      ry: ((i % 8) * Math.PI) / 4,
+    })).find(({ at, ry }) => {
+      if (!isWalkable(map, at) || isWarm(map, at)) return false;
+      return [6, 14].every((d) => {
+        const { target, path, sec } = shotAt(at, ry, d);
+        const clear = isWalkable(map, target) && !isWarm(map, target);
+        return clear && flightEnd(map, obstacles, at, path).t > sec + 0.07;
+      });
+    })!;
+    const member = b.room.members.get(b.client.sessionId)!;
+    return (d: number, before: number | null, hopping = false, up = 0) => {
+      const { target, lift, sec } = shotAt(lane.at, lane.ry, d);
+      place(a.me, lane.at);
+      place(b.me, { x: target.x, z: target.z });
+      const t0 = a.room.now();
+      member.jumpedAt = before === null ? 0 : t0 + sec * 1000 - before;
+      member.hopping = hopping;
+      const hits = a.me.snowHits;
+      a.room.snow!.throwSnow(a.client.sessionId, a.me, lane.ry, lift + up);
+      // 서버는 50ms마다 본다. 틱이 어긋난 때를 고르게 섞는다
+      clock.skip(((before ?? 0) * 7) % 50);
+      for (let i = 0; i < 40; i++) {
+        const { jumpedAt } = member;
+        // 쉬지 않고 뛰는 사람
+        if (hopping && a.room.now() - jumpedAt >= JUMP_MS) member.jumpedAt = jumpedAt + JUMP_MS;
+        clock.skip(50);
+      }
+      const hit = a.me.snowHits > hits;
+      a.room.snow!.dry(b.client.sessionId);
+      clock.skip(SNOW_FREEZE_MS + SNOW_IMMUNE_MS);
+      return hit;
+    };
+  }
+
+  test('뛰어서 발밑으로 흘려보낼 수 있는 시간이 0.2~0.45초고, 높이 던진 것은 뛰어도 맞는다', async () => {
+    const hits = await dodger();
+    for (const d of [6, 14]) {
+      expect(hits(d, null)).toBe(true);
+      const dodged: number[] = [];
+      for (let before = -100; before <= 700; before += 10)
+        if (!hits(d, before)) dodged.push(before);
+      expect(dodged.length * 10).toBeGreaterThanOrEqual(200);
+      expect(dodged.length * 10).toBeLessThanOrEqual(450);
+      // 뛰자마자나 내려온 뒤에는 맞는다
+      expect(hits(d, 0)).toBe(true);
+      expect(hits(d, JUMP_MS)).toBe(true);
+    }
+    // 머리 위로 뛴 높이까지 몸이다
+    expect(hits(6, 300, false, 0.2)).toBe(true);
+    expect(hits(6, null, false, 0.2)).toBe(false);
+  });
+
+  test('쉬지 않고 뛰어도 던진 것의 절반은 맞는다', async () => {
+    const hits = await dodger();
+    for (const d of [6, 14]) {
+      const phases = Array.from({ length: 60 }, (_, i) => i * 10);
+      const rate = phases.filter((ms) => hits(d, ms, true)).length / phases.length;
+      expect(rate).toBeGreaterThan(0.5);
+    }
+  });
+
+  test('뛰면서 던지면 손 높이만큼 높은 데서 나가고, 이어 뛰면 이어 뛴 것으로 센다', async () => {
+    const { a, clock } = await duel();
+    const member = a.room.members.get(a.client.sessionId)!;
+    await send(a, clock, 'jump');
+    expect(member.hopping).toBe(false);
+    clock.skip(200);
+    a.room.snow!.throwSnow(a.client.sessionId, a.me, 0, 0);
+    await vi.waitFor(() => expect(a.thrown).toHaveLength(1));
+    const ground = throwPath({ ...FIELD, y: groundHeight(map, FIELD) }, 0, 0).y;
+    expect(a.thrown[0]!.y).toBeCloseTo(ground + jumpHeight(200), 2);
+    clock.skip(JUMP_MS - 200);
+    a.client.send('jump');
+    await a.room.waitForMessage('jump');
+    expect(member.hopping).toBe(true);
+    await send(a, clock, 'jump');
+    expect(member.hopping).toBe(false);
   });
 
   test('언 동안에는 씅질이를 만지거나 데려갈 수 없고, 눈사람도 간식도 만질 수 없다', async () => {

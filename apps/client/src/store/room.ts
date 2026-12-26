@@ -37,7 +37,7 @@ import {
 import type { Destination } from './home';
 import { bindHouse, useHouseStore } from './house';
 import { chatEl, drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
-import { usePrefsStore } from './prefs';
+import { toggleView, usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
 import { useSessionStore } from './session';
@@ -167,6 +167,8 @@ function openSandbox(h: RoomHandle): void {
         revealPhase: (phase, canSkip) =>
           useSandboxHud.setState({ reveal: phase ? { phase, canSkip } : null }),
         loadCameraDistance: () => usePrefsStore.getState().cameraDistance,
+        isFirstPerson: () => usePrefsStore.getState().firstPerson,
+        toggleView,
         saveCameraDistance: (d) => usePrefsStore.getState().set('cameraDistance', d),
         selectFurniture,
         placeFurniture: placeAt,

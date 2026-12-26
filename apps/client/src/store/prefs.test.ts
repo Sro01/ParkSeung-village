@@ -10,6 +10,7 @@ const DEFAULTS = {
   showFps: true,
   quality: 'auto',
   cameraDistance: 6.5,
+  firstPerson: false,
   recentHideSpots: [],
   seenHints: [],
 };
@@ -19,6 +20,7 @@ function values(s: {
   showFps: boolean;
   quality: string;
   cameraDistance: number;
+  firstPerson: boolean;
   recentHideSpots: number[];
   seenHints: string[];
 }) {
@@ -27,6 +29,7 @@ function values(s: {
     showFps: s.showFps,
     quality: s.quality,
     cameraDistance: s.cameraDistance,
+    firstPerson: s.firstPerson,
     recentHideSpots: s.recentHideSpots,
     seenHints: s.seenHints,
   };
@@ -46,6 +49,7 @@ describe('usePrefsStore', () => {
     first.usePrefsStore.getState().set('showFps', false);
     first.usePrefsStore.getState().set('quality', 'low');
     first.usePrefsStore.getState().set('cameraDistance', 9);
+    first.toggleView();
     first.usePrefsStore.getState().set('recentHideSpots', [3, 1]);
     first.usePrefsStore.getState().set('seenHints', ['statue']);
     expect(JSON.parse(localStorage.getItem('psv.prefs.v1') ?? '{}')).toEqual({
@@ -53,6 +57,7 @@ describe('usePrefsStore', () => {
       showFps: false,
       quality: 'low',
       cameraDistance: 9,
+      firstPerson: true,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
     });
@@ -62,6 +67,7 @@ describe('usePrefsStore', () => {
       showFps: false,
       quality: 'low',
       cameraDistance: 9,
+      firstPerson: true,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
     });
@@ -84,6 +90,7 @@ describe('usePrefsStore', () => {
     '{"cameraDistance":null,"recentHideSpots":[-1]}',
     '{"seenHints":"statue"}',
     '{"showFps":1}',
+    '{"firstPerson":"yes"}',
     '{"quality":"bare"}',
     '{"seenHints":["statue",1]}',
   ])('손상된 값(%s)은 기본값으로 읽는다', async (raw) => {

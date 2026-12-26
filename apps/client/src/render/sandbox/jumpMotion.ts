@@ -8,6 +8,8 @@ const TUCK_AT = 0.7;
 /** 뛰는 주민의 자세(ResidentView.setJump) */
 export interface JumpPose {
   readonly airborne: boolean;
+  /** 땅에서 뜬 높이(m) */
+  readonly height: number;
   /** 다리를 접은 정도 0~1 */
   readonly tuck: number;
   /** 닿고 나서 웅크린 정도 0~1 */
@@ -15,8 +17,6 @@ export interface JumpPose {
 }
 
 export interface JumpMotion extends JumpPose {
-  /** 땅에서 뜬 높이(m) */
-  readonly height: number;
   /** 내가 눌렀다. 지금 뛰어오르면 true */
   press(): boolean;
   /** 남이 뛰었다. 보간된 위치에 맞춰 delayMs 뒤에 뛴다 */

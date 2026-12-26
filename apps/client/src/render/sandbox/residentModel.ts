@@ -332,16 +332,25 @@ function uncovered(t: ResidentTemplate, name: string, p: PartData, look: OutfitL
   return keepUsed({ ...p, index: Uint32Array.from(index) });
 }
 
-/** 보이는 파츠를 합친 지오메트리. 옷 색은 버텍스 컬러로 굽는다(주민마다 하나) */
+/** 오른팔과 소매만 합친 휴지 자세의 지오메트리(뼈 없이 쓴다) */
+export function armGeometry(t: ResidentTemplate, look: OutfitLook): BufferGeometry {
+  const g = buildResidentGeometry(t, look, 'near', /^(Arm|Sleeve|SleeveShort)R$/);
+  g.deleteAttribute('skinIndex');
+  g.deleteAttribute('skinWeight');
+  return g;
+}
+
+/** 보이는 파츠를 합친 지오메트리(only를 주면 이름이 맞는 것만). 옷 색은 버텍스 컬러로 굽는다(주민마다 하나) */
 export function buildResidentGeometry(
   t: ResidentTemplate,
   look: OutfitLook,
   detail: ResidentDetail = 'near',
+  only?: RegExp,
 ): BufferGeometry {
   const parts: PartData[] = [];
   for (const name of visibleParts(look)) {
     const part = t.parts.get(name);
-    if (!part || (detail === 'shadow' && name === 'Face')) continue;
+    if (!part || (detail === 'shadow' && name === 'Face') || only?.test(name) === false) continue;
     parts.push(uncovered(t, name, detail === 'near' ? part : foldBevels(name, part), look));
   }
   const vcount = parts.reduce((s, p) => s + p.pos.length / 3, 0);

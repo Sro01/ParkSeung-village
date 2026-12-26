@@ -15,6 +15,18 @@ export function jumpHeight(ms: number): number {
   return JUMP_HEIGHT * (1 - fromTop * fromTop);
 }
 
+// 뛰었다는 소식이 늦게 닿은 만큼 봐 주는 시간. 내 화면에서 넘은 눈덩이에 맞지 않게 한다
+const JUMP_GRACE_MS = 100;
+
+/**
+ * 서버가 눈덩이를 피했는지 볼 때의 높이. 오르는 동안만 조금 앞선 때로 본다.
+ * 쉬지 않고 이어 뛴 것(hopping)은 때를 골라 피한 것이 아니라 봐 주지 않는다: 계속 뛰기만 해도 안 맞게 된다
+ */
+export function judgedJumpHeight(ms: number, hopping: boolean): number {
+  if (hopping || ms < 0 || ms >= RISE_MS) return jumpHeight(ms);
+  return jumpHeight(Math.min(RISE_MS, ms + JUMP_GRACE_MS));
+}
+
 export interface Jump {
   /** 뛴 뒤 지난 시간. 땅에 있으면 null */
   ms: number | null;

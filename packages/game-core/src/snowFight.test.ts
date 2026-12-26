@@ -18,8 +18,12 @@ import {
   isFrozen,
   isWarm,
   nextBodyChange,
+  sightHit,
+  SNOW_BODY_HEIGHT,
   snowObstacles,
   snowOn,
+  standBody,
+  type Sight,
   type SnowBody,
 } from './snowFight';
 
@@ -192,4 +196,32 @@ describe('맞은 몸', () => {
     expect(snowOn(dryBody(hitAt(0, 100)), 200)).toBe(0);
     expect(snowOn(hitBody(dryBody(hitAt(0, 100)), 200)!, 200)).toBe(1);
   });
+});
+
+test('눈에서 본 곳: 가장 가까운 몸·벽·땅이고, 겹쳐 선 몸은 지나친다. 하늘이면 아무것도 없다', () => {
+  const map = field([], [[10, 15]]);
+  const walls = snowObstacles(map);
+  const eye = { x: 10.5, y: 1.55, z: 10 };
+  const out: Sight = { found: false, at: { x: 0, y: 0, z: 0 }, body: null };
+  const body = (z: number) => ({ x: 10.5, z, r: 0.45, y0: 0, y1: 1.8 });
+  const see = (dir: { x: number; y: number; z: number }, bodies = [body(10), body(13)]) =>
+    sightHit(map, walls, bodies, eye, dir, 24, out);
+  expect(see({ x: 0, y: 0, z: 1 }).body?.z).toBe(13);
+  expect(out.at.z).toBeCloseTo(12.55);
+  see({ x: 0, y: 0, z: 1 }, []);
+  expect([out.found, out.body, out.at.z]).toEqual([true, null, 15]);
+  const down = Math.SQRT1_2;
+  see({ x: 0, y: -down, z: down }, []);
+  expect(out.found).toBe(true);
+  expect(out.at.y).toBeCloseTo(0);
+  expect(out.at.z).toBeCloseTo(11.55);
+  expect(see({ x: 0, y: down, z: -down }, []).found).toBe(false);
+});
+
+test('뛴 사람의 몸은 뜬 높이만큼 오르고, 접은 다리만큼 발밑이 더 빈다', () => {
+  const body = { x: 0, z: 0, r: 0.45, y0: 0, y1: 0 };
+  standBody(body, 0.5, 0);
+  expect([body.y0, body.y1]).toEqual([0.5, 0.5 + SNOW_BODY_HEIGHT]);
+  standBody(body, 0.5, 1);
+  expect([body.y0, body.y1]).toEqual([2, 1.5 + SNOW_BODY_HEIGHT]);
 });

@@ -45,6 +45,8 @@ const TRAIL_MS = 90;
 const MINE_COLOR = new Color(0xe6efff);
 const THEIR_COLOR = new Color(0xffd9a8);
 const SHADOW: Tint = [0.04, 0.07, 0.2];
+// 1인칭에서 내 손을 막 떠난 것은 화면을 덮는다. 눈에서 이 거리(m)에 이를 때까지 작게 그린다
+const FULL_SIZE_M = 3;
 // 서버가 받지 않은 던지기(끊김 등)를 잊는 시간
 const UNCLAIMED_MS = 1500;
 // 끝난 지 이보다 오래된 것은 조용히 뺀다. 가린 탭은 화면이 멈춘 채 던지기만 받아, 돌아온 순간 한꺼번에 터진다
@@ -85,8 +87,13 @@ export interface Snowballs {
   /** 서버가 알린 던지기. mine이면 이미 날아가는 내 것과 짝짓는다 */
   thrown(msg: ServerMessages['snowThrown'], mine: boolean, nowMs: number): void;
   hit(msg: ServerMessages['snowHit']): void;
-  /** targets = 내 눈덩이가 맞을 수 있는 화면의 몸(나 빼고) */
-  update(dtMs: number, nowMs: number, targets: readonly SnowTarget[]): void;
+  /** targets = 내 눈덩이가 맞을 수 있는 화면의 몸(나 빼고), eye = 1인칭으로 보는 눈 */
+  update(
+    dtMs: number,
+    nowMs: number,
+    targets: readonly SnowTarget[],
+    eye?: { x: number; y: number; z: number } | null,
+  ): void;
   /** 날아가는 것 바로 아래 땅의 그림자. 어디쯤 날아오는지 가늠하게 한다 */
   drawShadows(marks: SnowMarks): void;
   dispose(): void;
@@ -204,7 +211,7 @@ export function createSnowballs(
         return;
       }
     },
-    update(dtMs, nowMs, targets) {
+    update(dtMs, nowMs, targets, eye = null) {
       nowAt = nowMs;
       sweep(nowMs);
       let n = 0;
@@ -234,7 +241,8 @@ export function createSnowballs(
         for (let k = BALL_PARTS - 1; k >= 0; k--) {
           snowballAt(ball.path, Math.max(0, flown - k * TAIL_SEC), at);
           p.set(at.x, at.y, at.z);
-          scale.setScalar(k === 0 ? 1 : 0.8 * (1 - k / BALL_PARTS));
+          const near = eye && ball.mine ? Math.min(1, p.distanceTo(eye) / FULL_SIZE_M) : 1;
+          scale.setScalar(near * (k === 0 ? 1 : 0.8 * (1 - k / BALL_PARTS)));
           mesh.setMatrixAt(n, m.compose(p, q, scale));
           mesh.setColorAt(n++, color);
         }

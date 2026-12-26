@@ -109,6 +109,7 @@ const SPAWN_TRIES = 20;
 const REACH_SLACK = 0.5;
 // 이어 뛴 두 번이 지연 차이로 붙어서 닿아도 받아 주는 시간
 const JUMP_JITTER_MS = 150;
+const HOP_GAP_MS = 300;
 const HOME_GUEST_CAPACITY = HOME_CAPACITY - 1;
 
 type MessageType = keyof typeof clientMessageSchemas;
@@ -175,6 +176,8 @@ export interface Member {
   budgetAt: number;
   /** 마지막으로 뛰어오른 때(ms). 뜬 높이는 game-core `jumpHeight(지금 - jumpedAt)` */
   jumpedAt: number;
+  /** 앞 점프에서 내리자마자(HOP_GAP_MS 안에) 또 뛴 것인지 */
+  hopping: boolean;
   limits: Record<MessageType, TokenBucket>;
 }
 
@@ -440,6 +443,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     });
     this.handle('jump', (client, member, player, _msg, now) => {
       if (now - member.jumpedAt < JUMP_MS - JUMP_JITTER_MS || !this.canJump(player)) return;
+      member.hopping = now - member.jumpedAt < JUMP_MS + HOP_GAP_MS;
       member.jumpedAt = now;
       this.broadcast('jump', { from: client.sessionId } satisfies ServerMessages['jump'], {
         except: client,
@@ -901,6 +905,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       moveBudget: 0,
       budgetAt: now,
       jumpedAt: 0,
+      hopping: false,
       limits: createLimits(now),
     });
     activeRooms.set(auth.playerId, this);

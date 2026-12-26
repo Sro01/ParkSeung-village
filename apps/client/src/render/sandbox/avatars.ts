@@ -48,6 +48,7 @@ import { createJumpMotion, type JumpMotion, type JumpPose } from './jumpMotion';
 import { createJumpPoser } from './jumpPose';
 import { createCrowd, type Crowd } from './crowd';
 import {
+  armGeometry,
   buildResidentGeometry,
   cloneRig,
   outfitLook,
@@ -468,6 +469,14 @@ export interface ResidentView {
   setJump(pose: JumpPose): void;
   /** 발이 떠 있다 */
   readonly airborne: boolean;
+  /** 땅에서 뜬 높이(m) */
+  readonly jumpHeight: number;
+  /** 몸을 화면에 그릴지. 끄면 그림자만 남는다(1인칭의 내 몸) */
+  showBody(shown: boolean): void;
+  /** 지금 입은 것. 갈아입으면 다른 객체가 된다 */
+  readonly wearing: object;
+  /** 지금 입은 옷의 오른팔만(1인칭의 손). 부른 쪽이 해제한다 */
+  armGeometry(): BufferGeometry;
   bone(name: string): Object3D | undefined;
   /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥) */
   markNode(part: BodyPart): Object3D | undefined;
@@ -517,8 +526,9 @@ export async function createResidentView(
     root.add(mesh);
     mesh.bind(new Skeleton(bones), mesh.matrixWorld);
   }
+  let look = outfitLook(outfit);
   const wear = (next: Outfit) => {
-    const look = outfitLook(next);
+    look = outfitLook(next);
     body?.wear(look);
     if (!mesh) return;
     mesh.geometry.dispose();
@@ -575,7 +585,7 @@ export async function createResidentView(
   const clipForeArm = new Quaternion();
   let throwMs = 0;
   const jumpPoser = createJumpPoser(rig);
-  const jumping = { airborne: false, tuck: 0, crouch: 0 };
+  const jumping = { airborne: false, height: 0, tuck: 0, crouch: 0 };
 
   const fadeFor = (a: ResidentClip, b: ResidentClip) => {
     if (a === 'lie' || b === 'lie') return 0.45;
@@ -685,14 +695,27 @@ export async function createResidentView(
       }
       throwMs = THROW_MS;
     },
-    setJump({ airborne, tuck, crouch }) {
+    setJump({ airborne, height, tuck, crouch }) {
       jumping.airborne = airborne;
+      jumping.height = height;
       jumping.tuck = tuck;
       jumping.crouch = crouch;
     },
     get airborne() {
       return jumping.airborne;
     },
+    get jumpHeight() {
+      return jumping.height;
+    },
+    showBody(shown) {
+      // 그림자는 다른 층으로 그린다(pipeline)
+      if (shown) mesh?.layers.enable(0);
+      else mesh?.layers.disable(0);
+    },
+    get wearing() {
+      return look;
+    },
+    armGeometry: () => armGeometry(template, look),
     bone: (name) => rig.getObjectByName(name),
     markNode: (part) => rig.getObjectByName(MARK_NODES[part]),
     anchor: (kind) => anchors[kind],

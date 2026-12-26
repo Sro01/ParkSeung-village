@@ -52,6 +52,7 @@ import { RevealOverlay } from './RevealOverlay';
 import { SnowControls } from './snow/SnowControls';
 import { SnowmanEditor } from './snow/SnowmanEditor';
 import { TreatControls } from './TreatControls';
+import { ViewToggle } from './ViewToggle';
 import { VillageChip } from './VillagePanel';
 
 /**
@@ -131,6 +132,7 @@ export function SandboxHud() {
         />
       )}
       {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
+      {!menuOpen && !shopOpen && <ViewToggle />}
       {/* 뒤에 오는 패널·버튼이 떠 있는 버튼을 덮고, 말풍선보다는 위에 온다 */}
       <FloatActions />
       <SnowControls />

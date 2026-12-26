@@ -80,6 +80,7 @@ function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
     area: { x0, y0: top + TOP_ROW_PX + GAP, x1, y1 },
     blocks: [
       { x0: x1 - TOP_RIGHT.w, y0: 0, x1: width, y1: top + TOP_RIGHT.h },
+      { x0: x1 - px('--touch'), y0: 0, x1: width, y1: top + px('--view-top') + px('--touch') },
       { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
       { x0: 0, y0: y1 - THUMB.h, x1: x0 + THUMB.w, y1: height },
     ],

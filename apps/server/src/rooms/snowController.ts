@@ -9,10 +9,11 @@ import {
   hitBody,
   isFrozen,
   isWarm,
+  judgedJumpHeight,
+  jumpHeight,
   nextBodyChange,
   rolledRadius,
   settleBody,
-  SNOW_BODY_HEIGHT,
   SNOW_BODY_RADIUS,
   snowmanFits,
   snowmanTargets,
@@ -20,6 +21,7 @@ import {
   snowOn,
   stackedRadius,
   stackTarget,
+  standBody,
   throwPath,
   type FlightEnd,
   type SnowballPath,
@@ -61,8 +63,11 @@ export interface SnowRoomPort {
   now(): number;
   /** false면 타이머가 돌아도 틱을 건너뛴다(테스트가 직접 돌린다) */
   autoTick(): boolean;
-  /** 방에 있는 주민(재접속을 기다리는 자리 포함): 공개 id → 원본 playerId와 연결 여부 */
-  readonly members: ReadonlyMap<string, { playerId: string; connected: boolean }>;
+  /** 방에 있는 주민(재접속을 기다리는 자리 포함): 공개 id → 원본 playerId, 연결 여부, 마지막 점프 */
+  readonly members: ReadonlyMap<
+    string,
+    { playerId: string; connected: boolean; jumpedAt: number; hopping: boolean }
+  >;
   /** 주민의 몸이 있는 곳(앉아 있으면 그 자리) */
   bodyOf(player: PlayerState): Vec2;
   /** 앉아 있거나(맨바닥 포함) 씅질이를 데리고 있는지 */
@@ -136,12 +141,15 @@ export class SnowController {
   throwSnow(publicId: string, player: PlayerState, ry: number, lift: number): void {
     if (!this.handsFree(player) || player.roll > 0 || isWarm(this.#map, player)) return;
     const at = { x: player.x, z: player.z };
-    const path = wirePath(throwPath({ ...at, y: groundHeight(this.#map, at) }, ry, lift));
+    const now = this.#port.now();
+    // 뛰는 중이면 손도 그만큼 높다
+    const up = jumpHeight(now - (this.#port.members.get(publicId)?.jumpedAt ?? -Infinity));
+    const path = wirePath(throwPath({ ...at, y: groundHeight(this.#map, at) + up }, ry, lift));
     const ball: Ball = {
       id: this.#nextBallId++,
       from: publicId,
       path,
-      thrownAt: this.#port.now(),
+      thrownAt: now,
       checkedSec: 0,
       end: flightEnd(this.#map, this.#obstacles, at, path),
     };
@@ -158,7 +166,7 @@ export class SnowController {
   tick(): void {
     const now = this.#port.now();
     if (this.#balls.length > 0) {
-      const targets = this.targets();
+      const targets = this.targets(now);
       this.#balls = this.#balls.filter((ball) => !this.fly(ball, targets, now));
     }
     for (const [publicId, body] of this.#bodies) this.setBody(publicId, body, now);
@@ -187,13 +195,20 @@ export class SnowController {
     return true;
   }
 
-  private targets(): BodyTarget[] {
-    const { players, snowmen } = this.#port.state;
+  private targets(now: number): BodyTarget[] {
+    const { members, state } = this.#port;
+    const { players, snowmen } = state;
     const targets: BodyTarget[] = [];
     for (const [playerId, player] of players) {
       const { x, z } = this.#port.bodyOf(player);
-      const y0 = groundHeight(this.#map, { x, z });
-      targets.push({ playerId, x, z, r: SNOW_BODY_RADIUS, y0, y1: y0 + SNOW_BODY_HEIGHT });
+      const body: BodyTarget = { playerId, x, z, r: SNOW_BODY_RADIUS, y0: 0, y1: 0 };
+      const jump = members.get(playerId);
+      standBody(
+        body,
+        groundHeight(this.#map, body),
+        jump ? judgedJumpHeight(now - jump.jumpedAt, jump.hopping) : 0,
+      );
+      targets.push(body);
     }
     for (const snowman of snowmen.values())
       for (const part of snowmanTargets(snowman, groundHeight(this.#map, snowman)))
