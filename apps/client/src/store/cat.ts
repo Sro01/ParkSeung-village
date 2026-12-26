@@ -346,7 +346,7 @@ export function dismissLevelUp(): void {
   useCatStore.setState({ levelUp: null });
 }
 
-/** 행동 키(E·Space): 큰 행동 버튼이 없으면 가장 가까운 떠 있는 버튼을 누른다 */
+/** 행동 키(E): 큰 행동 버튼이 없으면 가장 가까운 떠 있는 버튼을 누른다 */
 export function pressActKey(): void {
   const { action, floats } = useSandboxHud.getState();
   const nearest = floats[0];

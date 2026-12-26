@@ -4,17 +4,22 @@ import { dragToCameraDelta } from './cameraDrag';
 import { createJoystickView, joystickVector } from './joystick';
 import {
   ACT_KEYS,
+  JUMP_KEY,
   MINIMAP_KEY,
   MOVE_KEYS,
   ROLL_KEY,
   THROW_KEY,
+  USE_KEY,
   isTypingTarget,
   keysToMove,
 } from './keyboard';
 
-export type ActionEvent = 'act' | 'minimap' | 'throw' | 'roll';
+/** act = 미니게임의 행동 키(E·Space), use·jump = 마을에서 둘로 나뉜 E와 Space */
+export type ActionEvent = 'act' | 'use' | 'jump' | 'minimap' | 'throw' | 'roll';
 
 const KEY_EVENTS: Readonly<Record<string, ActionEvent>> = {
+  [USE_KEY]: 'use',
+  [JUMP_KEY]: 'jump',
   [MINIMAP_KEY]: 'minimap',
   [THROW_KEY]: 'throw',
   [ROLL_KEY]: 'roll',
@@ -76,6 +81,8 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const actKeys = new Set<string>();
   const listeners: Record<ActionEvent, Set<() => void>> = {
     act: new Set(),
+    use: new Set(),
+    jump: new Set(),
     minimap: new Set(),
     throw: new Set(),
     roll: new Set(),
@@ -260,10 +267,9 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     if (ACT_KEYS.has(code)) {
       actKeys.add(code);
       emit('act');
-    } else {
-      const event = KEY_EVENTS[code];
-      if (event) emit(event);
     }
+    const event = KEY_EVENTS[code];
+    if (event) emit(event);
   };
 
   const onKeyUp = (e: KeyboardEvent) => {

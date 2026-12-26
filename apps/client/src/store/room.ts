@@ -143,6 +143,7 @@ function openSandbox(h: RoomHandle): void {
         pressRoll: () => {
           if (!floatsCovered()) pressRollSnow();
         },
+        pressJump,
         setFloats,
         floatEl,
         chatEl,
@@ -245,6 +246,11 @@ function closeSandbox(): void {
     reveal: null,
     travel: null,
   });
+}
+
+/** 점프 버튼·키 */
+export function pressJump(): void {
+  if (!floatsCovered()) scene?.jump();
 }
 
 /** 반전 연출 건너뛰기(3초 뒤부터 버튼이 보인다) */

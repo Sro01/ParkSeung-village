@@ -447,6 +447,9 @@ export const snowThrow = (at?: Vec): void => noiseBurst('bandpass', 700, 2200, 0
 /** 눈덩이 터짐: 퍽 하고 가라앉는 낮은 소리 */
 export const snowSplat = (at?: Vec): void => noiseBurst('lowpass', 2600, 260, 0.8, 0.22, at);
 
+/** 뛰었다 닿는 소리: 톡 하고 가라앉는 발소리 */
+export const landThud = (at?: Vec): void => noiseBurst('lowpass', 900, 150, 0.35, 0.13, at);
+
 /** 하악질: 높은 대역만 거른 잡음을 짧게 터뜨린다. */
 export function hiss(): void {
   const c = readyCtx();

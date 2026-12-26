@@ -172,6 +172,8 @@ export const clientMessageSchemas = {
       .min(0)
       .max(MAPS.parkseung.houses.length - 1),
   }),
+  /** 뛰어올랐다. 높이는 싣지 않고 받는 쪽이 game-core `jumpHeight`로 그린다 */
+  jump: noBody,
   /** 이하 눈 놀이 맵(`MapDef.snow`)에서만. ry = 던지는 방향(라디안), lift = 올려(+)·내려(-) 던지는 정도. 빠르기는 고정이라 싣지 않는다 */
   throwSnow: z.object({ ry: z.number().min(-TAU).max(TAU), lift: z.number().min(-1).max(1) }),
   /** 눈덩이를 굴리기 시작한다. 크기는 서버가 걸은 거리로 정한다(`PlayerState.roll`) */
@@ -240,6 +242,8 @@ export interface ServerMessages {
   position: { x: number; z: number; ry: number };
   /** 그 마을 10판째: 지금 접속 중인 모두가 동시에 반전 연출을 시작한다(마을마다 한 번) */
   reveal: { code: string };
+  /** 누가 뛰어올랐다(본인에게는 보내지 않는다) */
+  jump: { from: string };
   /** 눈덩이가 손을 떠났다. 길은 game-core `snowballAt`으로 그린다. snowHit과 함께 `packSnow`로 줄여 보낸다 */
   snowThrown: {
     id: number;

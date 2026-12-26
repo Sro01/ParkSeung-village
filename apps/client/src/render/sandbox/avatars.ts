@@ -44,6 +44,8 @@ import {
   type SeatPlace,
 } from './seating';
 import { SWING_ROPE_X } from './swing';
+import { createJumpMotion, type JumpMotion, type JumpPose } from './jumpMotion';
+import { createJumpPoser } from './jumpPose';
 import { createCrowd, type Crowd } from './crowd';
 import {
   buildResidentGeometry,
@@ -462,6 +464,10 @@ export interface ResidentView {
   update(dtMs: number): void;
   /** 오른팔로 한 번 던진다. 걷는 중에도 이어지고, 앉거나 누워 있으면 무시한다 */
   throwArm(): void;
+  /** 뛰는 자세(매 프레임). 몸을 띄우는 것은 root의 높이로 한다 */
+  setJump(pose: JumpPose): void;
+  /** 발이 떠 있다 */
+  readonly airborne: boolean;
   bone(name: string): Object3D | undefined;
   /** 자국 데칼을 붙일 빈 노드(+Z가 피부 바깥) */
   markNode(part: BodyPart): Object3D | undefined;
@@ -568,6 +574,8 @@ export async function createResidentView(
   const clipArm = new Quaternion();
   const clipForeArm = new Quaternion();
   let throwMs = 0;
+  const jumpPoser = createJumpPoser(rig);
+  const jumping = { airborne: false, tuck: 0, crouch: 0 };
 
   const fadeFor = (a: ResidentClip, b: ResidentClip) => {
     if (a === 'lie' || b === 'lie') return 0.45;
@@ -657,10 +665,14 @@ export async function createResidentView(
         armR.quaternion.copy(clipArm);
         foreArmR.quaternion.copy(clipForeArm);
       }
+      jumpPoser.restore();
       mixer.update(dtMs / 1000);
       if (throwing) {
         clipArm.copy(armR.quaternion);
         clipForeArm.copy(foreArmR.quaternion);
+      }
+      jumpPoser.apply(jumping.tuck, jumping.crouch);
+      if (throwing) {
         throwMs = Math.max(0, throwMs - dtMs);
         poseThrow(armR.quaternion, foreArmR.quaternion, 1 - throwMs / THROW_MS);
       }
@@ -672,6 +684,14 @@ export async function createResidentView(
         clipForeArm.copy(foreArmR.quaternion);
       }
       throwMs = THROW_MS;
+    },
+    setJump({ airborne, tuck, crouch }) {
+      jumping.airborne = airborne;
+      jumping.tuck = tuck;
+      jumping.crouch = crouch;
+    },
+    get airborne() {
+      return jumping.airborne;
     },
     bone: (name) => rig.getObjectByName(name),
     markNode: (part) => rig.getObjectByName(MARK_NODES[part]),
@@ -719,6 +739,8 @@ export interface AvatarManager {
   /** 숨길(차단한) 주민 id */
   setBlocked(ids: Iterable<string>): void;
   get(id: string): ResidentView | undefined;
+  /** 그 주민이 delayMs 뒤에 뛴다 */
+  jump(id: string, delayMs: number): void;
   /** 이름표 자리(머리 위). 숨겼거나 아직 모델이 없으면 false */
   labelPosition(id: string, out: Vector3, lie: LabelLie): boolean;
   update(dtMs: number, camera: Camera): void;
@@ -734,6 +756,7 @@ interface Entry {
   speed: number;
   pendingMs: number;
   motion: SeatMotion;
+  jump: JumpMotion;
 }
 
 const REDUCED_STEP_MS = 120;
@@ -753,7 +776,11 @@ export function exclusiveOf(id: string | undefined): ExclusiveKind {
   return known !== undefined && isExclusiveInteraction(known) ? known : '';
 }
 
-export function createAvatarManager(map: MapDef): AvatarManager {
+/** onLand = 뛰었던 주민이 땅에 닿은 자리(매번 같은 객체) */
+export function createAvatarManager(
+  map: MapDef,
+  onLand: (at: Readonly<{ x: number; y: number; z: number }>) => void,
+): AvatarManager {
   const root = new Group();
   root.name = 'Avatars';
   const entries = new Map<string, Entry>();
@@ -831,6 +858,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
             speed: 0,
             pendingMs: 0,
             motion: createSeatMotion(),
+            jump: createJumpMotion(),
           };
           entries.set(s.id, e);
           spawn(s.id, e);
@@ -853,10 +881,12 @@ export function createAvatarManager(map: MapDef): AvatarManager {
       blocked = new Set(ids);
     },
     get: (id) => entries.get(id)?.view ?? undefined,
+    jump: (id, delayMs) => entries.get(id)?.jump.launchIn(delayMs),
     labelPosition(id, out, lie) {
       const e = entries.get(id);
       if (!e?.view || blocked.has(id)) return false;
       e.motion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
+      out.y += e.jump.height;
       return true;
     },
     update(dtMs, camera) {
@@ -887,7 +917,10 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         stand.ry = s.ry;
         e.motion.update(s.place, stand, dtMs, view.lying);
         const { at } = e.motion;
-        view.root.position.set(at.x, at.y, at.z);
+        if (e.jump.update(dtMs, false) && !s.place) onLand(stand);
+        view.setJump(e.jump);
+        const y = at.y + e.jump.height;
+        view.root.position.set(at.x, y, at.z);
         view.root.rotation.set(at.tilt, at.ry, 0);
 
         // 보간된 위치 변화로 속도를 추정한다(서버 값에 속도가 없다)
@@ -906,7 +939,7 @@ export function createAvatarManager(map: MapDef): AvatarManager {
             onIce(map, s),
           );
 
-        sphere.center.set(at.x, at.y + 1, at.z);
+        sphere.center.set(at.x, y + 1, at.z);
         const tier = animationTier(
           camPos.distanceTo(sphere.center),
           frustum.intersectsSphere(sphere),
