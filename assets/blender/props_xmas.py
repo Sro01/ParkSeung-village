@@ -380,10 +380,11 @@ def build_light_gift(k):
             k.spark((s * 0.25, w + 0.03, z), 0.07)
 
 
-def build_pond_lights(k):
-    """연못 가장자리(얼음 사각형 셋의 바깥선)를 따라 꽂은 낮은 전구. 눈사람 마당 둘레에도 같이 쓴다."""
+def build_pond_lights(k, scale=1.0):
+    """땅에 꽂아 두른 낮은 전구. 1배는 눈사람 마당, 1.5배는 연못 얼음(사각형 셋)의 바깥선이다."""
     corners = [(-3.3, 5.0), (3.3, 5.0), (5.4, 4.0), (6.5, 1.8), (6.5, -1.8), (5.4, -4.0),
                (3.3, -5.0), (-3.3, -5.0), (-5.4, -4.0), (-6.5, -1.8), (-6.5, 1.8), (-5.4, 4.0)]
+    corners = [(x * scale, y * scale) for x, y in corners]
     for i, (x0, y0) in enumerate(corners):
         x1, y1 = corners[(i + 1) % len(corners)]
         n = max(2, round(math.hypot(x1 - x0, y1 - y0) / 0.95))
@@ -862,7 +863,9 @@ def build_all(mats):
         "xmas_tree": build_xmas_tree, "gift_pile": build_gift_pile, "santa_sled": build_santa_sled,
         "candy_cane": build_candy_cane, "light_canopy": build_light_canopy, "light_arch": build_light_arch,
         "light_deer": build_light_deer, "light_star": build_light_star, "light_snowflake": build_light_snowflake,
-        "light_gift": build_light_gift, "pond_lights": build_pond_lights, "snow_pine_lit": build_pine_lit,
+        "light_gift": build_light_gift, "pond_lights": build_pond_lights,
+        "pond_lights_l": lambda k: build_pond_lights(k, 1.5),
+        "snow_pine_lit": build_pine_lit,
         "light_string": build_light_string, "xmas_arch": build_xmas_arch,
         "cabin": build_cabin,
         "campfire": build_campfire, "log_seat": build_log_seat, "stump_seat": build_stump_seat,
@@ -880,9 +883,6 @@ def build_all(mats):
         "snow_pine_m": lambda k: build_pine(k, 5.0, 1.3, 3, 6, 23),
         "snow_pine_s": lambda k: build_pine(k, 2.6, 0.8, 3, 7, 37, lights=((9, 0.06), (7, 0.34))),
         "lamp": build_lamp, "bench": build_bench, "fence": build_fence,
-        "sign_parkseung": lambda k: (
-            P.build_arrow_sign(k, "sign_parkseung_face", "SignParkseungFace", "#2e7d32", -1),
-            snow_cap(k.body, 1.0, 0.16, (0.09, -0.03, 2.075), 0.08)),
     }
     nodes = []
     for name, fn in makers.items():
@@ -937,7 +937,7 @@ def render_night(nodes, m, out_dir):
     lineup("lights", ["light_arch", "light_deer", "light_star", "light_snowflake", "light_gift", "snow_pine_lit"],
            az=25, el=10, gap=0.6)
     lineup("small", ["snow_pine_l", "snow_pine_m", "snow_pine_s", "lamp", "candy_cane", "light_string",
-                     "bench", "fence", "sign_parkseung"], az=20, el=12, gap=0.5)
+                     "bench", "fence"], az=20, el=12, gap=0.5)
     P.map_render(os.path.join(out_dir, "props-xmas-map.png"), nodes, by_name, m, el=50, size=52)
 
 

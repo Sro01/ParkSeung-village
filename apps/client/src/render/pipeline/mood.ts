@@ -1,4 +1,4 @@
-import type { MapId, SurfaceKind } from '@psv/shared';
+import { MAPS, type MapId, type PropKind, type SurfaceKind } from '@psv/shared';
 import { Color, Fog, SRGBColorSpace, type Scene } from 'three';
 
 /** 점광원 하나(모닥불·가로등·창문). 맵 좌표(m) */
@@ -136,6 +136,39 @@ export const ROOM_DARK: Mood = {
   fur: { ...ROOM.fur, power: 0.12 },
 };
 
+/** 소품에 달린 점광원. x·z는 소품 원점에서의 거리(앞면은 로컬 +Z) */
+type PropLamp = Lamp & { kind: PropKind; rotY?: number };
+
+/** 맵에 놓인 소품을 따라다니는 점광원들. rotY를 주면 그쪽을 보는 소품만 켠다 */
+const propLamps = (map: MapId, lamps: readonly PropLamp[]): Lamp[] =>
+  lamps.flatMap(({ kind, rotY, x, z, ...lamp }) =>
+    MAPS[map].props
+      .filter((p) => p.kind === kind && (rotY === undefined || p.rotY === rotY))
+      .map((p) => ({
+        ...lamp,
+        x: p.at.x + Math.cos(p.rotY) * x + Math.sin(p.rotY) * z,
+        z: p.at.z - Math.sin(p.rotY) * x + Math.cos(p.rotY) * z,
+      })),
+  );
+
+const XMAS_LAMPS: readonly PropLamp[] = [
+  { kind: 'campfire', x: 0, y: 1, z: 0, color: '#ff8a3c', radius: 9, strength: 9, flicker: 1 },
+  {
+    kind: 'xmas_tree',
+    x: 0,
+    y: 3.5,
+    z: 4,
+    color: '#ffc46b',
+    radius: 10,
+    strength: 7,
+    flicker: 0.12,
+  },
+  { kind: 'cocoa_stand', x: 0, y: 2.4, z: 1.5, color: '#ffb35c', radius: 6, strength: 5 },
+  // 광장을 보는 두 채만 켠다
+  { kind: 'cabin', rotY: 0, x: 0, y: 1.8, z: 3.5, color: '#ffc070', radius: 6, strength: 5 },
+  { kind: 'xmas_arch', x: 0, y: 3.2, z: 1, color: '#ffd08a', radius: 6, strength: 5 },
+];
+
 /** 달 밝은 밤의 눈 마을 */
 const SNOW_NIGHT: Mood = {
   sun: { dir: [-0.66, 0.62, -0.36], color: '#a9c4ff', power: 1.75 },
@@ -164,14 +197,7 @@ const SNOW_NIGHT: Mood = {
   grade: { exposure: 1.12, saturation: 1.08, knee: 0.72 },
   glow: { power: 1.1, halo: 0.7, ground: 0.1 },
   wind: 0.02,
-  lamps: [
-    { x: 20, y: 1, z: 32, color: '#ff8a3c', radius: 9, strength: 9, flicker: 1 }, // 모닥불
-    { x: 30, y: 3.5, z: 24, color: '#ffc46b', radius: 10, strength: 7, flicker: 0.12 }, // 큰 트리
-    { x: 14, y: 2.4, z: 28.5, color: '#ffb35c', radius: 6, strength: 5 }, // 핫초코 가게
-    { x: 25, y: 1.8, z: 9, color: '#ffc070', radius: 6, strength: 5 }, // 오두막 앞
-    { x: 35, y: 1.8, z: 9, color: '#ffc070', radius: 6, strength: 5 },
-    { x: 35, y: 3.2, z: 36.5, color: '#ffd08a', radius: 6, strength: 5 }, // 아치
-  ],
+  lamps: propLamps('xmas', XMAS_LAMPS),
 };
 
 export const STUDIO_MOOD = STUDIO;

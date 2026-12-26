@@ -58,6 +58,7 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   light_snowflake: false,
   light_gift: false,
   pond_lights: false,
+  pond_lights_l: false,
   snow_pine_s: false,
   snowman_dad: false,
   snowman_mom: false,
