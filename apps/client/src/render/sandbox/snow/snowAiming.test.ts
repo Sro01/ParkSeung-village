@@ -35,6 +35,7 @@ const sceneAt = (at: Vec2, ahead: number, patch: Partial<AimScene> = {}): AimSce
   snowmen: [],
   able: true,
   ready: true,
+  look: null,
   ...patch,
 });
 
@@ -190,4 +191,87 @@ test('자국 버퍼는 담긴 만큼만 그리고, 넘치면 버린다', () => {
   marks.end();
   expect(marks.mesh.visible).toBe(false);
   marks.dispose();
+});
+
+/** 선 자리에서 yaw(월드 방향)·pitch(위가 +)로 보는 눈 */
+const lookFrom = (at: Vec2, yaw: number, pitch: number) => ({
+  eye: { x: at.x, y: 1.55, z: at.z },
+  dir: {
+    x: Math.sin(yaw) * Math.cos(pitch),
+    y: Math.sin(pitch),
+    z: Math.cos(yaw) * Math.cos(pitch),
+  },
+});
+
+test('1인칭: 끌어 겨눈 길의 끝은 서버가 터뜨리는 곳이고, 닿는 땅이면 조준점이 가리킨 곳이다', () => {
+  let [ground, blocked, bodies, exact, grazed] = [0, 0, 0, 0, 0];
+  spots.forEach((at, i) => {
+    for (let k = 0; k < 12; k++) {
+      const yaw = (k * Math.PI) / 6 + i;
+      const pitch = -0.7 + (((i * 5 + k) % 10) / 10) * 1.1;
+      const target = person(at.x + Math.sin(yaw) * 5, at.z + Math.cos(yaw) * 5);
+      const list = k % 3 === 0 ? [target] : [];
+      const aiming = createSnowAiming(map, obstacles);
+      const look = lookFrom(at, yaw, pitch);
+      aiming.drag({ x: 1, y: 0, power: 0.3 });
+      aiming.update(16, sceneAt(at, yaw, { bodies: list, people: list, look }));
+      expect(aiming.facing).toBeNull();
+      const { marks, flat, rings } = record();
+      aiming.draw(marks);
+      const shot = aiming.release()!;
+      const real = serverLands(at, shot.ry, shot.lift, list);
+      const off = (m: Vec2) => Math.hypot(m.x - real.at.x, m.z - real.at.z);
+      // 소품 모서리를 1mm 차이로 스치는 길은 서버의 반올림에 따라 걸리기도 한다
+      if (real.body && flat[0]?.x !== target.x) grazed += 1;
+      else if (real.body) bodies += 1;
+      else if (real.at.y <= 0.05) {
+        ground += 1;
+        expect(off(flat[0]!)).toBeLessThan(0.05);
+        const seen = (-1.55 / look.dir.y) * Math.cos(pitch);
+        const landed = Math.hypot(real.at.x - at.x, real.at.z - at.z);
+        // 손 바로 앞의 땅에는 내리꽂을 수 없어 조금 더 멀리 닿는다
+        if (pitch < 0 && seen > 2.2 && seen < 15 && Math.abs(seen - landed) < 0.05) exact += 1;
+      } else {
+        blocked += 1;
+        expect(off(rings()[0]!)).toBeCloseTo(0.3, 1);
+      }
+    }
+  });
+  expect(Math.min(ground, blocked, bodies)).toBeGreaterThan(20);
+  expect(exact).toBeGreaterThan(40);
+  expect(grazed).toBeLessThan(3);
+});
+
+test('1인칭에서 톡 누르면 조준점 가까이의 사람이 맞고, 조준점에 고리가 둘린다. 눈사람을 겨누면 끌려가지 않는다', () => {
+  let locked = 0;
+  spots.forEach((at, i) => {
+    const yaw = i;
+    const d = 2 + (i % 11);
+    const people = [person(at.x + Math.sin(yaw) * d, at.z + Math.cos(yaw) * d)];
+    const aiming = createSnowAiming(map, obstacles);
+    const look = lookFrom(at, yaw + 0.1, -0.05);
+    aiming.update(100, sceneAt(at, yaw, { people, bodies: people, look }));
+    const { marks, rings, dots } = record();
+    aiming.draw(marks);
+    expect(dots()).toHaveLength(1);
+    // 화면 가운데
+    const [cross] = dots();
+    expect(cross!.x).toBeCloseTo(look.eye.x + look.dir.x * 2);
+    if (rings().length === 0) return;
+    locked += 1;
+    const { ry, lift } = aiming.auto();
+    expect(serverLands(at, ry, lift, people).body).toBe(people[0]);
+  });
+  expect(locked).toBeGreaterThan(20);
+
+  const at = spots.find((s) => throwClear(s))!;
+  const snowman = { x: at.x, z: at.z + 4, r: 0.7, y0: 0, y1: 1.7 };
+  const people = [person(at.x + 0.9, at.z + 7)];
+  const aiming = createSnowAiming(map, obstacles);
+  const bodies = [...people, snowman];
+  const look = lookFrom(at, 0, -0.1);
+  aiming.update(100, sceneAt(at, 0, { people, bodies, snowmen: [snowman], look }));
+  const { ry, lift } = aiming.auto();
+  expect(ry).toBeCloseTo(0);
+  expect(serverLands(at, ry, lift, bodies).body).toBe(snowman);
 });

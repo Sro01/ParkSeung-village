@@ -33,7 +33,10 @@ const DROP_REJECTED: Readonly<Record<SnowDropRejectReason, string>> = {
   NO_SPOT: '여기에는 놓을 수 없어요. 조금 옮겨 보세요',
 };
 
-type SnowScene = Pick<SandboxScene, 'throwSnow' | 'aimSnow' | 'endAim' | 'previewSnowman'>;
+type SnowScene = Pick<
+  SandboxScene,
+  'throwSnow' | 'aimSnow' | 'endAim' | 'turnAim' | 'previewSnowman'
+>;
 let room: { handle: RoomHandle; scene: SnowScene } | null = null;
 let snowmen: readonly Snowman[] = [];
 let sendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -82,6 +85,11 @@ export function throwSnow(): void {
 /** 던지기 버튼을 누른 채 끄는 동안 부른다. null = 가운데로 되돌려 지금 떼면 취소되는 상태 */
 export function aimSnow(drag: SnowDrag | null): void {
   room?.scene.aimSnow(drag);
+}
+
+/** 던지기 버튼을 dx, dy(px)만큼 더 끌었다. 1인칭이면 그만큼 화면이 돈다 */
+export function turnAim(dx: number, dy: number): void {
+  room?.scene.turnAim(dx, dy);
 }
 
 /** 끌기를 끝낸다. fire면 겨눈 대로 던진다 */

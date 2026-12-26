@@ -1,14 +1,17 @@
 import { expect, test } from 'vitest';
 import {
+  aimAtPoint,
+  aimLook,
   AIM_RANGE_M,
   aimSnowball,
   DRAG_FAR_M,
   DRAG_NEAR_M,
   dragLift,
   FREE_LIFT,
+  LOOK_PULL,
   type AimTarget,
 } from './snowAim';
-import { snowballAt, throwPath, type SnowballPath } from './snow';
+import { SNOWBALL_HAND_AHEAD, snowballAt, throwPath, type SnowballPath } from './snow';
 import { firstSnowTarget, SNOW_BODY_HEIGHT, SNOW_BODY_RADIUS } from './snowFight';
 
 const me = { x: 0, y: 0, z: 0 };
@@ -100,4 +103,49 @@ test('끈 세기만큼 떨어진 땅에 닿는다: 발치부터 최대 거리까
     expect(snowballAt(path, t, { ...me }).z).toBeCloseTo(want, 1);
   }
   expect([dragLift(-1), dragLift(9)]).toEqual([dragLift(0), dragLift(1)]);
+});
+
+test('본 곳에 떨어지게 올려 던진다: 땅·벽·위아래. 닿지 않으면 가장 멀리', () => {
+  for (const [x, y, z] of [
+    [0, 0, 4],
+    [5, 0, 9],
+    [-3, 2.5, 6],
+    [2, 0.8, -12],
+    [0, 4, 8],
+  ] as const) {
+    const { ry, lift } = aimAtPoint(me, { x, y, z });
+    const path = throwPath(me, ry, lift);
+    const sec = (Math.hypot(x, z) - SNOWBALL_HAND_AHEAD) / Math.hypot(path.vx, path.vz);
+    const end = snowballAt(path, sec, { ...me });
+    expect(Math.hypot(end.x - x, end.y - y, end.z - z)).toBeLessThan(0.01);
+  }
+  expect(aimAtPoint(me, { x: 0, y: 0, z: 24 })).toEqual({ ry: 0, lift: 1 });
+});
+
+test('1인칭 조준 도움: 조준점 가까이의 사람만 끌어당기고, 뛴 높이는 따라가지 않는다', () => {
+  const eye = { x: 0, y: 1.55, z: 0 };
+  const look = (yaw: number, pitch = 0) => ({
+    x: Math.sin(yaw) * Math.cos(pitch),
+    y: Math.sin(pitch),
+    z: Math.cos(yaw) * Math.cos(pitch),
+  });
+  for (const d of [1.2, 4, 9, 13]) {
+    const target = at(0, d);
+    for (const off of [0, LOOK_PULL * 0.7, -LOOK_PULL * 0.7]) {
+      const aim = aimLook(me, eye, look(off), [target], open)!;
+      expect(aim.target).toBe(target);
+      const body = { ...target, r: SNOW_BODY_RADIUS, y0: 0, y1: SNOW_BODY_HEIGHT };
+      expect(firstSnowTarget(throwPath(me, aim.ry, aim.lift), 0, 2, [body])).not.toBeNull();
+    }
+  }
+  const far = at(0, 9);
+  expect(aimLook(me, eye, look(LOOK_PULL * 1.3), [far], open)).toBeNull();
+  // 겨누던 사람은 조금 벗어나도 놓지 않는다
+  expect(aimLook(me, eye, look(LOOK_PULL * 1.2), [far], open, far)?.target).toBe(far);
+  // 머리 위를 봐도 몸 안쪽을, 벽 너머는 겨누지 않는다
+  expect(aimLook(me, eye, look(0, 0.1), [far], open)?.target).toBe(far);
+  expect(aimLook(me, eye, look(0), [far], () => false)).toBeNull();
+  // 둘 가운데 조준점에 가까운 쪽
+  const near = at(1, 9);
+  expect(aimLook(me, eye, look(0.09), [far, near], open)?.target).toBe(near);
 });

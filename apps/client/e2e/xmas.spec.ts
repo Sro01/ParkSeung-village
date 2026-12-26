@@ -61,8 +61,11 @@ test('친구 마을에서 메뉴로 그 마을의 크리스마스 맵을 다녀�
   await pressMenuItem(page, '크리스마스 마을로');
   await ready(page, new RegExp(`^크리스마스 마을 · ${code}$`));
   await expect(page.getByRole('button', { name: /눈 던지기/ })).toBeVisible();
+  await page.getByRole('button', { name: '1인칭으로 보기' }).tap();
 
   await pressMenuItem(page, '박승마을로 돌아가기');
   await ready(page, new RegExp(`^박승마을 · ${code}$`));
+  // 고른 시점은 맵을 옮겨도 그대로다
+  await expect(page.getByRole('button', { name: '3인칭으로 보기' })).toBeVisible();
   await expect(page.getByRole('button', { name: /눈 던지기/ })).toHaveCount(0);
 });

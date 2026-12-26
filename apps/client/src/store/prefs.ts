@@ -11,6 +11,8 @@ interface Prefs {
   quality: QualityChoice;
   /** 마지막 줌 거리(m). 범위 제한은 카메라 쪽이 한다 */
   cameraDistance: number;
+  /** 마을을 1인칭으로 본다 */
+  firstPerson: boolean;
   /** 최근 씅질이 찾기에서 숨었던 자리(map.hideSpots 인덱스) */
   recentHideSpots: number[];
   /** 이미 본 처음 안내의 id */
@@ -26,6 +28,7 @@ const DEFAULTS: Prefs = {
   showFps: true,
   quality: 'auto',
   cameraDistance: 6.5,
+  firstPerson: false,
   recentHideSpots: [],
   seenHints: [],
 };
@@ -35,6 +38,7 @@ const VALID: { [K in keyof Prefs]: (v: unknown) => v is Prefs[K] } = {
   showFps: (v): v is boolean => typeof v === 'boolean',
   quality: (v): v is QualityChoice => v === 'auto' || v === 'low' || v === 'mid' || v === 'high',
   cameraDistance: (v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0,
+  firstPerson: (v): v is boolean => typeof v === 'boolean',
   recentHideSpots: (v): v is number[] =>
     Array.isArray(v) && v.every((i) => Number.isInteger(i) && (i as number) >= 0),
   seenHints: (v): v is string[] => Array.isArray(v) && v.every((i) => typeof i === 'string'),
@@ -76,3 +80,9 @@ export const usePrefsStore = create<PrefsState>()((set, get) => ({
     }
   },
 }));
+
+/** 1인칭 ↔ 3인칭 */
+export function toggleView(): void {
+  const { firstPerson, set } = usePrefsStore.getState();
+  set('firstPerson', !firstPerson);
+}

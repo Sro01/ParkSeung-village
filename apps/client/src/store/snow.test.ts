@@ -10,6 +10,7 @@ const scene = {
   throwSnow: vi.fn(),
   aimSnow: vi.fn(),
   endAim: vi.fn(),
+  turnAim: vi.fn(),
   previewSnowman: vi.fn(),
 };
 let reject: ((m: ServerMessages['dropRejected']) => void) | null;

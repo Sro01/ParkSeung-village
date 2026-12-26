@@ -2,7 +2,7 @@ import {
   canDecorate,
   isWarm,
   stackTarget,
-  SNOW_BODY_HEIGHT,
+  standBody,
   SNOW_BODY_RADIUS,
   snowObstacles,
   throwPath,
@@ -17,7 +17,7 @@ import {
   type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
-import { Group, type Camera } from 'three';
+import { Group, type PerspectiveCamera } from 'three';
 import { snowSplat, snowThrow } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import type { QualityTier } from '../../quality';
@@ -25,6 +25,8 @@ import type { AvatarManager, ResidentSnapshot, ResidentView } from '../avatars';
 import { createBodySnow } from './bodySnow';
 import { createHitFeel } from './hitFeel';
 import { createFootprints } from './footprints';
+import { createHandView } from './handView';
+import type { Look } from './lookAim';
 import { createRollingBalls } from './rollingBalls';
 import { createSnowfall } from './snowfall';
 import { createSnowAiming, type AimScene, type Shot } from './snowAiming';
@@ -95,6 +97,10 @@ export interface SnowSelf {
   chased: boolean;
   /** 카메라 앞쪽 방향 */
   ahead: number;
+  /** 1인칭으로 보고 있으면 그 눈 */
+  look: Look | null;
+  /** 1인칭이라 내 몸을 그리지 않는다 */
+  hidden: boolean;
 }
 
 export interface SnowPlay {
@@ -105,6 +111,8 @@ export interface SnowPlay {
   readonly rolling: boolean;
   /** 손이 닿는 꾸밀 수 있는 눈사람 */
   readonly snowman: string | null;
+  /** 눈사람을 꾸미는 중 */
+  readonly decorating: boolean;
   /** 끌어서 겨누거나 막 던져서 바라볼 방향. 없으면 null */
   readonly facing: number | null;
   /** 꾸미기를 막 열어 눈사람 앞면으로 카메라를 돌리는 중이면 그 방향 */
@@ -160,7 +168,7 @@ export function createSnowPlay(
   isBlocked: (id: string) => boolean,
   onStatus: (status: SnowStatus | null) => void,
   container: HTMLElement,
-  camera: Camera,
+  camera: PerspectiveCamera,
 ): SnowPlay {
   const root = new Group();
   root.name = 'SnowPlay';
@@ -175,6 +183,7 @@ export function createSnowPlay(
   const snowfall = createSnowfall();
   const steps = createFootprints(map);
   const tag = createSnowmanTag(container, camera);
+  const hand = createHandView();
   root.add(
     snowfall.points,
     steps.mesh,
@@ -184,6 +193,7 @@ export function createSnowPlay(
     snowmen.mesh,
     rolls.mesh,
     bodies.mesh,
+    hand.mesh,
   );
 
   const others = new Map<string, Seen>();
@@ -203,6 +213,7 @@ export function createSnowPlay(
     snowmen: snowmen.bodies,
     able: false,
     ready: false,
+    look: null,
   };
   const mySnow = { snowed: 0, frozen: false };
   let pouch: SnowPouch = FULL_POUCH;
@@ -264,8 +275,8 @@ export function createSnowPlay(
         vx: 0,
         vz: 0,
         r: SNOW_BODY_RADIUS,
-        y0: y,
-        y1: y + SNOW_BODY_HEIGHT,
+        y0: 0,
+        y1: 0,
         snowed: p.snowed ?? 0,
         frozen: p.frozen ?? false,
         aimable: false,
@@ -280,10 +291,10 @@ export function createSnowPlay(
     seen.x = body.x;
     seen.z = body.z;
     seen.y = y;
-    seen.y0 = y;
-    seen.y1 = y + SNOW_BODY_HEIGHT;
     seen.fresh = true;
     const view = avatars.get(snap.id);
+    // 겨누는 높이(y)는 땅 그대로 둔다. 뛴 높이까지 앞질러 겨누면 피할 수 없다
+    standBody(seen, y, view?.jumpHeight ?? 0);
     if (isBlocked(snap.id)) {
       seen.aimable = false;
       seen.snowed = p.snowed ?? 0;
@@ -308,12 +319,13 @@ export function createSnowPlay(
     if (!left) return;
     pouch = left;
     const { pose, view } = me;
-    const from = { x: pose.x, y: groundHeight(map, pose), z: pose.z };
+    const from = { x: pose.x, y: groundHeight(map, pose) + view.jumpHeight, z: pose.z };
     balls.throwMine(pose, throwPath(from, ry, lift), now);
     // 걷는 중이면 서버가 아는 자리가 조금 뒤다. 화면에서 겨눈 자리에서 던지게 먼저 맞춘다
     handle.setLocalPose(pose, now, true);
     handle.send('throwSnow', { ry, lift });
     view.throwArm();
+    hand.swing();
     snowThrow();
     faceYaw = ry;
     faceUntil = now + FACE_MS;
@@ -345,6 +357,9 @@ export function createSnowPlay(
     },
     get snowman() {
       return status.snowman;
+    },
+    get decorating() {
+      return held !== null;
     },
     get facing() {
       return aiming.facing ?? (performance.now() < faceUntil ? faceYaw : null);
@@ -379,10 +394,10 @@ export function createSnowPlay(
         if (!view.airborne) steps.walk(ME, pose.x, pose.z);
         if ((p.snowed ?? 0) > mySnow.snowed) struck += 1;
         feet.x = pose.x;
-        feet.y = groundHeight(map, pose);
+        feet.y = groundHeight(map, pose) + view.jumpHeight;
         feet.z = pose.z;
         react(view, mySnow, p, feet);
-        bodies.add(view, mySnow.snowed, mySnow.frozen);
+        if (!self.hidden) bodies.add(view, mySnow.snowed, mySnow.frozen);
         feel.update(struck, p.snowHits ?? 0, camera, dt);
       }
       targets.length = 0;
@@ -419,10 +434,11 @@ export function createSnowPlay(
       sample.struck = struck;
       report();
 
-      balls.update(dt, now, targets);
+      balls.update(dt, now, targets, self.look?.eye);
       if (!free) aiming.cancel();
       aimScene.ahead = self.ahead;
       aimScene.snowmen = snowmen.bodies;
+      aimScene.look = self.look;
       aimScene.able = sample.canThrow;
       aimScene.ready = sample.canThrow && pouch.count > 0;
       aiming.update(dt, aimScene);
@@ -430,6 +446,7 @@ export function createSnowPlay(
       balls.drawShadows(aimMarks);
       aiming.draw(aimMarks);
       aimMarks.end();
+      hand.update(dt, self.look !== null && sample.canThrow, self.view, pouch.count > 0, camera);
     },
     updateTag(size, shown) {
       const near = shown && me ? snowmanNear(me.pose, snowmen.list, anyone, TAG_RANGE_M) : null;
@@ -443,6 +460,7 @@ export function createSnowPlay(
       onStatus(null);
       balls.dispose();
       aimMarks.dispose();
+      hand.dispose();
       puffs.dispose();
       snowfall.dispose();
       steps.dispose();

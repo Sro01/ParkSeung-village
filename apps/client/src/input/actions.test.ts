@@ -211,6 +211,11 @@ describe('createActionStream', () => {
     expect(onAct).toHaveBeenCalledTimes(2);
     key('keyup', 'KeyE');
 
+    const onView = vi.fn();
+    stream.on('view', onView);
+    key('keydown', 'KeyV');
+    expect(onView).toHaveBeenCalledTimes(1);
+
     key('keydown', 'KeyM');
     expect(onMap).toHaveBeenCalledTimes(1);
     key('keyup', 'KeyM');

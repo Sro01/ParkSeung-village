@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { snowDrag } from '@/render/sandbox/snow/snowRules';
-import { aimSnow, endAim, throwSnow } from '@/store/snow';
+import { aimSnow, endAim, throwSnow, turnAim } from '@/store/snow';
 
 /** idle = 끌지 않음, aim = 겨누는 중, cancel = 가운데로 되돌려 지금 떼면 던지지 않음 */
 export type ThrowPhase = 'idle' | 'aim' | 'cancel';
@@ -9,6 +9,8 @@ interface Press {
   id: number;
   x: number;
   y: number;
+  lastX: number;
+  lastY: number;
   dragged: boolean;
 }
 
@@ -48,7 +50,14 @@ export function useThrowPress(canAim: boolean) {
   const handlers = {
     onPointerDown(e: PointerEvent<HTMLButtonElement>) {
       if (e.button !== 0 || press.current || !canAim) return;
-      press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false };
+      press.current = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        dragged: false,
+      };
       // 버튼 밖으로 끌어도 계속 받는다
       e.currentTarget.setPointerCapture(e.pointerId);
     },
@@ -58,6 +67,9 @@ export function useThrowPress(canAim: boolean) {
       const drag = snowDrag(e.clientX - p.x, e.clientY - p.y);
       if (!drag && !p.dragged) return;
       p.dragged = true;
+      turnAim(e.clientX - p.lastX, e.clientY - p.lastY);
+      p.lastX = e.clientX;
+      p.lastY = e.clientY;
       aimSnow(drag);
       setPhase(drag ? 'aim' : 'cancel');
     },

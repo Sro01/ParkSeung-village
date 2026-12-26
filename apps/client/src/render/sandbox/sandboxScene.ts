@@ -36,12 +36,14 @@ import {
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
 import { hiss, landThud, meow, purr, setListener } from '@/audio/audio';
+import { dragToCameraDelta } from '@/input/cameraDrag';
 import { xmasOpen } from '@/platform/xmasEvent';
 import { INTERPOLATION_DELAY_MS } from '@/net/interpolation';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow } from '../engine';
 import { setMood } from '../pipeline';
+import { createFirstPerson } from '../firstPerson';
 import { createCameraZoom, createFollowCamera } from '../followCamera';
 import { getStage } from '../stage';
 import {
@@ -140,6 +142,10 @@ export interface SandboxHooks extends HomeEditHooks {
   revealPhase(phase: RevealPhase | null, canSkip: boolean): void;
   /** 기기에 저장된 마지막 줌 거리(매 프레임 읽는다) */
   loadCameraDistance(): number;
+  /** 1인칭으로 보기로 골랐는지(매 프레임 읽는다) */
+  isFirstPerson(): boolean;
+  /** 시점 키(V) */
+  toggleView(): void;
   /** 핀치·휠로 바뀐 줌 거리(초당 2번 이하로 묶어서 불린다) */
   saveCameraDistance(distance: number): void;
 }
@@ -151,6 +157,8 @@ export interface SandboxScene {
   jump(): void;
   aimSnow: SnowPlay['aimSnow'];
   endAim: SnowPlay['endAim'];
+  /** 1인칭에서 던지기 버튼을 끄는 만큼(px) 화면을 돌린다. 3인칭이면 아무 일도 하지 않는다 */
+  turnAim(dx: number, dy: number): void;
   /** 꾸미는 동안 고른 모습을 바로 보인다. null이면 서버 모습으로 돌아간다 */
   previewSnowman(id: string, look: SnowmanLook | null): void;
   /** 숨길 주민(공개 id) */
@@ -202,6 +210,12 @@ const START: Readonly<Record<MapId, { yaw: number; pitch: number; costume?: CatC
 const HOME_MAX_DISTANCE = 7;
 // 가까운 자리·스위치는 매 프레임 찾을 만큼 빨리 바뀌지 않는다
 const FLOAT_CHECK_MS = 100;
+// 내 몸짓이 보이게 이만큼 3인칭으로 비켜 선다: 이모트·씅질이와 놀기, 간식을 다 먹은 뒤
+const SHOW_ME_MS = 2200;
+const AFTER_TREAT_MS = 900;
+// 겨누며 끄는 것은 화면을 끄는 것보다 천천히 돌아 세밀하게 맞춘다
+const AIM_TURN = 0.7;
+const NO_MARKS: ReadonlySet<BodyPart> = new Set();
 const LAND_DUST = { color: 0xd9cdb4, emissive: 0x4a4438 };
 const NO_FLOATS: readonly FloatSpot[] = [];
 
@@ -302,6 +316,7 @@ export async function createSandbox(
     pitch: start.pitch,
     yaw: start.yaw,
   });
+  const eyes = createFirstPerson(camera);
 
   const snow = map.snow
     ? createSnowPlay(
@@ -322,6 +337,8 @@ export async function createSandbox(
     busy: true,
     chased: false,
     ahead: 0,
+    look: null,
+    hidden: false,
   };
 
   let homeLayout: readonly PlacedFurniture[] = [];
@@ -385,6 +402,15 @@ export async function createSandbox(
   // 마시멜로를 꺼내면 불 쪽으로 한 번 돈다
   let facingFire = false;
   let patting = false;
+  // 1인칭으로 골라 두었고 지금 그렇게 볼 수 있다
+  let looking = false;
+  // 던지기 버튼을 끌어 돌린 만큼. 다음 프레임에 쓴다
+  let aimPitch = 0;
+  // 이때까지 내 몸짓을 밖에서 보여 준다
+  let showMeUntil = 0;
+  const showMe = (ms: number) => {
+    showMeUntil = Math.max(showMeUntil, performance.now() + ms);
+  };
   let speed = 0;
   const myMotion = createSeatMotion();
   const myJump = createJumpMotion();
@@ -454,7 +480,10 @@ export async function createSandbox(
     if (!def) return;
     labels.say(p.id, def.glyph, 'emote');
     // 원격 주민의 동작은 AvatarManager가 emoteAt을 보고 직접 튼다
-    if (p.id === selfId && def.clip) me.play(def.clip);
+    if (p.id === selfId && def.clip) {
+      me.play(def.clip);
+      showMe(SHOW_ME_MS);
+    }
   };
 
   const refreshRemoteMarks = (id: string) => {
@@ -558,6 +587,8 @@ export async function createSandbox(
     if (revealPromise) return revealPromise;
     const run = async () => {
       const apt = await buildApartment(engine);
+      // 1인칭이었으면 몸 밖으로 다 나온 카메라를 이어받는다
+      while (eyes.active && !disposed) await new Promise((resolve) => setTimeout(resolve, 50));
       if (disposed) {
         apt.dispose();
         return;
@@ -652,6 +683,7 @@ export async function createSandbox(
     handle.onEvent('interactResult', (r) => {
       const clip = r.ok ? INTERACTION_CLIPS[r.interaction] : null;
       if (clip) me.play(clip);
+      if (r.ok || r.reason === 'bitten' || r.reason === 'hissed') showMe(SHOW_ME_MS);
       // 물리거나 하악질을 당한 것도 만지려고 손을 뻗은 것이다
       if (r.ok || r.reason === 'bitten' || r.reason === 'hissed') facingCat = true;
     }),
@@ -679,6 +711,9 @@ export async function createSandbox(
     input.on('roll', () => {
       if (hooks.isActive()) hooks.pressRoll();
     }),
+    input.on('view', () => {
+      if (hooks.isActive()) hooks.toggleView();
+    }),
     input.on('minimap', () => {
       if (hooks.isActive()) hooks.toggleMinimap();
     }),
@@ -686,6 +721,7 @@ export async function createSandbox(
 
   const labelPosition = (id: string, out: Vector3, lie: LabelLie): boolean => {
     if (id === selfId) {
+      if (eyes.inside) return false;
       myMotion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
       out.y += myJump.height;
       return true;
@@ -697,6 +733,25 @@ export async function createSandbox(
   const syncRemoteMarks = (e: { visible: Set<BodyPart> }, id: string) => {
     const view = avatars.get(id);
     if (view) marks.sync(view, e.visible);
+  };
+
+  /** 앉거나 얼거나 무언가를 하는 내 모습은 밖에서 봐야 알 수 있다. 끝나면 다시 1인칭이 된다 */
+  const canLook = (self: PlayerView | undefined, seated: boolean) => {
+    if (self?.treat) showMe(AFTER_TREAT_MS);
+    return (
+      self !== undefined &&
+      !seated &&
+      !self.exclusive &&
+      !self.treat &&
+      restOf(selfId) === null &&
+      !snow?.frozen &&
+      !snow?.rolling &&
+      !snow?.decorating &&
+      !hooks.isPatting() &&
+      !revealPromise &&
+      !home?.editor.active &&
+      now >= showMeUntil
+    );
   };
 
   /** 바뀐 칸이 있을 때만 새 상태 객체를 만들어 알린다 */
@@ -801,6 +856,10 @@ export async function createSandbox(
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
     const zoomFactor = input.zoom;
+    looking = hooks.isFirstPerson() && canLook(self, place !== null);
+    const lookPitch = looking ? delta.pitch + aimPitch : 0;
+    aimPitch = 0;
+    if (looking) delta.pitch = 0;
     if (hooks.isActive() && !cutscene && !home?.editor.active && !snow?.frozen) {
       // 입력(카메라 기준) → 월드 방향. followCamera.cameraRelativeMove와 같은 식(객체를 만들지 않게 풀어 씀)
       const move = input.move;
@@ -830,7 +889,14 @@ export async function createSandbox(
       if (patting && !wasPatting) facingCat = true;
       if (place) facingCat = false;
       if (place || walking || facing !== null) facingFire = false;
-      if (facing !== null) {
+      // 걸으면 몸짓이 끊기니 밖에서 볼 까닭도 없다
+      if (walking) showMeUntil = 0;
+      if (looking) {
+        facingCat = false;
+        facingFire = false;
+        const ahead = rig.yaw + delta.yaw + Math.PI;
+        ry = eyes.settled ? wrapAngle(ahead) : turnToward(ry, ahead, turn);
+      } else if (facing !== null) {
         facingCat = false;
         ry = facing;
       } else if (walking) {
@@ -887,7 +953,7 @@ export async function createSandbox(
 
     Object.assign(focus, myMotion.focus);
     // 반전 연출 동안은 줌도 멈춘다(연출이 카메라를 쥔다)
-    zoom.update(cutscene ? 1 : zoomFactor, dt);
+    zoom.update(cutscene || looking ? 1 : zoomFactor, dt);
     rig.height = zoom.height;
     rig.distance = Math.min(zoom.distance, maxDistance);
     // 반전 연출 동안은 연출이 카메라를 쥔다
@@ -898,9 +964,12 @@ export async function createSandbox(
       if (viewYaw !== null)
         rig.yaw = turnToward(rig.yaw, viewYaw, 1 - Math.exp(-dt / VIEW_TURN_TAU_MS));
       rig.update(focus, dt, delta);
+      eyes.update(dt, looking, me.root.position, rig.yaw, lookPitch);
       home?.editor.updateCamera(dt);
     }
-    mapView.fader.update(dt, cutscene ? null : camera.position, focus);
+    me.showBody(!eyes.inside);
+    // 눈으로 볼 때는 앞을 가린 것이 비쳐 보이면 안 된다
+    mapView.fader.update(dt, cutscene || eyes.active ? null : camera.position, focus);
 
     // 원격 주민: 100ms 전 보간 위치
     remote.length = 0;
@@ -913,6 +982,8 @@ export async function createSandbox(
       snowSelf.pose = pose;
       snowSelf.chased = chased;
       snowSelf.ahead = wrapAngle(rig.yaw + Math.PI);
+      snowSelf.look = looking && eyes.settled ? eyes : null;
+      snowSelf.hidden = eyes.inside;
       snowSelf.busy = place !== null || (self?.exclusive ?? '') !== '' || cutscene !== null;
       snow.update(dt, now, snowSelf, remote, engine.quality);
       snow.updateTag(engine.size, onTop && !cutscene);
@@ -951,7 +1022,7 @@ export async function createSandbox(
     floatLayer.update(engine.size);
 
     // 자국 데칼(같은 목록이면 아무것도 하지 않는다)
-    marks.sync(me, myMarks);
+    marks.sync(me, eyes.inside ? NO_MARKS : myMarks);
     remoteMarks.forEach(syncRemoteMarks);
 
     sample.entrance = entranceNear(map, pos);
@@ -1057,6 +1128,12 @@ export async function createSandbox(
     },
     aimSnow: (drag) => snow?.aimSnow(drag),
     endAim: (fire) => snow?.endAim(fire),
+    turnAim(dx, dy) {
+      if (!looking) return;
+      const turn = dragToCameraDelta(dx * AIM_TURN, dy * AIM_TURN, engine.size.height);
+      rig.yaw += turn.yaw;
+      aimPitch += turn.pitch;
+    },
     previewSnowman: (id, look) => snow?.previewSnowman(id, look),
     setBlocked(ids) {
       blocked = new Set(ids);

@@ -11,6 +11,7 @@ import {
   type SnowTarget,
 } from '@psv/game-core';
 import { groundHeight, type MapDef } from '@psv/shared';
+import { createLookAim, drawCrosshair, type Look } from './lookAim';
 import type { SnowMarks, Tint } from './snowMarks';
 import type { SnowDrag } from './snowRules';
 
@@ -26,9 +27,12 @@ const DOT_SEC = 0.027;
 const DOT_RADIUS = 0.1;
 // 길 바로 아래 땅에도 옅은 점을 찍어 방향과 거리를 가늠하게 한다
 const TRACE_RADIUS = 0.12;
+// 1인칭에서 눈앞의 점은 화면을 덮는다. 이보다 가까운 것은 빼고, 이 거리까지 점점 키운다(m)
+const DOT_NEAR_M = 1.2;
+const DOT_FULL_M = 7;
 
 export interface AimScene {
-  /** 선 자리와 땅 높이 */
+  /** 선 자리와 발 높이(뛰면 뜬 높이까지) */
   from: { x: number; y: number; z: number };
   /** 카메라 앞쪽 방향 */
   ahead: number;
@@ -42,6 +46,8 @@ export interface AimScene {
   able: boolean;
   /** 지금 떼거나 누르면 던져진다 */
   ready: boolean;
+  /** 1인칭으로 보고 있으면 그 눈. 이때는 화면 가운데의 조준점을 겨눈다 */
+  look: Look | null;
 }
 
 export interface Shot {
@@ -50,7 +56,7 @@ export interface Shot {
 }
 
 export interface SnowAiming {
-  /** 끌어서 겨누는 중인 방향. 겨누지 않으면 null */
+  /** 끌어서 겨누는 중인 방향. 겨누지 않거나 1인칭이면 null */
   readonly facing: number | null;
   /** 끌어서 겨눈다. null은 버튼 가운데로 되돌려 놓아, 지금 떼면 취소되는 상태 */
   drag(drag: SnowDrag | null): void;
@@ -85,22 +91,28 @@ export function createSnowAiming(map: MapDef, obstacles: readonly SnowObstacle[]
       Math.sin(ahead) * d.x - Math.cos(ahead) * d.y,
     );
 
+  const lookAim = createLookAim(map, obstacles);
+
   const pick = (s: AimScene) => {
-    const aim = aimSnowball(
-      s.from,
-      s.ahead,
-      s.people,
-      (way, sec) =>
-        flightEnd(map, obstacles, s.from, way, probe).t >= sec &&
-        snowTargetHit(way, 0, sec, s.snowmen, hitAt) === null,
-      target,
-    );
+    const clear = (way: SnowballPath, sec: number) =>
+      flightEnd(map, obstacles, s.from, way, probe).t >= sec &&
+      snowTargetHit(way, 0, sec, s.snowmen, hitAt) === null;
+    const aim = s.look
+      ? lookAim.solve(s.look, s, target, clear)
+      : aimSnowball(s.from, s.ahead, s.people, clear, target);
     target = aim.target;
     return aim;
   };
 
-  const drawPath = (marks: SnowMarks, s: AimScene, d: SnowDrag) => {
-    throwPath(s.from, yawOf(d, s.ahead), dragLift(d.power), path);
+  /** 끌어서 겨눈 방향과 올림. 1인칭은 끄는 만큼 화면이 돌고, 조준점이 가리키는 곳을 그대로 겨눈다 */
+  const dragged = (s: AimScene, d: SnowDrag): Shot => {
+    if (!s.look) return { ry: yawOf(d, s.ahead), lift: dragLift(d.power) };
+    const { ry, lift } = lookAim.solve(s.look, s, null, null);
+    return { ry, lift };
+  };
+
+  const drawPath = (marks: SnowMarks, s: AimScene, { ry, lift }: Shot) => {
+    throwPath(s.from, ry, lift, path);
     flightEnd(map, obstacles, s.from, path, end);
     const body: SnowTarget | null = snowTargetHit(path, 0, end.t, s.bodies, hitAt);
     const at = body ? hitAt : end.at;
@@ -110,7 +122,14 @@ export function createSnowAiming(map: MapDef, obstacles: readonly SnowObstacle[]
     for (let i = 1; i * DOT_SEC < end.t; i++) {
       snowballAt(path, i * DOT_SEC, dot);
       if (Math.hypot(dot.x - path.x, dot.z - path.z) >= until) break;
-      marks.facing(dot.x, dot.y, dot.z, DOT_RADIUS, 0, line, alpha);
+      let size = DOT_RADIUS;
+      if (s.look) {
+        const { eye } = s.look;
+        const far = Math.hypot(dot.x - eye.x, dot.y - eye.y, dot.z - eye.z);
+        if (far < DOT_NEAR_M) continue;
+        size *= Math.min(1, far / DOT_FULL_M);
+      }
+      marks.facing(dot.x, dot.y, dot.z, size, 0, line, alpha);
       if (i % 2 === 0)
         marks.flat(dot.x, groundHeight(map, dot), dot.z, TRACE_RADIUS, 0, line, alpha * 0.5);
     }
@@ -128,15 +147,14 @@ export function createSnowAiming(map: MapDef, obstacles: readonly SnowObstacle[]
 
   return {
     get facing() {
-      return pull && scene ? yawOf(pull, scene.ahead) : null;
+      return pull && scene && !scene.look ? yawOf(pull, scene.ahead) : null;
     },
     drag(next) {
       dragging = true;
       pull = next;
     },
     release() {
-      const shot =
-        pull && scene ? { ry: yawOf(pull, scene.ahead), lift: dragLift(pull.power) } : null;
+      const shot = pull && scene ? dragged(scene, pull) : null;
       dragging = false;
       pull = null;
       return shot;
@@ -178,7 +196,11 @@ export function createSnowAiming(map: MapDef, obstacles: readonly SnowObstacle[]
         scene.ready ? WARM : IDLE,
         dragging ? 0 : ring.alpha,
       );
-      if (pull) drawPath(marks, scene, pull);
+      if (pull) drawPath(marks, scene, dragged(scene, pull));
+      const { look, able, ready } = scene;
+      if (!look || !able) return;
+      const locked = target !== null && !dragging;
+      drawCrosshair(marks, look, !ready ? IDLE : locked ? HIT : WARM, ready ? 0.95 : 0.6, locked);
     },
   };
 }

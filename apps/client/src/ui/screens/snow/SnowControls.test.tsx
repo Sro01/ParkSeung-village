@@ -4,7 +4,12 @@ import { EMPTY_SNOW, type SnowStatus } from '@/render/sandbox/snow/snowPlay';
 import { useSnowStore } from '@/store/snow';
 import { SnowControls } from './SnowControls';
 
-const calls = vi.hoisted(() => ({ throwSnow: vi.fn(), aimSnow: vi.fn(), endAim: vi.fn() }));
+const calls = vi.hoisted(() => ({
+  throwSnow: vi.fn(),
+  aimSnow: vi.fn(),
+  endAim: vi.fn(),
+  turnAim: vi.fn(),
+}));
 const covered = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@/store/cat', () => ({ useFloatsCovered: covered }));
 vi.mock('@/store/snow', async (load) => ({ ...(await load<object>()), ...calls }));
@@ -55,7 +60,10 @@ test('끌면 겨누고 떼면 그대로 던진다. 가운데로 되돌리면 취
   move(600, 257);
   expect(calls.aimSnow).toHaveBeenLastCalledWith({ x: 0, y: -1, power: 0.5 });
   expect(tip()).toBeNull();
+  // 1인칭이면 끈 만큼 화면이 돈다: 되돌리면 되돌아온다
+  expect(calls.turnAim).toHaveBeenLastCalledWith(0, -43);
   move(603, 299);
+  expect(calls.turnAim).toHaveBeenLastCalledWith(3, 42);
   expect(calls.aimSnow).toHaveBeenLastCalledWith(null);
   expect(tip()).toBe('떼면 취소');
   move(700, 300);
