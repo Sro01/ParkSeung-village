@@ -1,13 +1,14 @@
 import type { Vec2 } from '@psv/shared';
 import { TAP_SLOP_PX } from '@/platform/multiTouchTap';
 import { dragToCameraDelta } from './cameraDrag';
-import { createJoystickView, joystickVector } from './joystick';
+import { createJoystickView, joystickRuns, joystickVector } from './joystick';
 import {
   ACT_KEYS,
   JUMP_KEY,
   MINIMAP_KEY,
   MOVE_KEYS,
   ROLL_KEY,
+  RUN_KEYS,
   THROW_KEY,
   USE_KEY,
   VIEW_KEY,
@@ -30,6 +31,10 @@ const KEY_EVENTS: Readonly<Record<string, ActionEvent>> = {
 export interface ActionStream {
   /** 이동 입력. x 오른쪽 +, z 화면 아래(뒤) +, 길이 ≤ 1. 카메라 기준이므로 cameraRelativeMove로 월드 방향을 얻는다. */
   readonly move: Vec2;
+  /** 달리려 한다(조이스틱을 테두리 밖 점선까지 밀거나 Shift를 누른 채 이동). allowRun으로 켜 둔 동안만 */
+  readonly run: boolean;
+  /** 달리기를 받을지(처음에는 받지 않는다). 받는 동안 조이스틱에 달리기 테두리가 보인다. 매 프레임 불러도 된다 */
+  allowRun(allowed: boolean): void;
   /** 지난번 읽은 뒤 쌓인 카메라 회전(라디안). 읽으면 비워지므로 프레임에 한 곳에서 한 번만 읽는다. */
   readonly cameraDelta: { yaw: number; pitch: number };
   /** 지난번 읽은 뒤 쌓인 핀치·휠 줌 배율(거리에 곱함, >1 멀어짐). 읽으면 1로 돌아간다. */
@@ -81,6 +86,7 @@ interface Drag {
 export function createActionStream(target: HTMLElement, surface: Element = target): ActionStream {
   const keys = new Set<string>();
   const actKeys = new Set<string>();
+  const runKeys = new Set<string>();
   const listeners: Record<ActionEvent, Set<() => void>> = {
     act: new Set(),
     use: new Set(),
@@ -93,6 +99,8 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const view = createJoystickView(target);
   let joystick: Drag | null = null;
   let joyMove: Vec2 = { x: 0, z: 0 };
+  let joyRun = false;
+  let runAllowed = false;
   let look: Drag | null = null;
   // 오른쪽 절반 두 손가락. 핀치 동안 시점 회전은 멈춘다
   let pinch: { a: Drag; b: Drag; span: number } | null = null;
@@ -110,8 +118,23 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     for (const cb of [...listeners[event]]) cb();
   };
 
+  const markRun = () => view.setRun(!runAllowed ? 'off' : joyRun ? 'on' : 'ready');
+
+  /** 조이스틱을 댄 곳에서 (dx, dy) 쪽 화면 끝까지의 거리(px) */
+  const roomToward = (from: Drag, dx: number, dy: number, dist: number) => {
+    const rect = target.getBoundingClientRect();
+    const x = dx < 0 ? from.startX - rect.left : rect.right - from.startX;
+    const y = dy < 0 ? from.startY - rect.top : rect.bottom - from.startY;
+    return Math.min(
+      dx === 0 ? Infinity : (x * dist) / Math.abs(dx),
+      dy === 0 ? Infinity : (y * dist) / Math.abs(dy),
+    );
+  };
+
   const endJoystick = () => {
     joystick = null;
+    joyRun = false;
+    markRun();
     joyMove = { x: 0, z: 0 };
     view.hide();
   };
@@ -212,6 +235,9 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       const dx = e.clientX - joystick.startX;
       const dy = e.clientY - joystick.startY;
       joyMove = joystickVector(dx, dy);
+      const dist = Math.hypot(dx, dy);
+      joyRun = joystickRuns(dist, roomToward(joystick, dx, dy, dist), joyRun);
+      markRun();
       view.moveKnob(dx, dy);
     } else if (pinch && (pinch.a.id === e.pointerId || pinch.b.id === e.pointerId)) {
       const moved = pinch.a.id === e.pointerId ? pinch.a : pinch.b;
@@ -266,6 +292,7 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     const code = e.code;
     if (MOVE_KEYS.has(code) || ACT_KEYS.has(code)) e.preventDefault();
     if (MOVE_KEYS.has(code)) keys.add(code);
+    if (RUN_KEYS.has(code)) runKeys.add(code);
     if (e.repeat) return;
     if (ACT_KEYS.has(code)) {
       actKeys.add(code);
@@ -278,11 +305,13 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
   const onKeyUp = (e: KeyboardEvent) => {
     keys.delete(e.code);
     actKeys.delete(e.code);
+    runKeys.delete(e.code);
   };
 
   const releaseAll = () => {
     keys.clear();
     actKeys.clear();
+    runKeys.clear();
     endJoystick();
     look = null;
     pinch = null;
@@ -312,6 +341,14 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
       const z = k.z + joyMove.z;
       const len = Math.hypot(x, z);
       return len > 1 ? { x: x / len, z: z / len } : { x, z };
+    },
+    get run() {
+      return runAllowed && (joyRun || (runKeys.size > 0 && keys.size > 0));
+    },
+    allowRun(allowed) {
+      if (allowed === runAllowed) return;
+      runAllowed = allowed;
+      markRun();
     },
     get cameraDelta() {
       const d = { yaw, pitch };

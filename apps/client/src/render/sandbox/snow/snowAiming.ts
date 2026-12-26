@@ -58,6 +58,8 @@ export interface Shot {
 export interface SnowAiming {
   /** 끌어서 겨누는 중인 방향. 겨누지 않거나 1인칭이면 null */
   readonly facing: number | null;
+  /** 던지기 버튼을 누른 채 끄는 중 */
+  readonly dragging: boolean;
   /** 끌어서 겨눈다. null은 버튼 가운데로 되돌려 놓아, 지금 떼면 취소되는 상태 */
   drag(drag: SnowDrag | null): void;
   /** 끌기를 끝낸다. 겨눈 대로 던질 것이면 그 방향과 올림 */
@@ -146,6 +148,9 @@ export function createSnowAiming(map: MapDef, obstacles: readonly SnowObstacle[]
   };
 
   return {
+    get dragging() {
+      return dragging;
+    },
     get facing() {
       return pull && scene && !scene.look ? yawOf(pull, scene.ahead) : null;
     },

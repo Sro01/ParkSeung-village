@@ -82,6 +82,30 @@ describe('원격 위치 보간', () => {
     expect(it.sample('a', 5000)).toBe(null);
   });
 
+  test('보내는 간격(83ms)과 패치 간격(66ms)이 어긋나도 같은 빠르기로 달린다', () => {
+    const it = createInterpolator();
+    const SPEED = 8.7;
+    const patches: { at: number; x: number }[] = [];
+    let seen = -1;
+    for (let at = 0; at < 6000; at += 66.7) {
+      const sent = Math.floor(at / 83.3);
+      if (sent !== seen) patches.push({ at, x: (sent * 83.3 * SPEED) / 1000 });
+      seen = sent;
+    }
+    const xs: number[] = [];
+    for (let now = 0; now < 6000; now += 16.7) {
+      while (patches[0] && patches[0].at <= now) {
+        const p = patches.shift();
+        if (p) it.push('a', p.at, pose(p.x, 0));
+      }
+      xs.push(it.sample('a', now)?.x ?? 0);
+    }
+    // 첫 0.6초(박자를 익히는 동안)를 빼고 100ms 구간마다 잰다
+    const speeds = xs.slice(42).map((x, i) => ((x - (xs[i + 36] ?? 0)) / 100.2) * 1000);
+    expect(Math.min(...speeds)).toBeGreaterThan(SPEED * 0.85);
+    expect(Math.max(...speeds)).toBeLessThan(SPEED * 1.15);
+  });
+
   test('같은 시각이나 과거 시각의 스냅숏은 앞의 것을 덮거나 버린다', () => {
     const it = createInterpolator();
     it.push('a', 1000, pose(0, 0));

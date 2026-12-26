@@ -83,9 +83,13 @@ export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
 
 // 제자리 걸음 클립의 자연 속도(m/s)
 const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
+// 달릴 때 상체를 앞으로 기울이는 각도(라디안)
+const RUN_LEAN = 0.22;
 const MOVE_MIN_SPEED = 0.3;
 // 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다. 빙판에서 막 나온 속도(×1.28)보다도 위다
-const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 2;
+const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 1.8;
+// 남의 속도는 어림값이라 흔들린다. 한 번 달리면 이보다 느려져야 걷는다
+const RUN_KEEP_SPEED = PLAYER_WALK_SPEED + 1;
 // 빙판에서는 발을 이만큼만 놀리고 나머지는 미끄러져 간다. 느려질수록 발도 멎는다
 const SKATE_CADENCE = 0.3;
 // 빙판에서 균형을 잡는 팔: 옆으로 벌린 정도(라디안, 0 = 수평)와 번갈아 오르내리는 폭
@@ -147,7 +151,13 @@ export const restKindOf = (catState: string): RestKind | null =>
   isRest(catState) ? catState : null;
 
 /** 이동 속도·활동 → 기본 클립과 재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
-export function residentClipFor(s: { speed: number; activity: ResidentActivity; ice?: boolean }): {
+export function residentClipFor(s: {
+  speed: number;
+  activity: ResidentActivity;
+  ice?: boolean;
+  /** 지금 달리는 동작 중 */
+  running?: boolean;
+}): {
   clip: ResidentClip;
   timeScale: number;
 } {
@@ -165,7 +175,8 @@ export function residentClipFor(s: { speed: number; activity: ResidentActivity; 
     return { clip: isStill(s.activity) ? STILL_CLIPS[s.activity] : 'idle', timeScale: 1 };
   if (s.activity === 'walk' && s.speed <= WALK_WITH_CAT_MAX_SPEED)
     return { clip: 'walkWithCat', timeScale: scale(NATURAL_SPEED.walkWithCat) };
-  if (s.speed >= RUN_MIN_SPEED) return { clip: 'run', timeScale: scale(NATURAL_SPEED.run) };
+  if (s.speed >= (s.running ? RUN_KEEP_SPEED : RUN_MIN_SPEED))
+    return { clip: 'run', timeScale: scale(NATURAL_SPEED.run) };
   return { clip: 'walk', timeScale: scale(NATURAL_SPEED.walk) };
 }
 
@@ -212,6 +223,22 @@ export function composeSkate(walk: AnimationClip): AnimationClip {
     );
   }
   return new AnimationClip('skate', walk.duration, tracks);
+}
+
+/** 달리기 클립: glb의 run은 상체가 곧아서 몸을 앞으로 기울이고, 고개는 앞을 보게 조금 되돌린다 */
+export function composeRun(run: AnimationClip): AnimationClip {
+  const tracks = run.tracks.map((t) => t.clone());
+  const q = new Quaternion();
+  for (const [bone, angle] of [
+    ['B_Spine', RUN_LEAN],
+    ['B_Head', -RUN_LEAN * 0.7],
+  ] as const) {
+    const tilt = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle);
+    const values = tracks.find((t) => t.name === `${bone}.quaternion`)?.values;
+    for (let i = 0; values && i < values.length; i += 4)
+      q.fromArray(values, i).premultiply(tilt).toArray(values, i);
+  }
+  return new AnimationClip('run', run.duration, tracks);
 }
 
 /** 루트 기준 받침 위치 → hold 자세의 엉덩이 뼈 기준(엉덩이 회전은 항등이라 위치 차만 뺀다) */
@@ -362,6 +389,7 @@ function composeSeatedGesture(seated: AnimationClip, gesture: AnimationClip): An
 
 // 합성 클립은 glb(걷기 클립 객체)마다 한 번만 만들어 모든 주민이 나눠 쓴다
 const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
+const runCache = new WeakMap<AnimationClip, AnimationClip>();
 const skateCache = new WeakMap<AnimationClip, AnimationClip>();
 const lieCache = new WeakMap<AnimationClip, AnimationClip>();
 const chairCache = new WeakMap<AnimationClip, AnimationClip>();
@@ -382,6 +410,15 @@ function skateClip(walk: AnimationClip): AnimationClip {
   if (!clip) {
     clip = composeSkate(walk);
     skateCache.set(walk, clip);
+  }
+  return clip;
+}
+
+function runClip(run: AnimationClip): AnimationClip {
+  let clip = runCache.get(run);
+  if (!clip) {
+    clip = composeRun(run);
+    runCache.set(run, clip);
   }
   return clip;
 }
@@ -467,6 +504,8 @@ export interface ResidentView {
   throwArm(): void;
   /** 뛰는 자세(매 프레임). 몸을 띄우는 것은 root의 높이로 한다 */
   setJump(pose: JumpPose): void;
+  /** 달리는 동작 중 */
+  readonly running: boolean;
   /** 발이 떠 있다 */
   readonly airborne: boolean;
   /** 땅에서 뜬 높이(m) */
@@ -502,6 +541,8 @@ export async function createResidentView(
   const holdClip = clips.get('hold');
   if (walkClip && holdClip) clips.set('holdWalk', holdWalkClip(walkClip, holdClip));
   if (walkClip) clips.set('skate', skateClip(walkClip));
+  const glbRun = clips.get('run');
+  if (glbRun) clips.set('run', runClip(glbRun));
   const idleClip = clips.get('idle');
   if (idleClip) clips.set('lie', lieClip(idleClip));
   const sitClip = clips.get('sit');
@@ -644,7 +685,7 @@ export async function createResidentView(
     setLocomotion(speed, activity = '', ice = false) {
       const moving = speed >= MOVE_MIN_SPEED;
       const was = resting ? base.clip : null;
-      base = residentClipFor({ speed, activity, ice });
+      base = residentClipFor({ speed, activity, ice, running: base.clip === 'run' });
       resting = !moving && isStill(activity);
       if ((resting && was !== base.clip) || (moving && activity !== 'hold')) overlay = null;
       // 앉은 채 물려 일어난 주민은 선 자세로 그 동작을 잇는다
@@ -700,6 +741,9 @@ export async function createResidentView(
       jumping.height = height;
       jumping.tuck = tuck;
       jumping.crouch = crouch;
+    },
+    get running() {
+      return base.clip === 'run';
     },
     get airborne() {
       return jumping.airborne;

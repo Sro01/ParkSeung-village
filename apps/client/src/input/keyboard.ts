@@ -16,6 +16,7 @@ export const USE_KEY = 'KeyE';
 /** 마을에서는 점프. 미니게임에서는 E와 같은 행동 키다 */
 export const JUMP_KEY = 'Space';
 export const ACT_KEYS: ReadonlySet<string> = new Set([USE_KEY, JUMP_KEY]);
+export const RUN_KEYS: ReadonlySet<string> = new Set(['ShiftLeft', 'ShiftRight']);
 export const MINIMAP_KEY = 'KeyM';
 export const THROW_KEY = 'KeyF';
 export const ROLL_KEY = 'KeyR';

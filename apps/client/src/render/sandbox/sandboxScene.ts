@@ -50,6 +50,7 @@ import {
   RESIDENT_LABEL_HEIGHT,
   createAvatarManager,
   createResidentView,
+  type ResidentView,
   exclusiveOf,
   residentUrl,
   restKindOf,
@@ -198,6 +199,11 @@ const VIEW_TURN_TAU_MS = 180;
 const CAMERA_HEIGHT = 1.3;
 // 가린 것이 사라지면 카메라가 천천히 원래 거리로 돌아간다
 const SPEED_TAU_MS = 120;
+// 걷기와 달리기 사이를 오가는 시간
+const RUN_BLEND_MS = 180;
+// 달리는 발밑에 이는 가루: 약 두 걸음에 한 번, 이만큼 가까운 주민까지
+const RUN_DUST_MS = 180;
+const RUN_DUST_NEAR_M = 20;
 // 처음 카메라가 바라볼 방향(박승마을은 입구에서 광장 쪽인 동쪽, 나머지는 북쪽)과 높이, 씅질이 옷
 const START: Readonly<Record<MapId, { yaw: number; pitch: number; costume?: CatCostume }>> = {
   parkseung: { yaw: -Math.PI / 2, pitch: 0.32 },
@@ -412,6 +418,9 @@ export async function createSandbox(
     showMeUntil = Math.max(showMeUntil, performance.now() + ms);
   };
   let speed = 0;
+  /** 0 = 걷기, 1 = 달리기 */
+  let run = 0;
+  let runDustClock = 0;
   const myMotion = createSeatMotion();
   const myJump = createJumpMotion();
   const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
@@ -804,6 +813,18 @@ export async function createSandbox(
     if (!same) hooks.setFloats(floats);
   };
 
+  const kickDust = (view: ResidentView | undefined, at: Vec2) => {
+    if (view?.running && view.root.visible && !view.airborne && within(at, RUN_DUST_NEAR_M))
+      dust.burst(at.x, ground(at) + 0.05, at.z, 2, 0.9, 0.045);
+  };
+  const updateRunDust = (dt: number) => {
+    runDustClock += dt;
+    if (runDustClock < RUN_DUST_MS) return;
+    runDustClock = 0;
+    kickDust(me, pos);
+    for (const snap of remote) kickDust(avatars.get(snap.id), snap);
+  };
+
   const addSwingRider = (p: PlayerView, id: string) => {
     const seat = id === selfId ? handle.mySeat : p.seat;
     if (swingKeys.includes(seat)) ridersNow.add(seat);
@@ -874,7 +895,14 @@ export async function createSandbox(
       // 숨긴 탭에서 돌아온 첫 프레임은 dt가 0이다. 숨기기 전의 미끄러짐을 잇지 않는다
       if (place || dt === 0) stopGlide(glide);
       const ice = onIce(map, pos);
-      const maxSpeed = walkSpeed(chased, snow?.rolling ?? false, ice);
+      // 씅질이는 걷는 속도로 따라오고, 겨눌 때는 옆걸음이다. 마이룸은 달리기에 좁다
+      input.allowRun(
+        !home && !chased && !snow?.rolling && !snow?.aiming && (self?.exclusive ?? '') === '',
+      );
+      run = Math.min(1, Math.max(0, run + ((input.run ? 1 : -1) * dt) / RUN_BLEND_MS));
+      const rolling = snow?.rolling ?? false;
+      const walk = walkSpeed(chased, rolling, ice);
+      const maxSpeed = walk + (walkSpeed(chased, rolling, ice, true) - walk) * run;
       if (myJump.airborne) glideInAir(glide, dir, maxSpeed, dt, step);
       else stepGlide(glide, dir, maxSpeed, ice, dt, step);
       moveBody(walkMap, pos, step, next);
@@ -916,6 +944,8 @@ export async function createSandbox(
       pos.z = next.z;
     } else {
       speed = 0;
+      run = 0;
+      input.allowRun(false);
       stopGlide(glide);
     }
     stand.x = pos.x;
@@ -976,6 +1006,7 @@ export async function createSandbox(
     players.forEach(sampleRemote);
     avatars.sync(remote);
     avatars.update(dt, camera);
+    updateRunDust(dt);
     if (snow) {
       snowSelf.id = selfId;
       snowSelf.view = me;
@@ -1141,6 +1172,8 @@ export async function createSandbox(
     },
     setOnTop(next) {
       onTop = next;
+      // 씬이 멈춘 동안 미니게임의 조이스틱에는 달리기가 없다
+      if (!next) input.allowRun(false);
       // 미니게임이 같은 줌 값을 이어 쓰게 덮이기 전에 저장해 둔다
       if (!next) zoom.flush();
       showLabels();
@@ -1184,6 +1217,7 @@ export async function createSandbox(
     dispose() {
       if (disposed) return;
       disposed = true;
+      input.allowRun(false);
       for (const off of offs) off();
       offDebug?.();
       home?.editor.dispose();

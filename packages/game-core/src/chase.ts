@@ -3,7 +3,9 @@ import {
   APPEASE_PAT_WINDOW_MS,
   CHASE_GIVEUP_MS,
   CHASE_SPEED_FACTOR,
+  ICE_RUN_SPEED,
   ICE_SPEED_FACTOR,
+  PLAYER_RUN_SPEED,
   PLAYER_WALK_SPEED,
   ROLL_SPEED_FACTOR,
 } from '@psv/shared';
@@ -33,8 +35,12 @@ export function chaseOutcome(state: ChaseState, nowMs: number, event: ChaseEvent
   return nowMs - state.startedAt >= CHASE_GIVEUP_MS ? 'gaveUp' : 'continue';
 }
 
-/** 주민이 낼 수 있는 속도(m/s). 쫓기거나 눈덩이를 굴리면 느려지고 빙판에서는 빨라진다 */
-export function walkSpeed(chased: boolean, rolling: boolean, ice = false): number {
+/**
+ * 주민이 낼 수 있는 속도(m/s). 쫓기거나 눈덩이를 굴리면 느려지고 빙판에서는 빨라진다.
+ * run = 달리는 중. 쫓기거나 굴릴 때는 달려도 걷는 속도다
+ */
+export function walkSpeed(chased: boolean, rolling: boolean, ice = false, run = false): number {
+  if (run && !chased && !rolling) return ice ? ICE_RUN_SPEED : PLAYER_RUN_SPEED;
   return (
     PLAYER_WALK_SPEED *
     (chased ? CHASE_SPEED_FACTOR : 1) *
