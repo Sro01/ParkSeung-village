@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Engine } from './engine';
 import {
   autoQuality,
+  controlQuality,
+  DEFAULT_RATIO,
   createQualityGovernor,
   isSoftwareRenderer,
   LAST_FULL_STEP,
@@ -132,6 +134,7 @@ describe('픽셀 비율', () => {
 function fakeEngine(gpu: string) {
   let now = 0;
   let frame = (_dtMs: number) => {};
+  let listeners = 0;
   const tiers: string[] = [];
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const gl = { getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => gpu };
@@ -140,12 +143,17 @@ function fakeEngine(gpu: string) {
     setQuality: (tier: string) => tiers.push(tier),
     onFrame: (cb: (dtMs: number) => void) => {
       frame = cb;
-      return () => {};
+      listeners += 1;
+      return () => {
+        listeners -= 1;
+        frame = () => {};
+      };
     },
   } as unknown as Engine;
   return {
     engine,
     tiers,
+    listeners: () => listeners,
     run(ms: number, interval: number) {
       frame(0);
       for (let t = 0; t < ms; t += interval) {
@@ -174,5 +182,39 @@ describe('autoQuality', () => {
     expect(tiers.at(-1)).toBe('bare');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+});
+
+describe('controlQuality', () => {
+  it('고정하면 아무리 느려도 그대로고, 자동으로 돌아오면 처음 칸부터 새로 잰다', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { engine, tiers, listeners, run } = fakeEngine('Mali-G31');
+    const control = controlQuality(engine, 'auto');
+    expect(control.fixed).toBe(false);
+    run(4000, 400);
+    expect(tiers.at(-1)).toBe('bare');
+
+    control.choose('high');
+    expect(control.fixed).toBe(true);
+    expect(listeners()).toBe(0);
+    run(20000, 400);
+    expect(tiers.at(-1)).toBe('high');
+
+    control.choose('auto');
+    expect(control.fixed).toBe(false);
+    expect(tiers.at(-1)).toBe('mid');
+    run(4000, 400);
+    expect(tiers.at(-1)).toBe('bare');
+    control.dispose();
+    expect(listeners()).toBe(0);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('고정 화질은 자동이 오르내리는 칸 가운데 하나씩이다', () => {
+    const at = (['low', 'mid', 'high'] as const).map((tier) =>
+      QUALITY_STEPS.findIndex((s) => s.tier === tier && s.ratio === DEFAULT_RATIO[tier]),
+    );
+    expect(at).toEqual([LAST_FULL_STEP, 3, 0]);
   });
 });
