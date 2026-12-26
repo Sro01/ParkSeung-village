@@ -13,9 +13,6 @@ export const SNAP_DISTANCE = 4;
 export const MOVE_SEND_INTERVAL_MS = 80;
 
 const BUFFER_SPAN_MS = 1000;
-// 패치가 한동안 없다가 오면(멈춰 있던 주민) 앞 스냅숏을 한 패치 전 시각에 다시 둬 긴 공백을 미끄러지지 않게 한다
-const HOLD_GAP_MS = 250;
-const NOMINAL_PATCH_MS = 66;
 // 이동은 약 83ms마다 보내는데 패치는 66ms마다 와서 도착 간격이 66·132ms로 들쭉날쭉하다.
 // 도착 시각 대신 보낸 박자를 추정해 찍는다. 늦은 도착에 더 세게 맞춰야 다음 위치가 오기 전에 멈칫하지 않는다
 const LATE_GAIN = 0.5;
@@ -24,7 +21,7 @@ const PERIOD_GAIN = 0.05;
 const PERIOD_MIN_MS = 60;
 const PERIOD_MAX_MS = 110;
 const PERIOD_START_MAX_MS = 84;
-// 박자에서 이보다 벗어나면 박자가 바뀐 것으로 보고 도착 시각에 다시 맞춘다
+// 박자에서 이보다 늦으면 서 있다가 다시 움직인 것(또는 패치가 몰린 것)으로 본다
 const RESYNC_MS = 80;
 const SAME_POSE_EPSILON = 1e-3;
 const TAU = Math.PI * 2;
@@ -44,13 +41,11 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 
 /** 새 스냅숏을 찍을 시각. track.period도 함께 맞춘다 */
 function beat(track: Track, lastT: number, timeMs: number): number {
-  if (track.period === 0) {
-    track.period = clamp(timeMs - track.arrivedAt, PERIOD_MIN_MS, PERIOD_START_MAX_MS);
-    return timeMs;
-  }
   const expected = lastT + track.period;
   const late = timeMs - expected;
-  if (Math.abs(late) > RESYNC_MS) return Math.max(timeMs, lastT + 1);
+  if (late > RESYNC_MS) return timeMs;
+  // 몰려온 것은 한꺼번에 건너뛰지 않고 두 배까지만 빨리 따라잡는다
+  if (late < -RESYNC_MS) return Math.max(timeMs + RESYNC_MS, lastT + track.period / 2);
   track.period = clamp(track.period + late * PERIOD_GAIN, PERIOD_MIN_MS, PERIOD_MAX_MS);
   return expected + late * (late > 0 ? LATE_GAIN : EARLY_GAIN);
 }
@@ -91,14 +86,24 @@ export function createInterpolator(): Interpolator {
       const next: Snapshot = { t: timeMs, x: pose.x, z: pose.z, ry: pose.ry };
       if (last) {
         const gap = timeMs - track.arrivedAt;
-        if (gap < 0) return;
+        // 패치는 누가 움직여도 온다. 이 주민의 새 자리가 아니면 박자로 세지 않는다
+        if (gap < 0 || (pose.x === last.x && pose.z === last.z && pose.ry === last.ry)) return;
         if (gap === 0) {
           buf[buf.length - 1] = { ...next, t: last.t };
           return;
         }
+        const first = track.period === 0;
+        if (first) track.period = clamp(gap, PERIOD_MIN_MS, PERIOD_START_MAX_MS);
         if (Math.hypot(pose.x - last.x, pose.z - last.z) > SNAP_DISTANCE) buf.length = 0;
-        else if (gap > HOLD_GAP_MS) buf.push({ ...last, t: timeMs - NOMINAL_PATCH_MS });
-        else next.t = beat(track, last.t, timeMs);
+        else {
+          if (!first || gap > PERIOD_MAX_MS) next.t = beat(track, last.t, timeMs);
+          const shownT = timeMs - INTERPOLATION_DELAY_MS;
+          // 화면은 이미 last에 닿아 서 있다. 그 자리에서 이어 출발해야 중간부터 튀지 않는다
+          if (shownT > last.t) {
+            buf.push({ ...last, t: shownT });
+            next.t = Math.max(next.t, shownT + track.period);
+          }
+        }
       }
       track.arrivedAt = timeMs;
       buf.push(next);

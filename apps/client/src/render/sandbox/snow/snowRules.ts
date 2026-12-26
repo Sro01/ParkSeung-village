@@ -56,6 +56,9 @@ export function snowDrag(dx: number, dy: number): SnowDrag | null {
   return { x: dx / px, y: dy / px, power };
 }
 
+// 60fps로 빙판을 달려도(0.16m) 한 번에 끝난다
+const BLOCK_STEP_M = 0.2;
+
 /** 몸이 눈사람 겉면에서 떨어져야 하는 거리(m). 둥근 덩이라 발치는 조금 파고들어도 된다 */
 const bodyGap = (snowman: Snowman) => (snowman.balls[0] ?? 0) * 0.9 + PLAYER_RADIUS;
 
@@ -64,6 +67,38 @@ const bodyGap = (snowman: Snowman) => (snowman.balls[0] ?? 0) * 0.9 + PLAYER_RAD
  * 더 파고드는 것만 막으므로 바깥으로는 늘 걸어 나올 수 있다. 밀려난 곳에 못 서면 제자리에 선다
  */
 export function blockBySnowmen(
+  from: Vec2,
+  next: Vec2,
+  snowmen: readonly Snowman[],
+  stands: (x: number, z: number) => boolean,
+): void {
+  const stepX = next.x - from.x;
+  const stepZ = next.z - from.z;
+  const parts = Math.ceil(Math.hypot(stepX, stepZ) / BLOCK_STEP_M);
+  if (parts <= 1 || snowmen.length === 0) {
+    blockStep(from, next, snowmen, stands);
+    return;
+  }
+  // 프레임이 느리면 한 걸음이 작은 눈사람보다 길다. 나눠 걸어야 건너편으로 넘어가지 않는다
+  const at = { x: from.x, z: from.z };
+  let pushed = false;
+  for (let i = 0; i < parts; i++) {
+    const x = at.x + stepX / parts;
+    const z = at.z + stepZ / parts;
+    next.x = x;
+    next.z = z;
+    blockStep(at, next, snowmen, stands);
+    pushed ||= next.x !== x || next.z !== z;
+    // 밀려난 뒤의 길은 벽을 아직 보지 않았다
+    if (pushed && !stands(next.x, next.z)) break;
+    at.x = next.x;
+    at.z = next.z;
+  }
+  next.x = at.x;
+  next.z = at.z;
+}
+
+function blockStep(
   from: Vec2,
   next: Vec2,
   snowmen: readonly Snowman[],

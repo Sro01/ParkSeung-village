@@ -645,6 +645,19 @@ describe('내 자리(mySeat)', () => {
     },
   );
 
+  test('달리다 앉으면 지금 자리를 먼저 알리고, 답이 올 때까지만 앉는 중이다', async () => {
+    const { room, handle, seatIs } = await sat('');
+    handle.setLocalPose({ x: 3.2, z: 3, ry: 0 }, now);
+    handle.setLocalPose({ x: 3.4, z: 3, ry: 0 }, now + 10);
+    room.sent.length = 0;
+    expect(handle.sittingDown).toBe(false);
+    handle.send('seat', { seat: 'furn_chair:0' });
+    expect(room.sent.map(([type]) => type)).toEqual(['move', 'seat']);
+    expect(handle.sittingDown).toBe(true);
+    seatIs('furn_chair:0');
+    expect([handle.sittingDown, handle.mySeat]).toEqual([false, 'furn_chair:0']);
+  });
+
   test('앉기 답이 오기 전에 걸으면 늦게 온 답이 앉히지 않는다', async () => {
     const { handle, seatIs } = await sat('');
     handle.setLocalPose({ x: 3, z: 3, ry: 0 }, now);

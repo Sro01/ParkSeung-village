@@ -170,6 +170,8 @@ export interface RoomHandle {
   readonly state: RoomStateView;
   /** 화면이 따를 내 자리(SeatSpot.key, 서 있으면 ''). 일어나거나 걸은 뒤에는 늦게 온 서버 상태와 상관없이 '' */
   readonly mySeat: string;
+  /** 앉겠다고 하고 답을 기다린다. 이때 자리가 바뀌면 걸은 것으로 보고 앉기를 그만둔다 */
+  readonly sittingDown: boolean;
   readonly status: ConnectionStatus;
   /** 앉기(seat)는 앞서 보낸 앉기의 답을 기다리는 동안 보내지 않는다(연타로 두 자리를 오가지 않게) */
   send<K extends keyof ClientMessages>(type: K, payload: ClientMessages[K]): void;
@@ -747,6 +749,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       const seat = serverSeat();
       return wanted === null || wanted.seat === seat ? seat : '';
     },
+    get sittingDown() {
+      return awaitingSeat(performance.now());
+    },
     get status() {
       return status;
     },
@@ -759,6 +764,8 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
           return;
         }
         if (awaitingSeat(at)) return;
+        // 달리다 앉으면 서버가 아는 자리는 아직 손이 닿지 않는 곳일 수 있다
+        if (lastPose && status === 'connected') mover.update(lastPose, at, true);
         wanted = { seat, at };
       }
       room.send(type, payload);
