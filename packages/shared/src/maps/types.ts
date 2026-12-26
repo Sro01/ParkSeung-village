@@ -66,6 +66,7 @@ export const XMAS_PROP_KINDS = [
   'light_snowflake',
   'light_gift',
   'pond_lights',
+  'pond_lights_l',
   'xmas_arch',
   'cabin',
   'campfire',
@@ -90,7 +91,6 @@ export const XMAS_PROP_KINDS = [
   'lamp',
   'bench',
   'fence',
-  'sign_parkseung',
 ] as const;
 export type XmasPropKind = (typeof XMAS_PROP_KINDS)[number];
 
@@ -258,7 +258,14 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
     d: 10,
     h: 0.5,
     walkable: true,
-    label: '땅에 꽂아 두른 낮은 전구 고리(연못·눈사람 마당)',
+    label: '땅에 꽂아 두른 낮은 전구 고리(눈사람 마당)',
+  },
+  pond_lights_l: {
+    w: 19.5,
+    d: 15,
+    h: 0.5,
+    walkable: true,
+    label: '땅에 꽂아 두른 낮은 전구 고리(언 연못)',
   },
   xmas_arch: {
     w: 6,

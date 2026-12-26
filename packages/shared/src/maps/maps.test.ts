@@ -18,6 +18,7 @@ import {
   cellOf,
   groundHeight,
   isWalkable,
+  surfaceAt,
 } from '../index';
 import type { MapDef, MapId, PropKind, Vec2 } from '../index';
 import { propCells, propRect } from './grid';
@@ -511,6 +512,38 @@ describe('크리스마스 마을', () => {
       for (const o of spots.slice(i + 1)) expect(distance(at, o.at)).toBeGreaterThan(r + o.r);
     });
     expect(isWalkable(map, treats.cocoa)).toBe(true);
+  });
+
+  test('트리·전구 아치·스폰·포털 아치가 북에서 남으로 한 줄이고, 포털 아치는 스폰을 본다', () => {
+    const [tree] = map.props.filter((p) => p.kind === 'xmas_tree');
+    const [gate] = map.props.filter((p) => p.kind === 'xmas_arch');
+    const portal = map.portals[0];
+    if (!tree || !gate || !portal) throw new Error('트리·포털 아치가 없다');
+    const arch = map.props.find((p) => p.kind === 'light_arch' && p.at.x === tree.at.x);
+    if (!arch) throw new Error('길 위의 전구 아치가 없다');
+    const line = [tree.at, arch.at, map.spawn, gate.at];
+    expect(new Set(line.map((p) => p.x)).size).toBe(1);
+    expect(line.map((p) => p.z)).toEqual(line.map((p) => p.z).sort((a, b) => a - b));
+    expect(portal.at).toEqual(gate.at);
+    expect(Math.cos(gate.rotY)).toBeCloseTo(-1);
+    // 최대 줌(10m)의 카메라와 스폰이 흩어지는 2m를 더해도 아치 앞이다
+    expect(gate.at.z - map.spawn.z).toBeGreaterThan(12.5);
+  });
+
+  test('얼음 위에는 막힌 칸이 없다', () => {
+    let ice = 0;
+    map.blocked.forEach((row, cz) =>
+      [...row].forEach((c, cx) => {
+        // 얼음 가장자리가 칸 중간을 지나기도 해 칸의 네 귀를 모두 본다
+        const corners = [0.01, 0.99].flatMap((x) =>
+          [0.01, 0.99].map((z) => ({ x: cx + x, z: cz + z })),
+        );
+        if (!corners.some((p) => surfaceAt(map, p) === 'ice')) return;
+        ice++;
+        expect(c, `${cx},${cz}`).toBe('.');
+      }),
+    );
+    expect(ice).toBeGreaterThan(190);
   });
 
   test('불을 둘러싼 의자 8자리 이상이 모두 굽는 거리 안이고 불을 본다', () => {
