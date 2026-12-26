@@ -10,6 +10,7 @@ import {
   perchHeight,
   seatByKey,
   seatsBlockedByCat,
+  glideInAir,
   stepGlide,
   stopGlide,
   treatNear,
@@ -34,8 +35,9 @@ import {
   type Vec2,
 } from '@psv/shared';
 import { PerspectiveCamera, Scene, Vector3, type Object3D } from 'three';
-import { hiss, meow, purr, setListener } from '@/audio/audio';
+import { hiss, landThud, meow, purr, setListener } from '@/audio/audio';
 import { xmasOpen } from '@/platform/xmasEvent';
+import { INTERPOLATION_DELAY_MS } from '@/net/interpolation';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import { loadGltf } from '../assets';
 import { createBlobShadow } from '../engine';
@@ -66,7 +68,9 @@ import {
   type Landmark,
   type SwingSeatPose,
 } from './mapBuilder';
+import { createJumpMotion } from './jumpMotion';
 import { createPerchHop } from './perchHop';
+import { createSnowPuffs } from './snow/snowPuffs';
 import { createSnowPlay, type SnowPlay, type SnowSelf, type SnowStatus } from './snow/snowPlay';
 import { createSeatMotion, followSwing, seatPlace, type LabelLie, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
@@ -108,13 +112,15 @@ export interface SandboxHooks extends HomeEditHooks {
   /** 눈 던지기 키(F)와 굴리기·놓기 키(R) */
   pressThrow(): void;
   pressRoll(): void;
+  /** 점프 키(Space) */
+  pressJump(): void;
   /** 가까운 물건 위에 띄울 버튼(가까운 순). 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
   floatEl(key: string): HTMLElement | undefined;
   /** 펼친 채팅 패널(접었으면 null) */
   chatEl(): HTMLElement | null;
-  /** 행동 키(E·Space) */
+  /** 행동 키(E) */
   pressAction(): void;
   /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
   isPatting(): boolean;
@@ -141,6 +147,8 @@ export interface SandboxHooks extends HomeEditHooks {
 export interface SandboxScene {
   /** 바라보는 쪽의 알맞은 사람에게 눈덩이를 던진다(눈 놀이 맵에서만) */
   throwSnow(): void;
+  /** 뛴다. 뛸 수 없는 때면 아무 일도 하지 않는다 */
+  jump(): void;
   aimSnow: SnowPlay['aimSnow'];
   endAim: SnowPlay['endAim'];
   /** 꾸미는 동안 고른 모습을 바로 보인다. null이면 서버 모습으로 돌아간다 */
@@ -194,6 +202,7 @@ const START: Readonly<Record<MapId, { yaw: number; pitch: number; costume?: CatC
 const HOME_MAX_DISTANCE = 7;
 // 가까운 자리·스위치는 매 프레임 찾을 만큼 빨리 바뀌지 않는다
 const FLOAT_CHECK_MS = 100;
+const LAND_DUST = { color: 0xd9cdb4, emissive: 0x4a4438 };
 const NO_FLOATS: readonly FloatSpot[] = [];
 
 /** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
@@ -257,10 +266,16 @@ export async function createSandbox(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
-  const avatars = createAvatarManager(map);
+  const dust = createSnowPuffs(map.snow ? undefined : LAND_DUST);
+  const land = (at: Readonly<{ x: number; y: number; z: number }>) =>
+    dust.burst(at.x, at.y + 0.06, at.z, 12, 1.6, 0.065);
+  const avatars = createAvatarManager(map, (at) => {
+    land(at);
+    landThud(at);
+  });
   const myShadow = createBlobShadow(0.4);
   const marks = createBiteMarkLayer();
-  scene.add(mapView.root, avatars.root, me.root, myShadow, cat.root);
+  scene.add(mapView.root, avatars.root, me.root, myShadow, cat.root, dust.mesh);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   const treats = map.treats
@@ -372,6 +387,7 @@ export async function createSandbox(
   let patting = false;
   let speed = 0;
   const myMotion = createSeatMotion();
+  const myJump = createJumpMotion();
   const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
   let floats = NO_FLOATS;
   let floatClock = FLOAT_CHECK_MS;
@@ -622,6 +638,7 @@ export async function createSandbox(
       ry = p.ry;
       stopGlide(glide);
     }),
+    handle.onEvent('jump', (m) => avatars.jump(m.from, INTERPOLATION_DELAY_MS)),
     handle.onEvent('phrase', (m) => {
       const phrase = PRESET_PHRASES.find((x) => x.id === m.id);
       if (phrase) labels.say(m.from, phrase.text, 'phrase');
@@ -650,8 +667,11 @@ export async function createSandbox(
   ];
 
   offs.push(
-    input.on('act', () => {
+    input.on('use', () => {
       if (!disposed && hooks.isActive() && !home?.editor.active) hooks.pressAction();
+    }),
+    input.on('jump', () => {
+      if (hooks.isActive()) hooks.pressJump();
     }),
     input.on('throw', () => {
       if (hooks.isActive()) hooks.pressThrow();
@@ -667,6 +687,7 @@ export async function createSandbox(
   const labelPosition = (id: string, out: Vector3, lie: LabelLie): boolean => {
     if (id === selfId) {
       myMotion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
+      out.y += myJump.height;
       return true;
     }
     return avatars.labelPosition(id, out, lie);
@@ -794,7 +815,9 @@ export async function createSandbox(
       // 숨긴 탭에서 돌아온 첫 프레임은 dt가 0이다. 숨기기 전의 미끄러짐을 잇지 않는다
       if (place || dt === 0) stopGlide(glide);
       const ice = onIce(map, pos);
-      stepGlide(glide, dir, walkSpeed(chased, snow?.rolling ?? false, ice), ice, dt, step);
+      const maxSpeed = walkSpeed(chased, snow?.rolling ?? false, ice);
+      if (myJump.airborne) glideInAir(glide, dir, maxSpeed, dt, step);
+      else stepGlide(glide, dir, maxSpeed, ice, dt, step);
       moveBody(walkMap, pos, step, next);
       snow?.block(pos, next, stands);
       bumpGlide(glide, step, next.x - pos.x, next.z - pos.z);
@@ -834,6 +857,14 @@ export async function createSandbox(
     stand.z = pos.z;
     stand.ry = ry;
     myMotion.update(place, stand, dt, me.lying);
+    const landed = myJump.update(dt, sample.canJump);
+    if (landed === 'again') handle.send('jump', undefined);
+    if (landed && !place) {
+      land(stand);
+      landThud();
+    }
+    me.setJump(myJump);
+    dust.update(dt);
     const { at } = myMotion;
     if (place) me.setLocomotion(0, place.activity);
     else
@@ -843,7 +874,7 @@ export async function createSandbox(
         onIce(map, pos),
       );
     here = place?.still ?? pos;
-    me.root.position.set(at.x, at.y, at.z);
+    me.root.position.set(at.x, at.y + myJump.height, at.z);
     me.root.rotation.set(at.tilt, at.ry, 0);
     myShadow.position.set(at.x, myMotion.shadowY + 0.01, at.z);
     me.update(dt);
@@ -944,6 +975,17 @@ export async function createSandbox(
     const treat = (self?.treat ?? '') as '' | TreatKind;
     if (treat === 'marshmallow' && sample.treat !== treat) facingFire = true;
     sample.treat = treat;
+    sample.canJump =
+      self !== undefined &&
+      place === null &&
+      restOf(selfId) === null &&
+      sample.exclusive === '' &&
+      !sample.frozen &&
+      !snow?.rolling &&
+      treat !== 'marshmallow' &&
+      !patting &&
+      !cutscene &&
+      !home?.editor.active;
     reportStatus(sample);
     sampleFloats(
       dt,
@@ -1010,6 +1052,9 @@ export async function createSandbox(
 
   return {
     throwSnow: () => snow?.throwSnow(),
+    jump() {
+      if (sample.canJump && myJump.press()) handle.send('jump', undefined);
+    },
     aimSnow: (drag) => snow?.aimSnow(drag),
     endAim: (fire) => snow?.endAim(fire),
     previewSnowman: (id, look) => snow?.previewSnowman(id, look),
@@ -1074,6 +1119,7 @@ export async function createSandbox(
       me.dispose();
       cat.dispose();
       snow?.dispose();
+      dust.dispose();
       treats?.dispose();
       marks.dispose();
       mapView.dispose();

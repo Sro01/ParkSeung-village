@@ -290,7 +290,7 @@ export function createSnowPlay(
       seen.frozen = p.frozen ?? false;
     } else {
       react(view, seen, p, seen);
-      if (snap.place === null) steps.walk(snap.id, snap.x, snap.z);
+      if (snap.place === null && !view?.airborne) steps.walk(snap.id, snap.x, snap.z);
       seen.aimable =
         !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
     }
@@ -376,7 +376,7 @@ export function createSnowPlay(
       const p = self.id ? handle.state.players.get(self.id) : undefined;
       if (p) {
         const { pose, view } = self;
-        steps.walk(ME, pose.x, pose.z);
+        if (!view.airborne) steps.walk(ME, pose.x, pose.z);
         if ((p.snowed ?? 0) > mySnow.snowed) struck += 1;
         feet.x = pose.x;
         feet.y = groundHeight(map, pose);

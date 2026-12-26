@@ -1,7 +1,7 @@
 import { ICE_SPEED_FACTOR, MAPS, PLAYER_WALK_SPEED, type Vec2 } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
 import { walkSpeed } from './chase';
-import { bumpGlide, createGlide, onIce, stepGlide, type Glide } from './ice';
+import { bumpGlide, createGlide, glideInAir, onIce, stepGlide, type Glide } from './ice';
 
 const TOP = PLAYER_WALK_SPEED * ICE_SPEED_FACTOR;
 const EAST = { x: 1, z: 0 };
@@ -119,5 +119,48 @@ describe('부딪힘', () => {
     expect(speedOf(g)).toBe(5);
     bumpGlide(g, { x: 0.03, z: 0.04 }, 0, 0);
     expect(speedOf(g)).toBeCloseTo(0);
+  });
+});
+
+describe('공중', () => {
+  const leap = (g: Glide, dir: Vec2, hz = 60) => {
+    const at = { x: 0, z: 0 };
+    const step = { x: 0, z: 0 };
+    for (let i = 0; i < Math.round(0.6 * hz); i++) {
+      glideInAir(g, dir, PLAYER_WALK_SPEED, 1000 / hz, step);
+      at.x += step.x;
+      at.z += step.z;
+    }
+    return at;
+  };
+  const running = (): Glide => ({ vx: PLAYER_WALK_SPEED, vz: 0, sliding: false });
+
+  it('밀고 있으면 걷던 속도 그대로이고, 옆으로 틀면 조금 휜다', () => {
+    const g = running();
+    leap(g, EAST);
+    expect(g.vx).toBeCloseTo(PLAYER_WALK_SPEED);
+    const turned = leap(running(), SOUTH);
+    expect(turned.z).toBeGreaterThan(0.4);
+    expect(turned.x).toBeGreaterThan(turned.z);
+  });
+
+  it('손을 놓아도 나아가고, 보통 땅에 닿으면 곧 서고 빙판에 닿으면 계속 미끄러진다', () => {
+    const [ground, ice] = [running(), running()];
+    for (const g of [ground, ice]) {
+      expect(leap(g, NONE).x).toBeGreaterThan(PLAYER_WALK_SPEED * 0.6 * 0.75);
+      expect(g.vx).toBeGreaterThan(PLAYER_WALK_SPEED * 0.6);
+    }
+    run(ground, { x: 0, z: 0 }, NONE, 300, false);
+    run(ice, { x: 0, z: 0 }, NONE, 300, true);
+    expect(speedOf(ground)).toBe(0);
+    expect(speedOf(ice)).toBeGreaterThan(1);
+  });
+
+  it('30·60·120Hz에서 같은 곳에 닿는다', () => {
+    const [a, b, c] = [30, 60, 120].map((hz) => leap(running(), SOUTH, hz));
+    for (const other of [b, c]) {
+      expect(other?.x).toBeCloseTo(a?.x ?? NaN, 6);
+      expect(other?.z).toBeCloseTo(a?.z ?? NaN, 6);
+    }
   });
 });

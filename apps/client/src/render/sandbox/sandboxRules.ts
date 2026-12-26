@@ -174,6 +174,8 @@ export interface SceneStatus {
   treatSpot: TreatKind | null;
   /** 손에 든 간식 */
   treat: '' | TreatKind;
+  /** 지금 뛰어도 된다(앉거나 얼거나 손에 든 것이 있거나 연출 중이면 아니다). 공중인지는 보지 않는다 */
+  canJump: boolean;
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -191,6 +193,7 @@ export const EMPTY_STATUS: SceneStatus = {
   snowman: null,
   treatSpot: null,
   treat: '',
+  canJump: false,
 };
 
 /** 물건 위에 떠 있는 버튼 하나와 그 자리(물건 위 월드 좌표) */

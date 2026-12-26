@@ -45,6 +45,7 @@ import { FurnitureShop } from './home/FurnitureShop';
 import { HomeBar } from './home/HomeBar';
 import { HouseConfirm } from './home/HouseConfirm';
 import { HouseList } from './home/HouseList';
+import { JumpButton } from './JumpButton';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
@@ -133,6 +134,7 @@ export function SandboxHud() {
       {/* 뒤에 오는 패널·버튼이 떠 있는 버튼을 덮고, 말풍선보다는 위에 온다 */}
       <FloatActions />
       <SnowControls />
+      <JumpButton />
       <ActionArea />
       <SnowmanEditor />
       <PlayerMenuSlot />
@@ -288,22 +290,28 @@ function ActionArea() {
   const Icon =
     action.kind === 'treat' && action.treat === 'cocoa' ? Coffee : ACTION_ICONS[action.kind];
   return (
-    <div
-      data-coin-source="action"
-      className="absolute right-(--edge) bottom-(--edge) flex flex-col items-end gap-2"
-    >
-      <TreatControls />
-      <ActionButton
-        data-ui
-        className="pointer-events-auto"
-        label={action.label}
-        icon={<Icon aria-hidden />}
-        hint={action.hint}
-        keyHint="E"
-        disabled={action.disabled}
-        onClick={pressSandboxAction}
-      />
-    </div>
+    <>
+      {/* 점프 버튼 왼쪽, 던지기 버튼 위에 뜨는 글보다 높은 곳 */}
+      <div className="absolute right-[calc(var(--edge)+var(--action)+8px)] bottom-[calc(var(--edge)+var(--jump-lift)+26px)] flex flex-col items-end gap-2">
+        {action.hint && (
+          <p className="max-w-56 rounded-ui bg-glass-strong px-2 py-1 text-center text-caption font-semibold text-fg">
+            {action.hint}
+          </p>
+        )}
+        <TreatControls />
+      </div>
+      <div data-coin-source="action" className="absolute right-(--edge) bottom-(--edge)">
+        <ActionButton
+          data-ui
+          className="pointer-events-auto"
+          label={action.label}
+          icon={<Icon aria-hidden />}
+          keyHint="E"
+          disabled={action.disabled}
+          onClick={pressSandboxAction}
+        />
+      </div>
+    </>
   );
 }
 

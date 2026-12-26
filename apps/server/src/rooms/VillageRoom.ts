@@ -57,6 +57,7 @@ import {
   createRng,
   findPath,
   homeSeats,
+  JUMP_MS,
   mapSeats,
   onIce,
   portalArrival,
@@ -106,6 +107,8 @@ const SPAWN_SCATTER = 2;
 const SPAWN_TRIES = 20;
 // 앉거나 집을 고르는 주민의 마지막 이동이 서버에 늦게 닿을 수 있어 닿는 거리에 더해 주는 거리(m)
 const REACH_SLACK = 0.5;
+// 이어 뛴 두 번이 지연 차이로 붙어서 닿아도 받아 주는 시간
+const JUMP_JITTER_MS = 150;
 const HOME_GUEST_CAPACITY = HOME_CAPACITY - 1;
 
 type MessageType = keyof typeof clientMessageSchemas;
@@ -127,6 +130,7 @@ const RATES: Record<MessageType, RateRule> = {
   seat: { burst: 5, perSec: 3 },
   switchLight: { burst: 5, perSec: 3 },
   claimHouse: { burst: 3, perSec: 1 },
+  jump: { burst: 2, perSec: 2 },
   throwSnow: { burst: SNOWBALL_MAX, perSec: 1000 / SNOWBALL_REFILL_MS },
   rollSnow: { burst: 3, perSec: 2 },
   dropSnow: { burst: 3, perSec: 2 },
@@ -169,6 +173,8 @@ export interface Member {
   connected: boolean;
   moveBudget: number;
   budgetAt: number;
+  /** 마지막으로 뛰어오른 때(ms). 뜬 높이는 game-core `jumpHeight(지금 - jumpedAt)` */
+  jumpedAt: number;
   limits: Record<MessageType, TokenBucket>;
 }
 
@@ -432,6 +438,13 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       if (msg.seat === null) this.setSeat(player, '');
       else if (this.canSit(client.sessionId, player, msg.seat)) this.setSeat(player, msg.seat);
     });
+    this.handle('jump', (client, member, player, _msg, now) => {
+      if (now - member.jumpedAt < JUMP_MS - JUMP_JITTER_MS || !this.canJump(player)) return;
+      member.jumpedAt = now;
+      this.broadcast('jump', { from: client.sessionId } satisfies ServerMessages['jump'], {
+        except: client,
+      });
+    });
     this.handle('switchLight', (_client, _member, _player, msg) => {
       this.switchLight(msg.id, msg.on);
     });
@@ -527,6 +540,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     const underCat =
       cat.targetId === player.id && (cat.state === 'lapSit' || cat.state === 'bellyNap');
     return player.seat !== '' || player.exclusive !== '' || underCat;
+  }
+
+  private canJump(player: PlayerState): boolean {
+    const { frozen, roll, treat } = player;
+    return !frozen && roll === 0 && treat !== 'marshmallow' && !this.isSettled(player);
   }
 
   private watchEvent(): EventClock {
@@ -882,6 +900,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       connected: true,
       moveBudget: 0,
       budgetAt: now,
+      jumpedAt: 0,
       limits: createLimits(now),
     });
     activeRooms.set(auth.playerId, this);

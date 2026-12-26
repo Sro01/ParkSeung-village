@@ -219,6 +219,19 @@ describe('createActionStream', () => {
     expect(onMap).toHaveBeenCalledTimes(1);
   });
 
+  it('마을이 듣는 use는 E, jump는 Space만이고 꾹 눌러도 한 번이다', () => {
+    const [onUse, onJump] = [vi.fn(), vi.fn()];
+    stream.on('use', onUse);
+    stream.on('jump', onJump);
+    key('keydown', 'Space');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', repeat: true }));
+    expect(onUse).not.toHaveBeenCalled();
+    expect(onJump).toHaveBeenCalledTimes(1);
+    key('keydown', 'KeyE');
+    expect(onUse).toHaveBeenCalledTimes(1);
+    expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
   it('입력창에 타이핑하는 키는 무시한다', () => {
     const input = document.createElement('input');
     document.body.appendChild(input);

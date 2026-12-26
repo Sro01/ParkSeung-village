@@ -1,0 +1,49 @@
+/** 제자리에서 뛰어오르는 높이(m) */
+export const JUMP_HEIGHT = 1;
+const RISE_MS = 330;
+// 올라갈 때보다 조금 빨리 떨어진다
+const FALL_MS = 270;
+/** 발이 떠서 다시 닿을 때까지 */
+export const JUMP_MS = RISE_MS + FALL_MS;
+/** 닿기 전 이만큼 안에 누르면 닿자마자 다시 뛴다 */
+export const JUMP_BUFFER_MS = 150;
+
+/** 뛴 지 ms 뒤 땅에서 뜬 높이(m) */
+export function jumpHeight(ms: number): number {
+  if (ms <= 0 || ms >= JUMP_MS) return 0;
+  const fromTop = ms < RISE_MS ? (RISE_MS - ms) / RISE_MS : (ms - RISE_MS) / FALL_MS;
+  return JUMP_HEIGHT * (1 - fromTop * fromTop);
+}
+
+export interface Jump {
+  /** 뛴 뒤 지난 시간. 땅에 있으면 null */
+  ms: number | null;
+  /** 닿자마자 다시 뛴다 */
+  again: boolean;
+}
+
+export const createJump = (): Jump => ({ ms: null, again: false });
+
+/** 점프를 누른다. 지금 뛰어오르면 true. 공중에서는 다시 뛰지 않고, 닿기 직전이면 기억해 둔다 */
+export function pressJump(jump: Jump): boolean {
+  if (jump.ms === null) {
+    jump.ms = 0;
+    return true;
+  }
+  if (jump.ms >= JUMP_MS - JUMP_BUFFER_MS) jump.again = true;
+  return false;
+}
+
+/**
+ * dtMs만큼 보낸다. 이번에 땅에 닿았으면 'landed', 닿자마자 다시 뛰었으면 'again'.
+ * 닿은 뒤 남은 시간을 다음 점프에 넘겨 프레임 시간이 달라도 높이가 같다
+ */
+export function stepJump(jump: Jump, dtMs: number, mayRepeat: boolean): 'landed' | 'again' | null {
+  if (jump.ms === null) return null;
+  jump.ms += Math.max(0, dtMs);
+  if (jump.ms < JUMP_MS) return null;
+  const again = jump.again && mayRepeat;
+  jump.ms = again ? jump.ms - JUMP_MS : null;
+  jump.again = false;
+  return again ? 'again' : 'landed';
+}

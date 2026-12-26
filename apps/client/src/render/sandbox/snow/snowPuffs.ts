@@ -19,12 +19,13 @@ export interface SnowPuffs {
   dispose(): void;
 }
 
-/** 눈가루 알갱이(꼬리·터짐·깨짐)를 모두 드로우콜 하나로 그린다. 상한을 넘으면 오래된 것부터 고쳐 쓴다 */
-export function createSnowPuffs(): SnowPuffs {
-  // 밤에도 눈답게 보이도록 스스로 조금 빛난다
+// 밤에도 눈답게 보이도록 스스로 조금 빛난다
+const SNOW_LOOK = { color: 0xffffff, emissive: 0x8fa6cc };
+
+/** 눈가루 알갱이(꼬리·터짐·깨짐)를 모두 드로우콜 하나로 그린다. 상한을 넘으면 오래된 것부터 고쳐 쓴다. look을 주면 그 색의 먼지다 */
+export function createSnowPuffs(look = SNOW_LOOK): SnowPuffs {
   const material = new MeshLambertMaterial({
-    color: 0xffffff,
-    emissive: 0x8fa6cc,
+    ...look,
     opacity: NO_SHADOW_OPACITY,
   });
   const mesh = new InstancedMesh(new OctahedronGeometry(1), material, CAPACITY);
