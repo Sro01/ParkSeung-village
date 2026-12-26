@@ -171,21 +171,21 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
       await catButton.tap(quick).catch(() => undefined);
       if (!(await menu.isVisible())) continue;
       await shot(page, 'menu');
-      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있다
-      const enabled = await menu
-        .getByRole('listitem')
-        .getByRole('button')
-        .evaluateAll((els) =>
-          els
-            .filter((b) => !(b as HTMLButtonElement).disabled)
-            .map((b) => b.getAttribute('aria-label')),
-        );
+      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있다. 그새 메뉴가 닫혔을 수 있어 열림 확인과 목록 읽기를 한 번에 한다
+      const enabled = await menu.evaluateAll(([el]) =>
+        el
+          ? Array.from(el.querySelectorAll('li button:not(:disabled)'), (b) =>
+              b.getAttribute('aria-label'),
+            )
+          : null,
+      );
+      if (!enabled) continue;
       expect(enabled).toEqual(['북어 드리기', '궁디팡팡']);
       // 잠긴 것은 줄에 없고 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다(다시 시도하는 바퀴에서는 이미 펼쳐져 있다)
       const more = menu.getByRole('button', { name: '더 보기' });
       if (await more.isVisible()) {
         await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
-        await more.tap(quick);
+        await more.tap(quick).catch(() => undefined);
       }
       const lockedWalk = menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' });
       // 씅질이가 멀어져 메뉴가 닫혔으면 다음 바퀴에서 다시 연다
@@ -193,8 +193,15 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
         .waitFor({ state: 'visible', timeout: 3000 })
         .then(() => true)
         .catch(() => false);
-      if (!shown) continue;
-      await expect(lockedWalk).toBeDisabled();
+      const locked = shown
+        ? await lockedWalk.evaluateAll(([b]) => (b ? (b as HTMLButtonElement).disabled : null))
+        : null;
+      if (locked === null) {
+        // 메뉴가 열려 있는데 항목이 없으면 실패다
+        expect(await menu.isVisible()).toBe(false);
+        continue;
+      }
+      expect(locked).toBe(true);
       await shot(page, 'menu-more');
       await menu
         .getByRole('button', { name: '북어 드리기' })
