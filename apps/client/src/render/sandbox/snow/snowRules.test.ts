@@ -43,10 +43,34 @@ test('눈사람은 뚫지 못하고 겉면을 따라 미끄러진다', () => {
   blockBySnowmen({ x: 0.1, z: 1 }, next, [snowman(0, 0)], anywhere);
   expect(Math.hypot(next.x, next.z)).toBeCloseTo(0.7, 5);
   expect(next.x).toBeGreaterThan(0.1);
-  // 밀려난 곳이 벽이면 제자리
+  // 밀려난 곳이 벽이면 닿기 전 자리에 선다
   const stuck = { x: 0.1, z: 0.4 };
   blockBySnowmen({ x: 0.1, z: 1 }, stuck, [snowman(0, 0)], () => false);
-  expect(stuck).toEqual({ x: 0.1, z: 1 });
+  expect(stuck.x).toBe(0.1);
+  expect(stuck.z).toBeCloseTo(0.8);
+});
+
+test('12fps로 달려도 작은 눈사람을 뚫지 못하고, 밀려난 길이 벽이면 그 앞에 선다', () => {
+  const small = { ...snowman(0, 0), balls: [0.3] };
+  const wall = (_x: number, z: number) => z > 0.2;
+  for (const stands of [anywhere, wall])
+    for (let x = -0.45; x <= 0.45; x += 0.05)
+      for (let start = 0.6; start < 1.3; start += 0.07) {
+        let at = { x, z: start };
+        for (let i = 0; i < 6; i++) {
+          const next = { x: at.x, z: at.z - 8.7 / 12 };
+          // 벽까지는 moveBody가 막아 준다
+          if (stands === wall) next.z = Math.max(next.z, 0.21);
+          blockBySnowmen(at, next, [small], stands);
+          // 이 걸음의 선분이 덩이 안쪽을 지나지 않는다
+          for (let k = 0; k <= 1; k += 0.05)
+            expect(
+              Math.hypot(at.x + (next.x - at.x) * k, at.z + (next.z - at.z) * k),
+            ).toBeGreaterThan(0.3);
+          expect(stands(next.x, next.z)).toBe(true);
+          at = next;
+        }
+      }
 });
 
 test('눈사람과 겹쳐 서 있어도 바깥으로는 걸어 나온다', () => {

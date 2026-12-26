@@ -893,7 +893,9 @@ export async function createSandbox(
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
       // 숨긴 탭에서 돌아온 첫 프레임은 dt가 0이다. 숨기기 전의 미끄러짐을 잇지 않는다
-      if (place || dt === 0) stopGlide(glide);
+      // 앉겠다고 한 뒤 뛰던 힘이나 얼음에 밀려가면 걸은 것이 되어 앉기가 취소된다
+      const settling = handle.sittingDown && move.x === 0 && move.z === 0;
+      if (place || dt === 0 || settling) stopGlide(glide);
       const ice = onIce(map, pos);
       // 씅질이는 걷는 속도로 따라오고, 겨눌 때는 옆걸음이다. 마이룸은 달리기에 좁다
       input.allowRun(

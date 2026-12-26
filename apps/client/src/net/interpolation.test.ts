@@ -106,6 +106,42 @@ describe('원격 위치 보간', () => {
     expect(Math.max(...speeds)).toBeLessThan(SPEED * 1.15);
   });
 
+  test('다른 주민 때문에 같은 자리가 또 와도 달리기가 끊기지 않고, 섰다 다시 달려도 튀지 않는다', () => {
+    const it = createInterpolator();
+    const SPEED = 8.7;
+    const RUN = 1500;
+    const CYCLE = 1700;
+    const walked = (t: number) =>
+      ((Math.floor(t / CYCLE) * RUN + Math.min(t % CYCLE, RUN)) * SPEED) / 1000;
+    let patch = 0;
+    let running = 0;
+    let stalled = 0;
+    let prev = 0;
+    for (let now = 0; now < 20_000; now += 1000 / 60) {
+      for (; patch * 66.7 <= now; patch++) {
+        const sentAt = Math.floor((patch * 66.7) / 83.3) * 83.3;
+        it.push('a', patch * 66.7, pose(walked(sentAt), 0));
+      }
+      const x = it.sample('a', now)?.x ?? 0;
+      const speed = (x - prev) * 60;
+      prev = x;
+      if (now < 1000) continue;
+      expect(speed).toBeGreaterThanOrEqual(0);
+      expect(speed).toBeLessThan(SPEED * 1.25);
+      expect(x).toBeLessThanOrEqual(walked(now));
+      // 달리는 한가운데(늦게 보이는 만큼 뺀 구간)
+      const t = now % CYCLE;
+      if (t < 300 || t >= RUN) continue;
+      running++;
+      if (speed < SPEED * 0.5) stalled++;
+    }
+    expect(stalled / running).toBeLessThan(0.04);
+    // 다 멈추면 마지막 자리에 그대로 선다
+    const end = it.sample('a', 21_000);
+    it.push('a', 21_000, pose(end?.x ?? 0, 0));
+    expect(it.sample('a', 21_050)).toEqual(end);
+  });
+
   test('같은 시각이나 과거 시각의 스냅숏은 앞의 것을 덮거나 버린다', () => {
     const it = createInterpolator();
     it.push('a', 1000, pose(0, 0));
