@@ -124,6 +124,15 @@ describe('이동 송신 조절', () => {
     expect(sent.at(-1)).toEqual(pose(0.2, 0));
   });
 
+  test('던지기 직전에는 간격을 기다리지 않고 지금 자리를 보낸다', () => {
+    const sent: Pose[] = [];
+    const throttle = createMoveThrottle((p) => sent.push(p));
+    throttle.update(pose(0, 0), 0);
+    throttle.update(pose(0.2, 0), 10, true);
+    throttle.update(pose(0.2, 0), 11, true);
+    expect(sent).toEqual([pose(0, 0), pose(0.2, 0)]);
+  });
+
   test('서버가 되돌린 위치로 맞추면 그 자리는 다시 보내지 않는다', () => {
     const sent: Pose[] = [];
     const throttle = createMoveThrottle((p) => sent.push(p));

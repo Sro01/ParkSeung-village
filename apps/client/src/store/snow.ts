@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import type { RoomHandle } from '@/net/room';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import type { SnowStatus } from '@/render/sandbox/snow/snowPlay';
+import type { SnowDrag } from '@/render/sandbox/snow/snowRules';
 
 /** 눈 놀이의 저장소. 씬이 바뀔 때만 알려 주는 값과 누름을 잇는다(프레임 값 없음) */
 export interface SnowState {
@@ -32,7 +33,7 @@ const DROP_REJECTED: Readonly<Record<SnowDropRejectReason, string>> = {
   NO_SPOT: '여기에는 놓을 수 없어요. 조금 옮겨 보세요',
 };
 
-type SnowScene = Pick<SandboxScene, 'throwSnow' | 'previewSnowman'>;
+type SnowScene = Pick<SandboxScene, 'throwSnow' | 'aimSnow' | 'endAim' | 'previewSnowman'>;
 let room: { handle: RoomHandle; scene: SnowScene } | null = null;
 let snowmen: readonly Snowman[] = [];
 let sendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +77,16 @@ export function bindSnow(
 
 export function throwSnow(): void {
   room?.scene.throwSnow();
+}
+
+/** 던지기 버튼을 누른 채 끄는 동안 부른다. null = 가운데로 되돌려 지금 떼면 취소되는 상태 */
+export function aimSnow(drag: SnowDrag | null): void {
+  room?.scene.aimSnow(drag);
+}
+
+/** 끌기를 끝낸다. fire면 겨눈 대로 던진다 */
+export function endAim(fire: boolean): void {
+  room?.scene.endAim(fire);
 }
 
 /** 굴리기 버튼: 굴리기 시작하거나, 굴리던 것을 놓는다(곁에 눈사람이 있으면 서버가 쌓는다) */

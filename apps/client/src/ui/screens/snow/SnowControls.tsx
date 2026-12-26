@@ -1,10 +1,11 @@
 import { SNOWBALL_MAX } from '@psv/shared';
-import { ArrowDownToLine, CircleDotDashed, Layers2, Snowflake } from 'lucide-react';
+import { ArrowDownToLine, CircleDotDashed, Layers2, Snowflake, X } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { REFILL_MS } from '@/render/sandbox/snow/snowRules';
 import { useFloatsCovered } from '@/store/cat';
-import { pressRollSnow, throwSnow, useSnowStore } from '@/store/snow';
+import { pressRollSnow, useSnowStore } from '@/store/snow';
 import { cn } from '@/ui/cn';
+import { useThrowPress } from './useThrowPress';
 
 /**
  * 눈 놀이 맵의 버튼 묶음. 오른쪽 아래 행동 버튼(E)이 떠도 겹치지 않게 늘 그 왼쪽에 한 줄로 둔다.
@@ -28,7 +29,7 @@ export function SnowControls() {
 }
 
 const ROUND =
-  'press focus-ring pointer-events-auto relative grid cursor-pointer place-items-center rounded-full border border-line-strong bg-glass-strong text-fg shadow-sheet disabled:cursor-not-allowed disabled:text-fg-mute';
+  'press focus-ring pointer-events-auto relative grid cursor-pointer place-items-center rounded-full border border-line-strong bg-glass-strong text-fg shadow-sheet disabled:cursor-not-allowed disabled:text-fg-mute aria-disabled:text-fg-mute';
 
 function KeyHint({ children }: { children: string }) {
   return (
@@ -46,15 +47,35 @@ const LABEL =
 
 function ThrowButton() {
   const status = useSnowStore((s) => s.status);
+  const { phase, handlers } = useThrowPress(status?.canAim ?? false);
   if (!status) return null;
   const { balls, refillAt, canThrow, hits } = status;
+  const cancelling = phase === 'cancel';
+  const tip = cancelling
+    ? '떼면 취소'
+    : phase !== 'aim'
+      ? null
+      : !canThrow
+        ? '지금은 못 던져요'
+        : balls === 0
+          ? '채우는 중'
+          : null;
   return (
-    <div className="flex flex-col items-center gap-1">
-      {hits > 0 && (
+    <div className="relative flex flex-col items-center gap-1">
+      {/* 엄지가 버튼을 가리므로 위에 띄운다. 폭이 버튼 줄을 밀지 않는다 */}
+      {tip && (
+        <p
+          role="status"
+          className="absolute bottom-full mb-1 rounded-ui bg-glass-strong px-2 text-body font-extrabold whitespace-nowrap text-fg"
+        >
+          {tip}
+        </p>
+      )}
+      {hits > 0 && !tip && (
         <p
           key={hits}
           aria-label={`맞힌 횟수 ${hits}번`}
-          className="animate-coin-pop rounded-ui bg-glass-strong px-2 text-body font-extrabold text-accent tabular-nums"
+          className="absolute bottom-full mb-1 animate-coin-pop rounded-ui bg-glass-strong px-2 text-body font-extrabold whitespace-nowrap text-accent tabular-nums"
         >
           {hits}번 맞힘
         </p>
@@ -63,11 +84,16 @@ function ThrowButton() {
         type="button"
         data-ui
         aria-label={`눈 던지기 (${balls}개)`}
-        disabled={!canThrow || balls === 0}
-        onClick={throwSnow}
-        className={cn(ROUND, 'size-(--action)')}
+        // 눈덩이가 없어도 눌러서 겨눌 수는 있어야 해 disabled로 막지 않는다
+        aria-disabled={!canThrow || balls === 0}
+        {...handlers}
+        className={cn(ROUND, 'size-(--action)', phase === 'aim' && 'border-accent')}
       >
-        <Snowflake aria-hidden className="size-8 -translate-y-1.5" />
+        {cancelling ? (
+          <X aria-hidden className="size-8 -translate-y-1.5" />
+        ) : (
+          <Snowflake aria-hidden className="size-8 -translate-y-1.5" />
+        )}
         <span aria-hidden className="absolute bottom-3 flex gap-1">
           {Array.from({ length: SNOWBALL_MAX }, (_, i) => (
             <Pip key={i} full={i < balls} refillAt={i === balls ? refillAt : null} />

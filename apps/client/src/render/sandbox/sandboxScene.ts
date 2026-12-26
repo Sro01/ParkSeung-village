@@ -66,7 +66,7 @@ import {
   type SwingSeatPose,
 } from './mapBuilder';
 import { createPerchHop } from './perchHop';
-import { createSnowPlay, type SnowSelf, type SnowStatus } from './snow/snowPlay';
+import { createSnowPlay, type SnowPlay, type SnowSelf, type SnowStatus } from './snow/snowPlay';
 import { createSeatMotion, followSwing, seatPlace, type LabelLie, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
@@ -140,6 +140,8 @@ export interface SandboxHooks extends HomeEditHooks {
 export interface SandboxScene {
   /** 바라보는 쪽의 알맞은 사람에게 눈덩이를 던진다(눈 놀이 맵에서만) */
   throwSnow(): void;
+  aimSnow: SnowPlay['aimSnow'];
+  endAim: SnowPlay['endAim'];
   /** 꾸미는 동안 고른 모습을 바로 보인다. null이면 서버 모습으로 돌아간다 */
   previewSnowman(id: string, look: SnowmanLook | null): void;
   /** 숨길 주민(공개 id) */
@@ -303,6 +305,7 @@ export async function createSandbox(
     pose: { x: 0, z: 0, ry: 0 },
     busy: true,
     chased: false,
+    ahead: 0,
   };
 
   let homeLayout: readonly PlacedFurniture[] = [];
@@ -874,6 +877,7 @@ export async function createSandbox(
       snowSelf.view = me;
       snowSelf.pose = pose;
       snowSelf.chased = chased;
+      snowSelf.ahead = wrapAngle(rig.yaw + Math.PI);
       snowSelf.busy = place !== null || (self?.exclusive ?? '') !== '' || cutscene !== null;
       snow.update(dt, now, snowSelf, remote, engine.quality);
       snow.updateTag(engine.size, onTop && !cutscene);
@@ -990,6 +994,8 @@ export async function createSandbox(
 
   return {
     throwSnow: () => snow?.throwSnow(),
+    aimSnow: (drag) => snow?.aimSnow(drag),
+    endAim: (fire) => snow?.endAim(fire),
     previewSnowman: (id, look) => snow?.previewSnowman(id, look),
     setBlocked(ids) {
       blocked = new Set(ids);

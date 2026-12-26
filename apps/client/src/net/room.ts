@@ -180,8 +180,8 @@ export interface RoomHandle {
   ): () => void;
   on<K extends keyof RoomStateEvents>(name: K, cb: (value: RoomStateEvents[K]) => void): () => void;
   onStatus(cb: (status: ConnectionStatus, reason?: CloseReason) => void): () => void;
-  /** 매 프레임 내 위치를 넘긴다. 80ms 간격·바뀐 값만 move로 나간다 */
-  setLocalPose(pose: Pose, nowMs?: number): void;
+  /** 매 프레임 내 위치를 넘긴다. 80ms 간격·바뀐 값만 move로 나간다. urgent면 간격을 기다리지 않는다 */
+  setLocalPose(pose: Pose, nowMs?: number, urgent?: boolean): void;
   /** 원격 주민의 100ms 전 보간 위치(renderTimeMs = performance.now()) */
   sample(id: string, renderTimeMs: number): Pose | null;
   sampleCat(renderTimeMs: number): Pose | null;
@@ -790,7 +790,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       statusListeners.add(cb);
       return () => statusListeners.delete(cb);
     },
-    setLocalPose(pose, nowMs = performance.now()) {
+    setLocalPose(pose, nowMs = performance.now(), urgent = false) {
       const walked = lastPose !== null && (lastPose.x !== pose.x || lastPose.z !== pose.z);
       lastPose = { ...pose };
       if (walked && wanted?.seat) wanted = { seat: '', at: nowMs };
@@ -800,7 +800,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       // 일어나기가 버려졌다(전송 제한·끊김). 나는 서 있으니 서버를 맞춘다
       if (wanted && seat && seat !== wanted.seat && nowMs - wanted.at >= SEAT_ANSWER_MS)
         sendStand(nowMs);
-      mover.update(pose, nowMs);
+      mover.update(pose, nowMs, urgent);
     },
     sample: (id, renderTimeMs) => interp.sample(id, renderTimeMs),
     sampleCat: (renderTimeMs) => interp.sample(CAT_ID, renderTimeMs),
