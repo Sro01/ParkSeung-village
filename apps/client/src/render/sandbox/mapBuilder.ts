@@ -59,6 +59,7 @@ import {
   type GlowSpot,
   type Mood,
 } from '../pipeline';
+import { createCampfire } from './campfire';
 import { createHousePlates } from './housePlates';
 import { OVERHEAD, PROP_FADES, VANISH_NEAR } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
@@ -663,7 +664,11 @@ export async function buildMap(
   // 빛나는 층은 몸통을 인스턴싱하는 소품 것까지 한 메시로 합친다. 하나씩 숨겨야 하는(반투명해지는) 소품만 따로 둔다
   const steady = batches.instanced.filter((b) => !PROP_FADES[b.kind]).flatMap((b) => b.props);
   for (const layer of LAYERS) {
-    const props = layer === '_body' ? batches.merged : [...batches.merged, ...steady];
+    // 모닥불의 불꽃은 glb의 굳은 모양 대신 움직이는 것(createCampfire)을 그린다
+    const props =
+      layer === '_body'
+        ? batches.merged
+        : [...batches.merged, ...steady].filter((p) => p.kind !== 'campfire');
     const merged = mergeLayer(gltf, map, props, layer, layers[layer]);
     if (merged) root.add(merged);
     await breathe();
@@ -679,6 +684,13 @@ export async function buildMap(
         fadeParts,
       ),
     );
+
+  for (const p of map.props) {
+    if (p.kind !== 'campfire') continue;
+    const fire = createCampfire();
+    fire.position.set(p.at.x, groundHeight(map, p.at), p.at.z);
+    root.add(fire);
+  }
 
   const swings = createSwings(map, gltf, propMat);
   markMoving(swings.root);

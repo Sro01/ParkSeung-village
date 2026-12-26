@@ -224,3 +224,34 @@ it('버텍스 컬러가 없는 장식 전구는 glb 재질의 색으로 켜진�
   expect(color.getZ(0)).toBeCloseTo(b);
   view.dispose();
 });
+
+it('모닥불의 굳은 불꽃은 빼고 움직이는 불을 그 자리에 두고, 떠날 때 해제한다', async () => {
+  const scene = new Group();
+  for (const kind of ['campfire', 'lamp']) {
+    const node = new Group();
+    node.name = kind;
+    const glow = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    glow.name = `${kind}_glow`;
+    node.add(glow);
+    scene.add(node);
+  }
+  markShared(scene);
+  gltf.current = { scene };
+  const fire = MAPS.xmas.props.filter((p) => p.kind === 'campfire');
+  const map = { ...MAPS.xmas, props: fire };
+  const view = await buildMap(engine, map);
+  expect(view.root.getObjectByName('PropsMerged_glow')).toBeUndefined();
+  const [campfire, ...rest] = view.root.getObjectsByProperty('name', 'Campfire');
+  expect(rest).toHaveLength(0);
+  expect(campfire?.position).toMatchObject(fire[0]?.at ?? {});
+  const meshes = (campfire?.children ?? []) as Mesh[];
+  // 드로우콜 둘: 불꽃과 연기
+  expect(meshes).toHaveLength(2);
+  const freed = vi.fn();
+  for (const m of meshes) {
+    m.geometry.addEventListener('dispose', freed);
+    (m.material as Material).addEventListener('dispose', freed);
+  }
+  view.dispose();
+  expect(freed).toHaveBeenCalledTimes(4);
+});
