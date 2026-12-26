@@ -18,6 +18,9 @@ const BGM_FADE_SEC = 1.2;
 const MEOW_URL = '/audio/meow.mp3';
 const FULL_GAIN_DIST = 4;
 const SILENT_DIST = 30;
+// 모닥불은 곁에 앉아야 들리는 작은 소리라 따로 짧게 줄인다
+const FIRE_FULL_DIST = 3;
+const FIRE_SILENT_DIST = 8;
 
 /** 주소 ?mute=1, 자동화 브라우저, 빌드 변수 VITE_MUTE=1 중 하나면 소리를 아예 내지 않는다(저장된 설정과 별개). */
 export function isForceMuted(
@@ -46,6 +49,12 @@ export function distanceGain(dist: number): number {
   if (dist >= SILENT_DIST) return 0;
   const t = (dist - FULL_GAIN_DIST) / (SILENT_DIST - FULL_GAIN_DIST);
   return (1 - t) * (1 - t);
+}
+
+/** 모닥불 소리의 거리 감쇠: 3m까지 1, 8m부터 0, 그 사이는 부드럽게 */
+export function fireGain(dist: number): number {
+  const t = clamp01((FIRE_SILENT_DIST - dist) / (FIRE_SILENT_DIST - FIRE_FULL_DIST));
+  return t * t * (3 - 2 * t);
 }
 
 /** 종류별 재생 계획. 속도는 항상 0.85~1.2 안이다. */
@@ -315,8 +324,10 @@ export function setListener(pos: Vec): void {
   listener = pos;
 }
 
+const distanceTo = (at: Vec): number => Math.hypot(at.x - listener.x, at.z - listener.z);
+
 function spatialGain(at?: Vec): number {
-  return at ? distanceGain(Math.hypot(at.x - listener.x, at.z - listener.z)) : 1;
+  return at ? distanceGain(distanceTo(at)) : 1;
 }
 
 export function meow(kind: MeowKind, at?: Vec): void {
@@ -458,11 +469,11 @@ export function hiss(): void {
 
 // ---- 모닥불과 간식 ----
 
-/** 짧게 끊어지는 잡음 한 톨. 마시멜로 껍질과 장작 소리가 함께 쓴다 */
-function snap(hz: number, gain: number, sec: number, delaySec: number, at: Vec): void {
+/** 짧게 끊어지는 잡음 한 톨. 마시멜로 껍질과 장작 소리가 함께 쓴다. gain은 거리 감쇠까지 곱한 크기 */
+function snap(hz: number, gain: number, sec: number, delaySec: number): void {
+  if (gain <= 0) return;
   const c = readyCtx();
-  const spatial = spatialGain(at);
-  if (!c || !master || spatial <= 0) return;
+  if (!c || !master) return;
   const t0 = c.currentTime + delaySec;
   const src = c.createBufferSource();
   src.buffer = noise(c);
@@ -471,7 +482,7 @@ function snap(hz: number, gain: number, sec: number, delaySec: number, at: Vec):
   band.frequency.value = hz;
   band.Q.value = 1.4;
   const env = c.createGain();
-  env.gain.setValueAtTime(gain * spatial, t0);
+  env.gain.setValueAtTime(gain, t0);
   env.gain.exponentialRampToValueAtTime(0.001, t0 + sec);
   src.connect(band).connect(env).connect(master);
   src.start(t0, Math.random() * 0.9);
@@ -480,22 +491,25 @@ function snap(hz: number, gain: number, sec: number, delaySec: number, at: Vec):
 
 /** 모닥불의 타닥 한 번. 부르는 쪽이 사이를 띄워 되풀이한다 */
 export function fireCrackle(at: Vec): void {
+  const near = fireGain(distanceTo(at));
   const loud = Math.random();
-  snap(900 + Math.random() * 2600, 0.12 + 0.3 * loud * loud, 0.02 + 0.05 * loud, 0, at);
+  snap(900 + Math.random() * 2600, near * (0.12 + 0.3 * loud * loud), 0.02 + 0.05 * loud, 0);
 }
 
 /** 마시멜로 한 입: 구워질수록 껍질이 바삭하다(level 0~100) */
 export function crunch(level: number, at: Vec): void {
   const crisp = Math.min(1, level / 60);
-  snap(420, 0.5, 0.12, 0, at);
-  for (const delay of [0.02, 0.07, 0.13]) snap(1800 + 1400 * crisp, 0.6 * crisp, 0.045, delay, at);
+  const spatial = spatialGain(at);
+  snap(420, 0.5 * spatial, 0.12, 0);
+  for (const delay of [0.02, 0.07, 0.13])
+    snap(1800 + 1400 * crisp, 0.6 * crisp * spatial, 0.045, delay);
 }
 
 /** 핫초코 한 모금: 호로록 올라가다가 꿀꺽 */
 export function sip(at: Vec): void {
-  for (let i = 0; i < 6; i++) snap(700 + i * 170, 0.22, 0.07, 0.12 + i * 0.045, at);
-  const c = readyCtx();
   const spatial = spatialGain(at);
+  for (let i = 0; i < 6; i++) snap(700 + i * 170, 0.22 * spatial, 0.07, 0.12 + i * 0.045);
+  const c = readyCtx();
   if (!c || !master || spatial <= 0) return;
   const t0 = c.currentTime + 0.55;
   const osc = c.createOscillator();
