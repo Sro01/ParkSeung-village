@@ -424,10 +424,20 @@ describe('눈싸움', () => {
     b.client.onMessage('interactResult', (m: ServerMessages['interactResult']) => answers.push(m));
     await hit(a, clock);
     await hit(a, clock);
-    place(a.me, south(b.room.cat.brain.pos, 3));
-    place(b.me, b.room.cat.brain.pos);
+    // 씅질이 자리는 날마다 달라 소품 옆일 수 있다. 막히지 않은 쪽에서 던진다
+    const cat = b.room.cat.brain.pos;
+    const from = (ry: number) => ({ x: cat.x - Math.sin(ry) * 1.2, z: cat.z - Math.cos(ry) * 1.2 });
+    const clear = (ry: number) => {
+      const path = throwPath({ ...from(ry), y: groundHeight(map, from(ry)) }, ry, 0);
+      return (
+        isWalkable(map, from(ry)) && flightEnd(map, snowObstacles(map), from(ry), path).t > 0.3
+      );
+    };
+    const ry = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).find(clear)!;
+    place(a.me, from(ry));
+    place(b.me, cat);
     await send(b, clock, 'requestExclusive', { kind: 'hold' });
-    b.room.snow!.throwSnow(a.client.sessionId, a.me, Math.PI, 0);
+    b.room.snow!.throwSnow(a.client.sessionId, a.me, ry, 0);
     clock.skip(400);
     expect(b.me.frozen).toBe(true);
     b.room.tickCat();
