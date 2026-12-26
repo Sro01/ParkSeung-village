@@ -163,13 +163,14 @@ describe('맞은 몸', () => {
   const hitAt = (...times: number[]) =>
     times.reduce<SnowBody>((body, t) => hitBody(body, t) ?? body, DRY_BODY);
 
-  test('8초 안에 3번 맞으면 2.5초 동안 얼고, 풀리면 눈이 없고 3초는 맞지 않는다', () => {
-    const body = hitAt(0, 3000, 7999);
-    const thaw = 7999 + SNOW_FREEZE_MS;
+  test('창 안에 3번 맞으면 잠시 얼고, 풀리면 눈이 없고 한동안 맞지 않는다', () => {
+    const last = SNOW_HIT_WINDOW_MS - 1;
+    const body = hitAt(0, 3000, last);
+    const thaw = last + SNOW_FREEZE_MS;
     expect(snowOn(hitAt(0, 3000), 3000)).toBe(2);
     expect(isFrozen(body, thaw - 1)).toBe(true);
     expect(snowOn(body, thaw - 1)).toBe(3);
-    expect(nextBodyChange(body, 8000)).toBe(thaw);
+    expect(nextBodyChange(body, last + 1)).toBe(thaw);
     expect(isFrozen(body, thaw)).toBe(false);
     expect(snowOn(body, thaw)).toBe(0);
     expect(hitBody(body, thaw - 1)).toBeNull();
@@ -180,10 +181,10 @@ describe('맞은 몸', () => {
   test('창이 지난 눈은 녹아 얼지 않는다', () => {
     const body = hitAt(0, 3000);
     expect(nextBodyChange(body, 3000)).toBe(SNOW_HIT_WINDOW_MS);
-    expect(snowOn(body, 8000)).toBe(1);
-    expect(snowOn(body, 11_000)).toBe(0);
-    expect(nextBodyChange(body, 11_000)).toBeNull();
-    expect(isFrozen(hitAt(0, 3000, 8000), 8000)).toBe(false);
+    expect(snowOn(body, SNOW_HIT_WINDOW_MS)).toBe(1);
+    expect(snowOn(body, 3000 + SNOW_HIT_WINDOW_MS)).toBe(0);
+    expect(nextBodyChange(body, 3000 + SNOW_HIT_WINDOW_MS)).toBeNull();
+    expect(isFrozen(hitAt(0, 3000, SNOW_HIT_WINDOW_MS), SNOW_HIT_WINDOW_MS)).toBe(false);
     expect(isFrozen(hitAt(0, 3000, 8000, 9000), 9000)).toBe(true);
   });
 

@@ -7,11 +7,11 @@ export const SNOWBALL_MAX = 3;
 /** 눈덩이 하나가 저절로 채워지는 시간 */
 export const SNOWBALL_REFILL_MS = 900;
 /** 맞은 뒤 이 시간 안에 SNOW_HITS_TO_FREEZE번 맞으면 눈사람이 된다 */
-export const SNOW_HIT_WINDOW_MS = 8_000;
+export const SNOW_HIT_WINDOW_MS = 10_000;
 export const SNOW_HITS_TO_FREEZE = 3;
-export const SNOW_FREEZE_MS = 2_500;
+export const SNOW_FREEZE_MS = 5_000;
 /** 눈사람에서 풀린 뒤 맞지 않는 시간 */
-export const SNOW_IMMUNE_MS = 3_000;
+export const SNOW_IMMUNE_MS = 5_000;
 
 // ---- 눈사람 ----
 
