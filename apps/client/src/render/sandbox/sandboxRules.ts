@@ -44,26 +44,16 @@ export function canStand(map: MapDef, x: number, z: number): boolean {
 }
 
 /**
- * 한 프레임 이동. dir은 월드 방향(길이 1을 넘으면 1로 자름), maxSpeed는 m/s.
- * 막히면 x·z를 따로 시도해 벽을 따라 미끄러진다. 결과는 out에 써서 돌려준다(프레임마다 객체를 만들지 않게).
+ * step만큼 옮긴다. 막히면 x·z를 따로 시도해 벽을 따라 미끄러진다. 결과는 out에 써서 돌려준다(프레임마다 객체를 만들지 않게).
  */
-export function stepPlayer(
-  map: MapDef,
-  from: Vec2,
-  dir: Vec2,
-  maxSpeed: number,
-  dtMs: number,
-  out: Vec2,
-): Vec2 {
+export function moveBody(map: MapDef, from: Vec2, step: Vec2, out: Vec2): Vec2 {
   out.x = from.x;
   out.z = from.z;
-  const len = Math.hypot(dir.x, dir.z);
-  if (len < 1e-6 || dtMs <= 0) return out;
-  const k = Math.min(1, len) / len;
-  const dist = maxSpeed * Math.min(1, len) * (dtMs / 1000);
-  const steps = Math.max(1, Math.ceil(dist / MAX_SUBSTEP));
-  const dx = (dir.x * k * maxSpeed * (dtMs / 1000)) / steps;
-  const dz = (dir.z * k * maxSpeed * (dtMs / 1000)) / steps;
+  const dist = Math.hypot(step.x, step.z);
+  if (dist < 1e-6) return out;
+  const steps = Math.ceil(dist / MAX_SUBSTEP);
+  const dx = step.x / steps;
+  const dz = step.z / steps;
   // 서버가 맞춰 준 자리가 몸 반지름만큼 벽에 붙어 있으면 점 검사로 빠져나오게 한다
   const free = canStand(map, out.x, out.z)
     ? (x: number, z: number) => canStand(map, x, z)
@@ -77,6 +67,19 @@ export function stepPlayer(
     else break;
   }
   return out;
+}
+
+/** 한 프레임 걷기. dir은 월드 방향(길이 1을 넘으면 1로 자름), maxSpeed는 m/s */
+export function stepPlayer(
+  map: MapDef,
+  from: Vec2,
+  dir: Vec2,
+  maxSpeed: number,
+  dtMs: number,
+  out: Vec2,
+): Vec2 {
+  const k = (maxSpeed * (dtMs / 1000)) / Math.max(1, Math.hypot(dir.x, dir.z));
+  return moveBody(map, from, { x: dir.x * k, z: dir.z * k }, out);
 }
 
 export const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

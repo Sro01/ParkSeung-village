@@ -6,7 +6,7 @@ import type { MapDef } from './types';
 import { XMAS_MAP } from './xmas';
 
 export * from './types';
-export { cellOf, groundHeight, isWalkable } from './grid';
+export { cellOf, groundHeight, isWalkable, surfaceAt } from './grid';
 export { MYROOM_DOORWAY } from './myroom';
 
 export const MAPS: Readonly<Record<MapId, MapDef>> = {

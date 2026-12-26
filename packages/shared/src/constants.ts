@@ -10,6 +10,8 @@ export const PUBLIC_SEATED_MAX_MS = 180_000;
 export const CHASE_SPEED_FACTOR = 0.6;
 /** 주민 기본 걷기 속도(m/s). 추격 중엔 × CHASE_SPEED_FACTOR */
 export const PLAYER_WALK_SPEED = 6;
+/** 빙판에서 낼 수 있는 가장 빠른 속도의 배율 */
+export const ICE_SPEED_FACTOR = 1.28;
 export const CHASE_GIVEUP_MS = 60_000;
 export const CHASE_GIVEUP_PENALTY = 5;
 export const APPEASE_PAT_TAPS = 10;

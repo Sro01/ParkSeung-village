@@ -1,11 +1,16 @@
 import {
+  bumpGlide,
+  createGlide,
   createHomeMaps,
   guestSpotByKey,
   homeSeats,
   mapSeats,
+  onIce,
   perchHeight,
   seatByKey,
   seatsBlockedByCat,
+  stepGlide,
+  stopGlide,
   treatNear,
   walkSpeed,
   type GuestSpot,
@@ -76,7 +81,7 @@ import {
   sameFloats,
   sameStatus,
   statueNear,
-  stepPlayer,
+  moveBody,
   turnToward,
   wrapAngle,
   yawToward,
@@ -343,6 +348,8 @@ export async function createSandbox(
   let blocked: ReadonlySet<string> = new Set();
   const pos = { x: map.spawn.x, z: map.spawn.z };
   const next = { x: 0, z: 0 };
+  const step = { x: 0, z: 0 };
+  const glide = createGlide();
   const dir = { x: 0, z: 0 };
   const pose = { x: 0, z: 0, ry: 0 };
   const focus = { x: 0, y: 0, z: 0 };
@@ -608,6 +615,7 @@ export async function createSandbox(
       pos.x = p.x;
       pos.z = p.z;
       ry = p.ry;
+      stopGlide(glide);
     }),
     handle.onEvent('phrase', (m) => {
       const phrase = PRESET_PHRASES.find((x) => x.id === m.id);
@@ -751,6 +759,7 @@ export async function createSandbox(
       pos.z = self.z;
       ry = self.ry;
       snapPending = false;
+      stopGlide(glide);
       focus.x = pos.x;
       focus.y = ground(pos);
       focus.z = pos.z;
@@ -775,21 +784,26 @@ export async function createSandbox(
       const sn = Math.sin(rig.yaw);
       dir.x = move.x * c + move.z * sn;
       dir.z = -move.x * sn + move.z * c;
-      const max = walkSpeed(chased, snow?.rolling ?? false);
-      stepPlayer(walkMap, pos, dir, max, dt, next);
+      // 숨긴 탭에서 돌아온 첫 프레임은 dt가 0이다. 숨기기 전의 미끄러짐을 잇지 않는다
+      if (place || dt === 0) stopGlide(glide);
+      const ice = onIce(map, pos);
+      stepGlide(glide, dir, walkSpeed(chased, snow?.rolling ?? false, ice), ice, dt, step);
+      moveBody(walkMap, pos, step, next);
       snow?.block(pos, next, stands);
+      bumpGlide(glide, step, next.x - pos.x, next.z - pos.z);
       const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
+      const walking = moved > 1e-4 && (dir.x !== 0 || dir.z !== 0);
       const turn = 1 - Math.exp(-dt / TURN_TAU_MS);
       const facing = snow?.facing ?? null;
       const wasPatting = patting;
       patting = hooks.isPatting();
       if (patting && !wasPatting) facingCat = true;
       if (place) facingCat = false;
-      if (place || moved > 1e-4 || facing !== null) facingFire = false;
+      if (place || walking || facing !== null) facingFire = false;
       if (facing !== null) {
         facingCat = false;
         ry = facing;
-      } else if (moved > 1e-4) {
+      } else if (walking) {
         facingCat = false;
         ry = turnToward(ry, Math.atan2(dir.x, dir.z), turn);
       } else if (facingFire && map.treats) {
@@ -804,7 +818,10 @@ export async function createSandbox(
       if (dt > 0) speed += (moved / (dt / 1000) - speed) * (1 - Math.exp(-dt / SPEED_TAU_MS));
       pos.x = next.x;
       pos.z = next.z;
-    } else speed = 0;
+    } else {
+      speed = 0;
+      stopGlide(glide);
+    }
     stand.x = pos.x;
     stand.y = ground(pos);
     stand.z = pos.z;
@@ -816,6 +833,7 @@ export async function createSandbox(
       me.setLocomotion(
         speed,
         restOf(selfId) ?? (snow?.rolling ? 'hold' : exclusiveOf(self?.exclusive)),
+        onIce(map, pos),
       );
     here = place?.still ?? pos;
     me.root.position.set(at.x, at.y, at.z);

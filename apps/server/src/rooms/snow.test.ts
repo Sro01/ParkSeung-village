@@ -8,6 +8,7 @@ import {
   SNOWMAN_KEEP_CLEAR_M,
   snowObstacles,
   throwPath,
+  walkSpeed,
 } from '@psv/game-core';
 import {
   createProgress,
@@ -25,11 +26,13 @@ import {
   SNOWMAN_MIN_RADIUS,
   SNOWMEN_MAX,
   SNOWMEN_PER_PLAYER,
+  surfaceAt,
   unpackSnow,
   VILLAGE_ROOM,
   XMAS_ENDS_AT,
   type JoinOptions,
   type ServerMessages,
+  type SurfaceKind,
   type Vec2,
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -424,10 +427,20 @@ describe('눈싸움', () => {
     b.client.onMessage('interactResult', (m: ServerMessages['interactResult']) => answers.push(m));
     await hit(a, clock);
     await hit(a, clock);
-    place(a.me, south(b.room.cat.brain.pos, 3));
-    place(b.me, b.room.cat.brain.pos);
+    // 씅질이 자리는 날마다 달라 소품 옆일 수 있다. 막히지 않은 쪽에서 던진다
+    const cat = b.room.cat.brain.pos;
+    const from = (ry: number) => ({ x: cat.x - Math.sin(ry) * 1.2, z: cat.z - Math.cos(ry) * 1.2 });
+    const clear = (ry: number) => {
+      const path = throwPath({ ...from(ry), y: groundHeight(map, from(ry)) }, ry, 0);
+      return (
+        isWalkable(map, from(ry)) && flightEnd(map, snowObstacles(map), from(ry), path).t > 0.3
+      );
+    };
+    const ry = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).find(clear)!;
+    place(a.me, from(ry));
+    place(b.me, cat);
     await send(b, clock, 'requestExclusive', { kind: 'hold' });
-    b.room.snow!.throwSnow(a.client.sessionId, a.me, Math.PI, 0);
+    b.room.snow!.throwSnow(a.client.sessionId, a.me, ry, 0);
     clock.skip(400);
     expect(b.me.frozen).toBe(true);
     b.room.tickCat();
@@ -505,6 +518,36 @@ describe('눈싸움', () => {
     await send(b, clock, 'move', { ...edge.in, ry: 0 });
     expect(b.me.x).toBeCloseTo(edge.in.x, 3);
     expect(b.me.snowed).toBe(0);
+  });
+
+  test('빙판에서는 미끄러지는 속도로 계속 달려도 되돌리지 않고, 눈밭에서는 같은 속도를 막는다', async () => {
+    const { a, clock } = await duel();
+    const run = async (kind: SurfaceKind, speed: number) => {
+      // 그 바닥이 한 줄로 이어진 곳을 오간다
+      const spot = openFields(2).find((p) =>
+        [-2, -1, 0, 1, 2].every((d) => surfaceAt(map, { x: p.x + d, z: p.z }) === kind),
+      )!;
+      place(a.me, { x: spot.x - 2, z: spot.z });
+      a.positions.length = 0;
+      clock.skip(1000);
+      let [x, way] = [spot.x - 2, 1];
+      const stepM = speed * 0.2;
+      for (let i = 0; i < 45; i++) {
+        if (Math.abs(x + way * stepM - spot.x) > 2) way = -way;
+        x += way * stepM;
+        clock.skip(200);
+        // 1초에 60개를 넘기면 연결이 끊긴다
+        await sleep(18);
+        a.client.send('move', { x, z: spot.z, ry: 0 });
+        await a.room.waitForMessage('move');
+      }
+      await sleep(50);
+      return a.positions.length;
+    };
+    const top = walkSpeed(false, false, true);
+    expect(await run('ice', top * 1.1)).toBe(0);
+    expect(await run('snow', top * 1.1)).toBeGreaterThan(0);
+    expect(await run('ice', top * 1.6)).toBeGreaterThan(0);
   });
 
   test('눈사람 뒤에 있으면 눈사람이 대신 맞고, 씅질이는 통과한다', async () => {
