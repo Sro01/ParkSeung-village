@@ -4,6 +4,7 @@ import {
   JUMP_BUFFER_MS,
   JUMP_HEIGHT,
   JUMP_MS,
+  judgedJumpHeight,
   jumpHeight,
   pressJump,
   stepJump,
@@ -22,6 +23,17 @@ describe('점프', () => {
     expect([jumpHeight(-50), jumpHeight(0), jumpHeight(JUMP_MS), jumpHeight(9999)]).toEqual([
       0, 0, 0, 0,
     ]);
+  });
+
+  it('판정은 오르는 동안만 조금 앞서 보고, 이어 뛴 것과 땅에 있는 것은 그대로 본다', () => {
+    const early = [0, 50, 100, 200];
+    for (const ms of early) {
+      expect(judgedJumpHeight(ms, false)).toBe(jumpHeight(ms + 100));
+      expect(judgedJumpHeight(ms, true)).toBe(jumpHeight(ms));
+    }
+    expect(judgedJumpHeight(300, false)).toBe(JUMP_HEIGHT);
+    for (const ms of [-1, 330, 450, JUMP_MS, 5000])
+      expect(judgedJumpHeight(ms, false)).toBe(jumpHeight(ms));
   });
 
   it('30·60·120Hz에서 이어 뛴 두 번째 점프까지 같은 때 같은 높이다', () => {

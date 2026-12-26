@@ -16,6 +16,8 @@ import { snowballAt, type SnowballPath } from './snow';
 /** 눈덩이가 맞는 사람 몸(원기둥)의 반지름과 키(m) */
 export const SNOW_BODY_RADIUS = 0.45;
 export const SNOW_BODY_HEIGHT = 1.8;
+// 뛰면 다리를 접어 발끝이 몸보다 더 올라간다(뜬 높이에 대한 비율). 보이는 것보다 조금 후해서 스친 것은 피한 것이다
+const JUMP_TUCK = 0.5;
 // 이만큼(초)의 길은 직선으로 본다. 포물선과의 차이는 4mm 안쪽이다
 const STEP_SEC = 0.05;
 
@@ -36,6 +38,12 @@ export interface SnowTarget extends Vec2 {
   r: number;
   y0: number;
   y1: number;
+}
+
+/** 땅(ground)에서 height만큼 뜬 사람의 몸 */
+export function standBody(body: SnowTarget, ground: number, height: number): void {
+  body.y0 = ground + height * (1 + JUMP_TUCK);
+  body.y1 = ground + height + SNOW_BODY_HEIGHT;
 }
 
 // 조준선이 매 프레임 같은 판정을 하므로 객체를 만들지 않고 여기에 좁혀 간다: 선분(0~1)에서 겹치는 구간
@@ -193,6 +201,60 @@ export function snowTargetHit<T extends SnowTarget>(
     return best;
   }
   return null;
+}
+
+/** 눈에서 곧게 본 끝 */
+export interface Sight {
+  /** 볼 수 있는 거리 안에 무언가 있다 */
+  found: boolean;
+  at: Point3;
+  /** 본 것이 몸(사람·눈사람)이면 그 몸, 소품·벽·땅이면 null */
+  body: SnowTarget | null;
+}
+
+// 비탈에서도 땅에 닿는 곳을 이만큼(m)씩 나눠 찾는다
+const SIGHT_STEP_M = 1;
+const farEnd: Point3 = { x: 0, y: 0, z: 0 };
+
+/** eye에서 dir(길이 1)로 range m 안에 처음 보이는 곳을 out에 쓴다. 눈덩이가 부딪히는 것과 같은 모양을 본다 */
+export function sightHit(
+  map: MapDef,
+  obstacles: readonly SnowObstacle[],
+  bodies: readonly SnowTarget[],
+  eye: Point3,
+  dir: Point3,
+  range: number,
+  out: Sight,
+): Sight {
+  farEnd.x = eye.x + dir.x * range;
+  farEnd.y = eye.y + dir.y * range;
+  farEnd.z = eye.z + dir.z * range;
+  let first = firstObstacle(obstacles, eye, farEnd);
+  out.body = null;
+  for (const body of bodies) {
+    const s = hitTarget(eye, farEnd, body);
+    // 0이면 내가 그 몸과 겹쳐 서 있는 것이라 너머를 본다
+    if (s === null || s === 0 || s >= first) continue;
+    first = s;
+    out.body = body;
+  }
+  for (let d = 0; d < Math.min(first, 1) * range; d += SIGHT_STEP_M) {
+    const next = Math.min(range, d + SIGHT_STEP_M);
+    mix(eye, farEnd, d / range, segA);
+    mix(eye, farEnd, next / range, segB);
+    const above = segA.y - groundHeight(map, segA);
+    const below = segB.y - groundHeight(map, segB);
+    if (below > 0 || above <= below) continue;
+    const s = (d + (next - d) * Math.max(0, above / (above - below))) / range;
+    if (s < first) {
+      first = s;
+      out.body = null;
+    }
+    break;
+  }
+  out.found = first <= 1;
+  mix(eye, farEnd, Math.min(first, 1), out.at);
+  return out;
 }
 
 /** 던진 지 t0~t1초 사이에 처음 맞는 대상과 맞은 곳 */
