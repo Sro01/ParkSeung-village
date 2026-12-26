@@ -107,6 +107,8 @@ export interface SnowPlay {
   readonly snowman: string | null;
   /** 끌어서 겨누거나 막 던져서 바라볼 방향. 없으면 null */
   readonly facing: number | null;
+  /** 던지기 버튼을 끌어 겨누는 중 */
+  readonly aiming: boolean;
   /** 꾸미기를 막 열어 눈사람 앞면으로 카메라를 돌리는 중이면 그 방향 */
   readonly viewYaw: number | null;
   /** 톡 눌러 던진다(고리가 그려진 사람에게, 없으면 화면 앞쪽으로) */
@@ -290,7 +292,8 @@ export function createSnowPlay(
       seen.frozen = p.frozen ?? false;
     } else {
       react(view, seen, p, seen);
-      if (snap.place === null && !view?.airborne) steps.walk(snap.id, snap.x, snap.z);
+      if (snap.place === null && !view?.airborne)
+        steps.walk(snap.id, snap.x, snap.z, view?.running);
       seen.aimable =
         !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
     }
@@ -346,6 +349,9 @@ export function createSnowPlay(
     get snowman() {
       return status.snowman;
     },
+    get aiming() {
+      return aiming.dragging;
+    },
     get facing() {
       return aiming.facing ?? (performance.now() < faceUntil ? faceYaw : null);
     },
@@ -376,7 +382,7 @@ export function createSnowPlay(
       const p = self.id ? handle.state.players.get(self.id) : undefined;
       if (p) {
         const { pose, view } = self;
-        if (!view.airborne) steps.walk(ME, pose.x, pose.z);
+        if (!view.airborne) steps.walk(ME, pose.x, pose.z, view.running);
         if ((p.snowed ?? 0) > mySnow.snowed) struck += 1;
         feet.x = pose.x;
         feet.y = groundHeight(map, pose);

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActionStream, type ActionStream } from './actions';
 import { dragToCameraDelta } from './cameraDrag';
-import { JOYSTICK_DEAD_ZONE, JOYSTICK_MAX_RADIUS, joystickVector } from './joystick';
+import {
+  JOYSTICK_DEAD_ZONE,
+  JOYSTICK_MAX_RADIUS,
+  JOYSTICK_RUN_RADIUS,
+  joystickRuns,
+  joystickVector,
+} from './joystick';
 import { keysToMove } from './keyboard';
 
 const len = (v: { x: number; z: number }) => Math.hypot(v.x, v.z);
@@ -629,5 +635,42 @@ describe('3D 뷰 표면(캔버스)이 있을 때', () => {
     key('keydown', 'KeyW');
     expect(stream.move).toEqual({ x: 0, z: -1 });
     key('keyup', 'KeyW');
+  });
+});
+
+describe('달리기', () => {
+  const FAR = 500;
+
+  it('테두리까지는 걷고 점선까지 밀어야 달리며, 달리는 동안은 조금 돌아와도 이어진다', () => {
+    expect(joystickRuns(JOYSTICK_MAX_RADIUS + 15, FAR, false)).toBe(false);
+    expect(joystickRuns(JOYSTICK_RUN_RADIUS, FAR, false)).toBe(true);
+    expect(joystickRuns(JOYSTICK_RUN_RADIUS - 10, FAR, true)).toBe(true);
+    expect(joystickRuns(JOYSTICK_MAX_RADIUS, FAR, true)).toBe(false);
+  });
+
+  it('화면 끝 가까이에서는 덜 밀어도 되지만 걷기 최대보다는 더 밀어야 한다', () => {
+    expect(joystickRuns(66, 74, false)).toBe(true);
+    expect(joystickRuns(JOYSTICK_MAX_RADIUS, 40, false)).toBe(false);
+  });
+
+  it('받는 동안만 Shift+이동으로 달린다', () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const stream = createActionStream(target);
+    const press = (type: string, code: string) =>
+      window.dispatchEvent(new KeyboardEvent(type, { code }));
+    press('keydown', 'ShiftLeft');
+    press('keydown', 'KeyW');
+    expect(stream.run).toBe(false);
+    stream.allowRun(true);
+    expect(stream.run).toBe(true);
+    press('keyup', 'KeyW');
+    expect(stream.run).toBe(false);
+    press('keydown', 'KeyW');
+    window.dispatchEvent(new Event('blur'));
+    press('keydown', 'KeyW');
+    expect(stream.run).toBe(false);
+    stream.dispose();
+    target.remove();
   });
 });

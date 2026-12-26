@@ -16,11 +16,43 @@ const BUFFER_SPAN_MS = 1000;
 // 패치가 한동안 없다가 오면(멈춰 있던 주민) 앞 스냅숏을 한 패치 전 시각에 다시 둬 긴 공백을 미끄러지지 않게 한다
 const HOLD_GAP_MS = 250;
 const NOMINAL_PATCH_MS = 66;
+// 이동은 약 83ms마다 보내는데 패치는 66ms마다 와서 도착 간격이 66·132ms로 들쭉날쭉하다.
+// 도착 시각 대신 보낸 박자를 추정해 찍는다. 늦은 도착에 더 세게 맞춰야 다음 위치가 오기 전에 멈칫하지 않는다
+const LATE_GAIN = 0.5;
+const EARLY_GAIN = 0.05;
+const PERIOD_GAIN = 0.05;
+const PERIOD_MIN_MS = 60;
+const PERIOD_MAX_MS = 110;
+const PERIOD_START_MAX_MS = 84;
+// 박자에서 이보다 벗어나면 박자가 바뀐 것으로 보고 도착 시각에 다시 맞춘다
+const RESYNC_MS = 80;
 const SAME_POSE_EPSILON = 1e-3;
 const TAU = Math.PI * 2;
 
 interface Snapshot extends Pose {
   t: number;
+}
+
+interface Track {
+  buf: Snapshot[];
+  arrivedAt: number;
+  /** 보내는 간격 추정값. 0이면 아직 모른다 */
+  period: number;
+}
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/** 새 스냅숏을 찍을 시각. track.period도 함께 맞춘다 */
+function beat(track: Track, lastT: number, timeMs: number): number {
+  if (track.period === 0) {
+    track.period = clamp(timeMs - track.arrivedAt, PERIOD_MIN_MS, PERIOD_START_MAX_MS);
+    return timeMs;
+  }
+  const expected = lastT + track.period;
+  const late = timeMs - expected;
+  if (Math.abs(late) > RESYNC_MS) return Math.max(timeMs, lastT + 1);
+  track.period = clamp(track.period + late * PERIOD_GAIN, PERIOD_MIN_MS, PERIOD_MAX_MS);
+  return expected + late * (late > 0 ? LATE_GAIN : EARLY_GAIN);
 }
 
 /** a에서 b로 최단 방향으로 t만큼 돈 각도 */
@@ -44,33 +76,37 @@ export interface Interpolator {
 }
 
 export function createInterpolator(): Interpolator {
-  const buffers = new Map<string, Snapshot[]>();
+  const tracks = new Map<string, Track>();
 
   return {
     push(id, timeMs, pose) {
       if (![pose.x, pose.z, pose.ry].every(Number.isFinite)) return;
-      let buf = buffers.get(id);
-      if (!buf) {
-        buf = [];
-        buffers.set(id, buf);
+      let track = tracks.get(id);
+      if (!track) {
+        track = { buf: [], arrivedAt: timeMs, period: 0 };
+        tracks.set(id, track);
       }
+      const { buf } = track;
       const last = buf.at(-1);
       const next: Snapshot = { t: timeMs, x: pose.x, z: pose.z, ry: pose.ry };
       if (last) {
-        if (timeMs < last.t) return;
-        if (timeMs === last.t) {
-          buf[buf.length - 1] = next;
+        const gap = timeMs - track.arrivedAt;
+        if (gap < 0) return;
+        if (gap === 0) {
+          buf[buf.length - 1] = { ...next, t: last.t };
           return;
         }
         if (Math.hypot(pose.x - last.x, pose.z - last.z) > SNAP_DISTANCE) buf.length = 0;
-        else if (timeMs - last.t > HOLD_GAP_MS) buf.push({ ...last, t: timeMs - NOMINAL_PATCH_MS });
+        else if (gap > HOLD_GAP_MS) buf.push({ ...last, t: timeMs - NOMINAL_PATCH_MS });
+        else next.t = beat(track, last.t, timeMs);
       }
+      track.arrivedAt = timeMs;
       buf.push(next);
       while (buf.length > 2 && (buf[1]?.t ?? timeMs) < timeMs - BUFFER_SPAN_MS) buf.shift();
     },
 
     sample(id, renderTimeMs) {
-      const buf = buffers.get(id);
+      const buf = tracks.get(id)?.buf;
       const first = buf?.[0];
       const last = buf?.at(-1);
       if (!buf || !first || !last) return null;
@@ -88,15 +124,15 @@ export function createInterpolator(): Interpolator {
     },
 
     remove(id) {
-      buffers.delete(id);
+      tracks.delete(id);
     },
 
     clear() {
-      buffers.clear();
+      tracks.clear();
     },
 
     bufferSize(id) {
-      return buffers.get(id)?.length ?? 0;
+      return tracks.get(id)?.buf.length ?? 0;
     },
   };
 }

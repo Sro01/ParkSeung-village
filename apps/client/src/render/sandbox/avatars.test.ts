@@ -1,9 +1,10 @@
 import { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_WALK_SPEED } from '@psv/shared';
+import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_RUN_SPEED, PLAYER_WALK_SPEED } from '@psv/shared';
 import {
   animationTier,
   composeHoldWalk,
+  composeRun,
   composeSkate,
   emoteClipToPlay,
   exclusiveOf,
@@ -95,6 +96,15 @@ describe('residentClipFor', () => {
     expect(residentClipFor({ speed: PLAYER_WALK_SPEED + 2, activity: '' }).clip).toBe('run');
   });
 
+  it('달리는 중에는 속도가 조금 흔들려도 걷기로 바뀌지 않는다', () => {
+    const at = (speed: number, running: boolean) =>
+      residentClipFor({ speed, activity: '', running }).clip;
+    expect(at(PLAYER_RUN_SPEED, false)).toBe('run');
+    expect(at(PLAYER_RUN_SPEED * 0.85, true)).toBe('run');
+    expect(at(PLAYER_RUN_SPEED * 0.85, false)).toBe('walk');
+    expect(at(PLAYER_WALK_SPEED, true)).toBe('walk');
+  });
+
   it('독점: 안기는 멈추면 hold, 가면 holdWalk, 산책은 walkWithCat(멈추면 idle)', () => {
     expect(residentClipFor({ speed: 0, activity: 'hold' }).clip).toBe('hold');
     expect(residentClipFor({ speed: 0.2, activity: 'hold' }).clip).toBe('hold');
@@ -153,6 +163,18 @@ describe('빙판', () => {
       expect([...values.slice(0, 4)]).toEqual([...values.slice(-4)]);
     }
   });
+});
+
+it('달리기 클립은 상체만 앞으로 기울이고 원본과 다리는 그대로 둔다', () => {
+  const still = (bone: string) =>
+    new QuaternionKeyframeTrack(`${bone}.quaternion`, [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]);
+  const run = new AnimationClip('run', 1, [still('B_Spine'), still('B_Head'), still('B_LegL')]);
+  const [spine, head, leg] = composeRun(run).tracks.map((t) => t.values);
+  expect(spine![0]).toBeGreaterThan(0);
+  expect(spine![4]).toBeCloseTo(spine![0]!);
+  expect(head![0]).toBeLessThan(0);
+  expect([...leg!]).toEqual([...run.tracks[2]!.values]);
+  expect(run.tracks[0]!.values[0]).toBe(0);
 });
 
 describe('composeHoldWalk', () => {

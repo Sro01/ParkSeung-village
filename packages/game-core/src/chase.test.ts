@@ -3,7 +3,9 @@ import {
   APPEASE_PAT_TAPS,
   APPEASE_PAT_WINDOW_MS,
   CHASE_GIVEUP_MS,
+  ICE_RUN_SPEED,
   ICE_SPEED_FACTOR,
+  PLAYER_RUN_SPEED,
   PLAYER_WALK_SPEED,
 } from '@psv/shared';
 import { chaseOutcome, walkSpeed } from './chase';
@@ -65,4 +67,19 @@ test('쫓기거나 눈을 굴리면 느려지고, 둘이 겹치면 배율이 곱
   expect(rolling).toBeLessThan(PLAYER_WALK_SPEED);
   expect(walkSpeed(true, true)).toBeCloseTo((chased * rolling) / PLAYER_WALK_SPEED);
   expect(walkSpeed(true, false, true) / chased).toBeCloseTo(ICE_SPEED_FACTOR);
+});
+
+test('달리면 빨라지지만 쫓기거나 눈덩이를 굴릴 때는 걷는 속도 그대로다', () => {
+  expect(walkSpeed(false, false, false, true)).toBe(PLAYER_RUN_SPEED);
+  expect(PLAYER_RUN_SPEED / PLAYER_WALK_SPEED).toBeCloseTo(1.45);
+  // 빙판에서 달려도 배율이 겹치지 않는다
+  expect(walkSpeed(false, false, true, true)).toBe(ICE_RUN_SPEED);
+  expect(ICE_RUN_SPEED).toBeLessThan(PLAYER_RUN_SPEED * ICE_SPEED_FACTOR);
+  for (const ice of [false, true])
+    for (const [chased, rolling] of [
+      [true, false],
+      [false, true],
+      [true, true],
+    ] as const)
+      expect(walkSpeed(chased, rolling, ice, true)).toBe(walkSpeed(chased, rolling, ice));
 });

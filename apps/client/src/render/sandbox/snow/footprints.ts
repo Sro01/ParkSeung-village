@@ -13,6 +13,7 @@ import {
 
 const CAPACITY = 160;
 const STRIDE_M = 0.55;
+const RUN_STRIDE_M = 1;
 const HALF_GAIT_M = 0.12;
 /** 한 번에 이만큼 넘게 옮기면 걸은 것이 아니라 순간이동이다 */
 const JUMP_M = 1.5;
@@ -56,7 +57,7 @@ export function isSnowy(map: Pick<MapDef, 'surfaces'>, at: Vec2): boolean {
 export interface Footprints {
   readonly mesh: Mesh;
   /** 걷는 이의 이번 프레임 자리. 한 걸음 옮길 때마다 왼발·오른발이 번갈아 찍힌다 */
-  walk(id: string, x: number, z: number): void;
+  walk(id: string, x: number, z: number, running?: boolean): void;
   forget(id: string): void;
   update(dtMs: number): void;
   dispose(): void;
@@ -101,7 +102,7 @@ export function createFootprints(map: MapDef): Footprints {
 
   return {
     mesh,
-    walk(id, x, z) {
+    walk(id, x, z, running = false) {
       const w = walkers.get(id);
       if (!w) {
         walkers.set(id, { x, z, side: 1 });
@@ -110,7 +111,7 @@ export function createFootprints(map: MapDef): Footprints {
       const dx = x - w.x;
       const dz = z - w.z;
       const d = Math.hypot(dx, dz);
-      if (d < STRIDE_M) return;
+      if (d < (running ? RUN_STRIDE_M : STRIDE_M)) return;
       w.x = x;
       w.z = z;
       if (d > JUMP_M) return;

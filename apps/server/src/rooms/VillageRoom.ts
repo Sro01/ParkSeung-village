@@ -1068,7 +1068,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     const from = { x: player.x, z: player.z };
     const to = snapToState(sent);
     const ice = onIce(this.walkMap, from) || onIce(this.walkMap, to);
-    const speed = walkSpeed(player.chased, player.roll > 0, ice) * MOVE_SPEED_SLACK;
+    // 달리는지는 클라이언트가 정한다. 늘 달릴 수 있는 속도까지 받아 준다
+    const speed = walkSpeed(player.chased, player.roll > 0, ice, true) * MOVE_SPEED_SLACK;
     const elapsedSec = Math.max(0, now - member.budgetAt) / 1000;
     member.moveBudget = Math.min(speed * MOVE_BUDGET_SEC, member.moveBudget + speed * elapsedSec);
     member.budgetAt = now;

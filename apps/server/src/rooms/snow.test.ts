@@ -522,7 +522,7 @@ describe('눈싸움', () => {
 
   test('빙판에서는 미끄러지는 속도로 계속 달려도 되돌리지 않고, 눈밭에서는 같은 속도를 막는다', async () => {
     const { a, clock } = await duel();
-    const run = async (kind: SurfaceKind, speed: number) => {
+    const run = async (kind: SurfaceKind, speed: number, steps = 45) => {
       // 그 바닥이 한 줄로 이어진 곳을 오간다
       const spot = openFields(2).find((p) =>
         [-2, -1, 0, 1, 2].every((d) => surfaceAt(map, { x: p.x + d, z: p.z }) === kind),
@@ -532,7 +532,7 @@ describe('눈싸움', () => {
       clock.skip(1000);
       let [x, way] = [spot.x - 2, 1];
       const stepM = speed * 0.2;
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < steps; i++) {
         if (Math.abs(x + way * stepM - spot.x) > 2) way = -way;
         x += way * stepM;
         clock.skip(200);
@@ -544,11 +544,13 @@ describe('눈싸움', () => {
       await sleep(50);
       return a.positions.length;
     };
-    const top = walkSpeed(false, false, true);
-    expect(await run('ice', top * 1.1)).toBe(0);
-    expect(await run('snow', top * 1.1)).toBeGreaterThan(0);
+    const top = walkSpeed(false, false, true, true);
+    expect(await run('snow', walkSpeed(false, false, false, true) * 1.1)).toBe(0);
+    // 두 상한의 차이가 작아 서버가 모아 둔 1초치 여유를 다 쓸 만큼 오래 달린다
+    expect(await run('ice', top * 1.24, 90)).toBe(0);
+    expect(await run('snow', top * 1.24, 90)).toBeGreaterThan(0);
     expect(await run('ice', top * 1.6)).toBeGreaterThan(0);
-  });
+  }, 20_000);
 
   test('눈사람 뒤에 있으면 눈사람이 대신 맞고, 씅질이는 통과한다', async () => {
     const { a, b, clock } = await duel();
