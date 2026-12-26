@@ -290,7 +290,7 @@ export const XMAS_MAP: MapDef = {
   decorationSlots: [],
   statue: null,
   props,
-  portals: [{ to: 'parkseung', at: GATE }],
+  portals: [{ to: 'parkseung', at: GATE, rotY: Math.PI }],
   houses: [],
   snow: { warm: [{ at: FIRE, radius: 4 }] },
   treats: { fire: FIRE, cocoa: { x: 20, z: 33.2 } },

@@ -152,7 +152,7 @@ export const DONG101_MAP: MapDef = {
   decorationSlots: [],
   statue: null,
   props,
-  portals: [{ to: 'parkseung', at: { x: 3.5, z: 60.5 } }],
+  portals: [{ to: 'parkseung', at: { x: 3.5, z: 60.5 }, rotY: NORTH }],
   houses: [],
   surfaces: [
     { kind: 'grass', min: { x: 0, z: 0 }, max: { x: 48, z: 64 } },

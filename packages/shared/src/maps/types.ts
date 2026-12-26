@@ -413,6 +413,7 @@ export interface MapDef {
   portals: readonly {
     to: PortalMap;
     at: Vec2;
+    /** 포털을 등졌을 때 보는 쪽(맵 안쪽). 넘어온 사람이 이쪽 바로 앞에 이 방향으로 선다 */ rotY: number;
     /** 행동 버튼이 뜨는 거리(m). 없으면 기본값 */ radius?: number;
     /** 이벤트 동안에만 열리는 포털. 반전 여부와는 무관하다 */ event?: true;
   }[];

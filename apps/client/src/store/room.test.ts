@@ -16,7 +16,7 @@ import {
 } from './home';
 import { useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
-import { enterRoom, leaveRoom, useRoomStore } from './room';
+import { enterRoom, leaveRoom, travelToMap, useRoomStore } from './room';
 import { useSessionStore } from './session';
 
 const net = vi.hoisted(() => ({
@@ -154,6 +154,32 @@ describe('마을 요약', () => {
     useProgressStore.getState().update((p) => ({ ...p, revealSeen: ['ABC234'] }));
     await enterRoom({ kind: 'public', map: 'dong101' });
     expect(net.joinVillage.mock.calls[0]?.[0]).not.toHaveProperty('revealSeen');
+  });
+});
+
+describe('맵 옮기기', () => {
+  const joins = () => net.joinVillage.mock.calls.map(([o]) => o as JoinOptions);
+  const arrived = (map: string) =>
+    vi.waitFor(() =>
+      expect(useRoomStore.getState()).toMatchObject({ mapId: map, status: 'connected' }),
+    );
+
+  test('떠나온 맵을 알리고, 로비에서 들어올 때는 알리지 않는다', async () => {
+    await enterRoom({ kind: 'friend', map: 'parkseung', code: 'ABC234' });
+    expect(joins()[0]).not.toHaveProperty('fromMap');
+    travelToMap('xmas');
+    await arrived('xmas');
+    expect(joins()[1]).toMatchObject({ map: 'xmas', code: 'ABC234', fromMap: 'parkseung' });
+  });
+
+  test('못 가면 쓰려던 포털 앞으로 돌아온다', async () => {
+    await enterRoom({ kind: 'public', map: 'parkseung' });
+    net.joinVillage.mockRejectedValueOnce(new Error('NETWORK'));
+    travelToMap('dong101');
+    await vi.waitFor(() => expect(joins()).toHaveLength(3));
+    await arrived('parkseung');
+    expect(joins()[2]).toMatchObject({ map: 'parkseung', fromMap: 'dong101' });
+    takeCatToasts();
   });
 });
 

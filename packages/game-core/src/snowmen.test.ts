@@ -37,7 +37,7 @@ function field(blocked: (x: number, z: number) => boolean = () => false): MapDef
     decorationSlots: [],
     statue: null,
     props: [],
-    portals: [{ to: 'parkseung', at: { x: 18.5, z: 18.5 } }],
+    portals: [{ to: 'parkseung', at: { x: 18.5, z: 18.5 }, rotY: Math.PI }],
     houses: [],
     snow: { warm: [] },
     surfaces: [],
