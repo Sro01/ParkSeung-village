@@ -29,9 +29,16 @@ export const QUALITY_STEPS: readonly QualityStep[] = [
 /** 이 칸까지는 60fps를 못 지키면 내려간다. 그 아래는 화질을 크게 잃으므로 아주 느릴 때만 간다 */
 export const LAST_FULL_STEP = QUALITY_STEPS.findIndex((s) => s.tier === 'bare') - 1;
 
+/** 설정에서 고르는 화질. bare는 색과 그림자만 남아 고를 만한 화질이 아니므로 자동만 쓴다 */
+export type QualityChoice = 'auto' | Exclude<QualityTier, 'bare'>;
+
 const PHONE_START = 3;
 const SOFTWARE_START = LAST_FULL_STEP + 1;
-const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = {
+/**
+ * 단계만 정했을 때의 픽셀 비율. 설정에서 고정한 화질도 이 값을 쓴다.
+ * high = 가장 좋은 칸, mid = 폰이 시작하는 칸, low = 그림이 크게 달라지는 bare 바로 위의 가장 싼 칸
+ */
+export const DEFAULT_RATIO: Readonly<Record<QualityTier, number>> = {
   high: 2,
   mid: 1.5,
   low: 1,
@@ -209,13 +216,37 @@ function fixedTier(): QualityTier | null {
   return q === 'bare' || q === 'low' || q === 'mid' || q === 'high' ? q : null;
 }
 
+export interface QualityControl {
+  /** 한 화질에 고정되어 느려져도 바뀌지 않는다 */
+  readonly fixed: boolean;
+  /** 자동을 고르면 처음 칸부터 새로 잰다 */
+  choose(choice: QualityChoice): void;
+  dispose(): void;
+}
+
+/** 고른 화질을 엔진에 건다. 개발 주소의 ?quality=가 있으면 그것이 이긴다 */
+export function controlQuality(engine: Engine, first: QualityChoice): QualityControl {
+  const dev = fixedTier();
+  let stopAuto: (() => void) | null = null;
+  const choose = (choice: QualityChoice) => {
+    stopAuto?.();
+    stopAuto = null;
+    const tier = dev ?? (choice === 'auto' ? null : choice);
+    if (tier) engine.setQuality(tier);
+    else stopAuto = autoQuality(engine);
+  };
+  choose(first);
+  return {
+    get fixed() {
+      return stopAuto === null;
+    },
+    choose,
+    dispose: () => stopAuto?.(),
+  };
+}
+
 /** 엔진 프레임을 지켜보며 60fps를 지키는 품질 칸을 찾는다. 반환값은 해제 함수. */
 export function autoQuality(engine: Engine): () => void {
-  const fixed = fixedTier();
-  if (fixed) {
-    engine.setQuality(fixed);
-    return () => {};
-  }
   const apply = (i: number) => {
     const s = QUALITY_STEPS[i];
     if (s) engine.setQuality(s.tier, s.ratio);
@@ -223,7 +254,7 @@ export function autoQuality(engine: Engine): () => void {
   const governor = createQualityGovernor(startStep(engine));
   apply(governor.step);
   // 엔진이 주는 dtMs는 100ms에서 잘려, 아주 느린 기기일수록 내리기까지 몇 배로 오래 걸린다
-  let last = 0;
+  let last = performance.now();
   return engine.onFrame((dtMs) => {
     const now = performance.now();
     const next = governor.sample(dtMs > 0 ? Math.min(now - last, MAX_SAMPLE_MS) : 0);

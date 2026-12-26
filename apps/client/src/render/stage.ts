@@ -3,7 +3,7 @@ import { createActionStream, type ActionStream } from '@/input/actions';
 import { installDebugOverlay } from './debugOverlay';
 import { disposeObject } from './dispose';
 import { createEngine, type Engine } from './engine';
-import { autoQuality } from './quality';
+import { controlQuality, type QualityChoice, type QualityControl } from './quality';
 
 /**
  * 앱에 하나뿐인 3D 무대(캔버스·엔진·입력). 씬은 뷰 스택으로 쌓는다:
@@ -12,6 +12,8 @@ import { autoQuality } from './quality';
 export interface Stage {
   readonly engine: Engine;
   readonly input: ActionStream;
+  /** 화질이 고정이면 true, 자동이면 false */
+  readonly qualityFixed: boolean;
   /**
    * 씬을 맨 위에 띄운다. 아래 뷰는 해제하지 않고 멈춘다(그 뷰의 stage.onFrame 콜백이 불리지 않는다).
    * 돌려준 함수를 부르면 이 뷰를 내리고 씬을 disposeObject한 뒤 아래 뷰로 복귀한다(두 번 불러도 안전).
@@ -28,6 +30,7 @@ interface View {
 }
 
 let current: Stage | null = null;
+let quality: QualityControl | null = null;
 let failure: unknown = null;
 let waiters: { resolve(s: Stage): void; reject(e: unknown): void }[] = [];
 
@@ -39,11 +42,20 @@ export function getStage(): Promise<Stage> {
   return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
 }
 
+/** 설정에서 화질을 바꾸면 어느 장면에 있든 바로 적용한다. 무대가 없으면 다음에 걸 때 적용된다 */
+export function setStageQuality(choice: QualityChoice): void {
+  quality?.choose(choice);
+}
+
 /**
  * GameCanvas 전용. canvas에 엔진을, inputTarget(화면 전체 요소)에 입력을 건다. 반환값은 정리 함수.
  * 조이스틱·카메라 드래그는 캔버스 위에서 시작한 포인터만 잡으므로 뷰가 없어 캔버스가 숨은 화면에서는 입력이 끼어들지 않는다
  */
-export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement): () => void {
+export function mountStage(
+  canvas: HTMLCanvasElement,
+  inputTarget: HTMLElement,
+  choice: QualityChoice = 'auto',
+): () => void {
   let engine: Engine;
   try {
     engine = createEngine(canvas);
@@ -57,7 +69,8 @@ export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement):
     };
   }
   const input = createActionStream(inputTarget, canvas);
-  const offQuality = autoQuality(engine);
+  const control = controlQuality(engine, choice);
+  quality = control;
   const offDebug = installDebugOverlay(engine);
   const blank = { scene: new Scene(), camera: new PerspectiveCamera() };
   const stack: View[] = [];
@@ -85,6 +98,9 @@ export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement):
   const stage: Stage = {
     engine,
     input,
+    get qualityFixed() {
+      return control.fixed;
+    },
     pushView(scene, camera) {
       const view: View = { scene, camera, callbacks: new Set() };
       stack.push(view);
@@ -118,9 +134,10 @@ export function mountStage(canvas: HTMLCanvasElement, inputTarget: HTMLElement):
 
   return () => {
     if (current === stage) current = null;
+    if (quality === control) quality = null;
     offFrame();
     offDebug();
-    offQuality();
+    control.dispose();
     input.dispose();
     for (const view of stack.splice(0)) disposeObject(view.scene);
     engine.dispose();

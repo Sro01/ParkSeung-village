@@ -18,8 +18,16 @@ export function GameCanvas({ inputTarget }: { inputTarget: RefObject<HTMLElement
     if (!canvas || !target) return;
     let cancelled = false;
     let unmount: (() => void) | null = null;
-    void import('@/render/stage').then(({ mountStage }) => {
-      if (!cancelled) unmount = mountStage(canvas, target);
+    void import('@/render/stage').then(({ mountStage, setStageQuality }) => {
+      if (cancelled) return;
+      const unmountStage = mountStage(canvas, target, usePrefsStore.getState().quality);
+      const offPrefs = usePrefsStore.subscribe((s, before) => {
+        if (s.quality !== before.quality) setStageQuality(s.quality);
+      });
+      unmount = () => {
+        offPrefs();
+        unmountStage();
+      };
     });
     return () => {
       cancelled = true;

@@ -8,6 +8,7 @@ async function freshStore() {
 const DEFAULTS = {
   showBiteMarks: true,
   showFps: true,
+  quality: 'auto',
   cameraDistance: 6.5,
   recentHideSpots: [],
   seenHints: [],
@@ -16,6 +17,7 @@ const DEFAULTS = {
 function values(s: {
   showBiteMarks: boolean;
   showFps: boolean;
+  quality: string;
   cameraDistance: number;
   recentHideSpots: number[];
   seenHints: string[];
@@ -23,6 +25,7 @@ function values(s: {
   return {
     showBiteMarks: s.showBiteMarks,
     showFps: s.showFps,
+    quality: s.quality,
     cameraDistance: s.cameraDistance,
     recentHideSpots: s.recentHideSpots,
     seenHints: s.seenHints,
@@ -41,12 +44,14 @@ describe('usePrefsStore', () => {
     const first = await freshStore();
     first.usePrefsStore.getState().set('showBiteMarks', false);
     first.usePrefsStore.getState().set('showFps', false);
+    first.usePrefsStore.getState().set('quality', 'low');
     first.usePrefsStore.getState().set('cameraDistance', 9);
     first.usePrefsStore.getState().set('recentHideSpots', [3, 1]);
     first.usePrefsStore.getState().set('seenHints', ['statue']);
     expect(JSON.parse(localStorage.getItem('psv.prefs.v1') ?? '{}')).toEqual({
       showBiteMarks: false,
       showFps: false,
+      quality: 'low',
       cameraDistance: 9,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
@@ -55,6 +60,7 @@ describe('usePrefsStore', () => {
     expect(values(second.usePrefsStore.getState())).toEqual({
       showBiteMarks: false,
       showFps: false,
+      quality: 'low',
       cameraDistance: 9,
       recentHideSpots: [3, 1],
       seenHints: ['statue'],
@@ -78,6 +84,7 @@ describe('usePrefsStore', () => {
     '{"cameraDistance":null,"recentHideSpots":[-1]}',
     '{"seenHints":"statue"}',
     '{"showFps":1}',
+    '{"quality":"bare"}',
     '{"seenHints":["statue",1]}',
   ])('손상된 값(%s)은 기본값으로 읽는다', async (raw) => {
     localStorage.setItem('psv.prefs.v1', raw);

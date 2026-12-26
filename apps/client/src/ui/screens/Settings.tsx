@@ -6,13 +6,15 @@ import {
   type Outfit,
   type PlayerProgress,
 } from '@psv/shared';
-import { Copy, Gauge, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, Gauge, Info, KeyRound, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { getAudioSettings, setAudioSettings } from '@/audio/audio';
 import { useXmasOpen } from '@/platform/xmasEvent';
+import type { QualityChoice, QualityTier } from '@/render/quality';
 import { usePrefsStore } from '@/store/prefs';
 import { issueTransferCode, useProgressStore } from '@/store/progress';
 import { useSessionStore } from '@/store/session';
+import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 import { toast } from '@/ui/components/Toast';
 import { HINTS } from '@/ui/hints/hints';
@@ -50,7 +52,7 @@ export function Settings() {
             <div className="min-w-0 flex-1">
               <TabsContent value="sound">
                 <SoundSettings />
-                <FpsSetting />
+                <QualitySetting />
               </TabsContent>
               <TabsContent value="profile">
                 <ProfileSettings />
@@ -90,16 +92,19 @@ function SoundSettings() {
     setAudioSettings({ muted: !muted });
   };
   return (
-    <div className="flex flex-col gap-4">
-      <GameButton
-        variant="secondary"
-        aria-pressed={!muted}
-        onClick={toggle}
-        className="self-start border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
-      >
-        {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
-        {muted ? '소리 꺼짐' : '소리 켜짐'}
-      </GameButton>
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-2">
+        <GameButton
+          variant="secondary"
+          aria-pressed={!muted}
+          onClick={toggle}
+          className="border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
+        >
+          {muted ? <VolumeX aria-hidden /> : <Volume2 aria-hidden />}
+          {muted ? '소리 꺼짐' : '소리 켜짐'}
+        </GameButton>
+        <FpsSetting />
+      </div>
       <div className="flex flex-col gap-1">
         <span id="volume-label" className="text-body font-semibold">
           음량
@@ -123,12 +128,90 @@ function FpsSetting() {
       variant="secondary"
       aria-pressed={show}
       onClick={() => setPref('showFps', !show)}
-      className="mt-4 border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
+      className="border-2 border-transparent aria-pressed:border-accent aria-pressed:bg-accent/15"
     >
       <Gauge aria-hidden />
       {show ? 'FPS 표시 켜짐' : 'FPS 표시 꺼짐'}
     </GameButton>
   );
+}
+
+const QUALITY_LABELS: Readonly<Record<QualityChoice, string>> = {
+  auto: '자동',
+  low: '낮음',
+  mid: '보통',
+  high: '높음',
+};
+
+function QualitySetting() {
+  const quality = usePrefsStore((s) => s.quality);
+  const setPref = usePrefsStore((s) => s.set);
+  return (
+    <div className="mt-2 flex flex-col gap-1.5">
+      <div className="flex items-baseline gap-2">
+        <span id="quality-label" className="text-body font-semibold">
+          화질
+        </span>
+        <span className="text-caption text-fg-dim">
+          {quality === 'auto' ? (
+            <AutoQualityNow />
+          ) : (
+            '느려져도 안 바뀌어요. 버벅이면 자동을 골라 주세요'
+          )}
+        </span>
+      </div>
+      <div role="group" aria-labelledby="quality-label" className="grid grid-cols-4 gap-2">
+        {(Object.keys(QUALITY_LABELS) as QualityChoice[]).map((q) => {
+          const selected = quality === q;
+          return (
+            <GameButton
+              key={q}
+              variant="secondary"
+              aria-pressed={selected}
+              onClick={() => setPref('quality', q)}
+              className={cn(
+                'gap-1 border-2 px-1',
+                selected ? 'border-accent bg-accent/15' : 'border-transparent text-fg-dim',
+              )}
+            >
+              {selected && <Check className="text-accent" strokeWidth={3} aria-hidden />}
+              {QUALITY_LABELS[q]}
+            </GameButton>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** 자동이 지금 고른 화질. 설정을 연 채로 바뀌면 글자만 고친다 */
+function AutoQualityNow() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    void import('@/render/stage')
+      .then(({ getStage }) => getStage())
+      .then(({ engine }) => {
+        if (cancelled) return;
+        let shown: QualityTier | null = null;
+        const show = () => {
+          if (engine.quality === shown || !ref.current) return;
+          shown = engine.quality;
+          const name = QUALITY_LABELS[shown === 'bare' ? 'low' : shown];
+          ref.current.textContent = `자동 · 지금 ${name}`;
+        };
+        show();
+        stop = engine.onFrame(show);
+      })
+      // 3D를 못 쓰는 기기의 안내는 3D가 필요한 화면이 한다
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
+  return <span ref={ref} />;
 }
 
 function fitOutfitToGender(outfit: Outfit, gender: Gender): Outfit {

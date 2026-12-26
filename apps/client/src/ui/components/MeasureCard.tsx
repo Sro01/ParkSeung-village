@@ -13,6 +13,7 @@ const MAX_CHANGES = 4;
 
 interface Result extends FrameReport {
   place: string;
+  qualityFixed: boolean;
 }
 
 /** 지금 있는 곳. 스크린샷 한 장으로 어디서 쟀는지 알 수 있게 카드에 적는다(마을 코드는 뺀다) */
@@ -42,7 +43,8 @@ export default function MeasureCard() {
   const stop = useRef<(() => void) | null>(null);
 
   const start = useCallback(async () => {
-    const { engine } = await getStage();
+    const stage = await getStage();
+    const { engine } = stage;
     stop.current?.();
     stop.current = recordFrames(
       engine,
@@ -51,7 +53,7 @@ export default function MeasureCard() {
         if (label.current)
           label.current.textContent = `${fps} FPS · 재는 중 ${second}/${SECONDS}초`;
       },
-      (report) => setResult({ ...report, place: placeName() }),
+      (report) => setResult({ ...report, place: placeName(), qualityFixed: stage.qualityFixed }),
     );
   }, []);
   useEffect(() => {
@@ -119,7 +121,8 @@ export default function MeasureCard() {
             {slower ? '(갈수록 느려져요. 발열일 수 있어요)' : '(끝까지 비슷해요)'}
           </Row>
           <Row name="화질 시작 → 끝">
-            {from && stepSize(from)} → {to && stepSize(to)}
+            {result.qualityFixed ? '고정' : '자동'} · {from && stepSize(from)} →{' '}
+            {to && stepSize(to)}
           </Row>
           <Row name="화질이 바뀐 때">
             {changes.length === 0

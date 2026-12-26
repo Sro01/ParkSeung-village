@@ -26,7 +26,9 @@ vi.mock('./engine', () => ({
     dispose: vi.fn(),
   }),
 }));
-vi.mock('./quality', () => ({ autoQuality: () => () => {} }));
+vi.mock('./quality', () => ({
+  controlQuality: () => ({ fixed: false, choose: () => {}, dispose: () => {} }),
+}));
 vi.mock('./debugOverlay', () => ({ installDebugOverlay: () => () => {} }));
 
 const tick = () => frame.cbs.forEach((cb) => cb(16));
