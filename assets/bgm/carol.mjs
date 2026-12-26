@@ -1,11 +1,21 @@
 /* global console, process */
-// 크리스마스 맵 배경음악 "은방울 썰매길"을 악보 데이터에서 합성한다. 이 게임을 위해 새로 쓴 곡이고
-// 남의 녹음·MIDI·샘플은 쓰지 않는다. macOS의 ffmpeg(aac_at)가 필요하다.
+// 크리스마스 맵 배경음악 "은방울 썰매길"을 악보 데이터와 실제 악기 녹음으로 만든다. 곡은 이 게임을 위해 새로 썼고
+// 녹음은 CC0 샘플만 쓴다(SAMPLES.md). 처음 돌리면 녹음을 받아 BGM_SAMPLES(기본 /tmp/xmas-samples)에 둔다.
+// macOS의 ffmpeg(aac_at)가 필요하다.
 //
 //   node assets/bgm/carol.mjs          만들고 검사한다 → apps/client/public/audio/bgm-xmas.m4a
 //   node assets/bgm/carol.mjs --check  지금 있는 파일만 검사한다
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,14 +24,17 @@ const OUT = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../apps/client/public/audio/bgm-xmas.m4a',
 );
+const MANIFEST = JSON.parse(readFileSync(new URL('./samples.json', import.meta.url), 'utf8'));
+const CACHE = process.env.BGM_SAMPLES ?? '/tmp/xmas-samples';
 const SR = 44100;
+const TAU = 2 * Math.PI;
 /** bgm-village.m4a의 통합 음량(LUFS). 맵을 오가도 크기가 튀지 않게 맞춘다 */
 const TARGET_LUFS = -16.6;
 const MAX_TRUE_PEAK = -1;
 const MAX_BYTES = 1.2 * 1000 * 1000;
 const BITRATE = '80k';
 /** 되풀이 이음매가 첫 방울과 겹치지 않게 두는 앞 여백(초). 끝 마디는 첫 박만 치고 비워 이음매가 조용하다 */
-const LEAD_IN = 0.16;
+const LEAD_IN = 0.3;
 /** aac_at가 앞에 붙이는 표본과 한 묶음의 표본 수 */
 const AAC_PRIMING = 2112;
 const AAC_FRAME = 1024;
@@ -76,9 +89,16 @@ const SECTIONS = [
     melody: `E5 G5:.5 E5:.5 D6:1.5 C6:.5 | -:4 | E5 A5:.5 E5:.5 B5:1.5 C#6:.5 | -:4`,
     chords: `C6:4 | C6:4 | A7:4 | A7:4`,
   },
-  { name: "A''", shift: 2, drive: 3, ...OPEN },
-  { name: "A''", shift: 2, drive: 3, strings: GUIDE, ...CLOSED },
-  { name: "A''", shift: 2, drive: 3, melody: `F5 A5 B5 D6 | C6:3 -`, chords: `Dm7:2 G7:2 | C6:4` },
+  { name: "A''", shift: 2, drive: 3, chime: true, ...OPEN },
+  { name: "A''", shift: 2, drive: 3, chime: true, strings: GUIDE, ...CLOSED },
+  {
+    name: "A''",
+    shift: 2,
+    drive: 3,
+    chime: true,
+    melody: `F5 A5 B5 D6 | C6:3 -`,
+    chords: `Dm7:2 G7:2 | C6:4`,
+  },
   // 온음 위 으뜸화음(라장조)에서 다장조의 ii-V로 미끄러져 처음의 조로 돌아온다
   { name: '되돌이', drive: 2, melody: `F5 A5:.5 F5:.5 E6 D6 | B5 -:3`, chords: `Dm7:4 | G7:4` },
 ];
@@ -225,7 +245,75 @@ function checkHarmony({ melody, strings, chords }) {
   return problems;
 }
 
-// ---- 악기 ----
+// ---- 악기: 실제 연주를 녹음한 CC0 샘플(samples.json, 출처는 SAMPLES.md) ----
+
+/** 목록에 있는 녹음을 받아 해시를 확인한다. 이미 받은 것은 다시 받지 않는다 */
+async function fetchSample({ lib, path, sha256 }) {
+  const file = join(CACHE, lib, path);
+  if (!existsSync(file)) {
+    const { repo, commit } = MANIFEST.libraries[lib];
+    const url = `https://raw.githubusercontent.com/${repo}/${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  }
+  const data = readFileSync(file);
+  if (createHash('sha256').update(data).digest('hex') !== sha256)
+    throw new Error(`${file}: 해시가 다르다`);
+  return data;
+}
+
+/** 16·24비트 PCM WAV를 [왼쪽, 오른쪽]으로 */
+function readWav(data) {
+  let at = 12;
+  let format = null;
+  while (at < data.length - 8) {
+    const id = data.toString('latin1', at, at + 4);
+    const size = data.readUInt32LE(at + 4);
+    const body = at + 8;
+    if (id === 'fmt ')
+      format = {
+        channels: data.readUInt16LE(body + 2),
+        rate: data.readUInt32LE(body + 4),
+        bytes: data.readUInt16LE(body + 14) / 8,
+      };
+    if (id === 'data') {
+      const { channels, rate, bytes } = format;
+      const n = Math.floor(Math.min(size, data.length - body) / (channels * bytes));
+      const side = (c) =>
+        Float32Array.from(
+          { length: n },
+          (_, i) => data.readIntLE(body + (i * channels + c) * bytes, bytes) / 2 ** (8 * bytes - 1),
+        );
+      const left = side(0);
+      return { rate, left, right: channels > 1 ? side(1) : left };
+    }
+    at = body + size + (size % 2);
+  }
+  throw new Error('WAV에 data가 없다');
+}
+
+/** 녹음마다 다른 여백과 크기를 맞춘다: hit = 소리가 꽉 차는 순간(초), level = 그 뒤 0.25초쯤의 크기 */
+function measure(wav, tuned) {
+  const block = Math.round(0.005 * wav.rate);
+  const power = [];
+  for (let i = 0; i + block <= wav.left.length; i += block) {
+    let sum = 0;
+    for (let k = i; k < i + block; k++) sum += wav.left[k] ** 2 + wav.right[k] ** 2;
+    power.push(sum / block / 2);
+  }
+  const top = Math.max(...power.slice(0, 160));
+  const first = power.findIndex((p) => p > top * 0.25);
+  // 음이 있는 악기는 때리는 소음을 빼고 울림으로 잰다
+  const from = first + (tuned ? 8 : 0);
+  const body = power.slice(from, from + 50);
+  return {
+    ...wav,
+    hit: (first * block) / wav.rate,
+    level: Math.sqrt(body.reduce((s, p) => s + p, 0) / body.length),
+  };
+}
 
 /** 되풀이되는 버퍼: 끝을 넘긴 울림은 처음으로 이어진다. send만큼은 울림으로도 보낸다 */
 class Mix {
@@ -234,312 +322,231 @@ class Mix {
     this.dry = [new Float64Array(this.size), new Float64Array(this.size)];
     this.wet = [new Float64Array(this.size), new Float64Array(this.size)];
   }
-  /** 한 음을 pan(-1~1) 자리에 쓴다. sample(i, t)가 표본 하나를 준다 */
-  voice(at, seconds, pan, send, sample) {
-    const start = Math.round(at * SR);
-    const n = Math.round(seconds * SR);
-    const l = Math.cos(((pan + 1) * Math.PI) / 4);
-    const r = Math.sin(((pan + 1) * Math.PI) / 4);
-    for (let i = 0; i < n; i++) {
-      const v = sample(i, i / SR);
-      const k = (start + i) % this.size;
-      this.dry[0][k] += v * l;
-      this.dry[1][k] += v * r;
-      this.wet[0][k] += v * l * send;
-      this.wet[1][k] += v * r * send;
-    }
-  }
 }
 
-const TAU = 2 * Math.PI;
-const damp = (t, stop, tau) => (t > stop ? Math.exp((stop - t) / tau) : 1);
-/** 60dB 줄어드는 데 걸리는 초를 지수로 */
-const fall = (seconds) => 6.9 / seconds;
+/** 곡 전체의 악기별 크기(dB)·자리·울림. 크기를 고르게 맞춘 녹음에 건다 */
+const DESK = {
+  sleigh: { db: -9, pan: 0.15, send: 0.12 },
+  handchime: { db: -4, pan: -0.15, send: 0.3 },
+  glock: { db: -12, pan: 0.25, send: 0.35 },
+  tubular: { db: -13, pan: -0.3, send: 0.35 },
+  marktree: { db: -15, pan: 0.3, send: 0.4 },
+  triangle: { db: -19, pan: -0.4, send: 0.3 },
+  piano: { db: -10, pan: -0.1, send: 0.15 },
+  bass: { db: -5, pan: 0, send: 0.05 },
+  violin: { db: -17, pan: 0.2, send: 0.4 },
+  trumpet: { db: -11.5, pan: 0.3, send: 0.3 },
+  trombone: { db: -11.5, pan: -0.3, send: 0.3 },
+  clap: { db: -13, pan: 0.05, send: 0.25 },
+  snare: { db: -13, pan: 0, send: 0.2 },
+  kick: { db: -9, pan: 0, send: 0.08 },
+  hihat: { db: -24, pan: -0.25, send: 0.08 },
+};
 
-/**
- * 채로 때려 울리는 소리. partials = [배음비, 크기, 60dB 줄어드는 초]. 세게 칠수록 높은 배음이 산다.
- * 줄 두 개를 살짝 어긋나게 좌우로 벌려 두어 맥놀이가 생긴다
- */
-function strike(
+const bank = new Map();
+const turns = new Map();
+
+/** 한 음을 가장 가까운 녹음으로 연주한다. 같은 음에 녹음이 여럿이면 번갈아 쓴다 */
+function hit(
   mix,
-  { note, at, stop = at + 9, vel, pan = 0, send, cents = 2.5, partials, tick = 0 },
+  inst,
+  { at, note = 0, vel = 1, stop = Infinity, release = 0.08, pan = 0, early = 0 },
 ) {
-  const f = hz(note);
-  // 두 줄의 세기를 달리해 맥놀이가 음을 지우지 않게 한다
-  const ring = Math.min(partials[0][2], stop - at + 0.15);
-  for (const side of [-1, 1]) {
-    const detune = 2 ** ((side * cents) / 1200);
-    const set = partials.map(([ratio, level, seconds]) => ({
-      w: TAU * f * ratio * detune,
-      level: level * vel * (ratio > 1.5 ? 0.55 + 0.6 * vel : 1) * (side < 0 ? 0.76 : 0.24),
-      k: fall(seconds),
-      phase: ratio === 1 ? 0 : random() * TAU,
-    }));
-    mix.voice(at, ring, pan + side * 0.22, send, (_, t) => {
-      let v = 0;
-      for (const p of set) v += p.level * Math.exp(-p.k * t) * Math.sin(p.w * t + p.phase);
-      return v * Math.min(1, t / 0.002) * damp(t, stop - at, 0.02);
-    });
-  }
-  if (tick) noise(mix, { at, seconds: 0.018, gain: tick * vel, pan, send, low: 1800, high: 5200 });
-}
+  const all = bank.get(inst);
+  const layers = [...new Set(all.map((s) => s.layer))].sort();
+  const layer = layers[Math.min(layers.length - 1, Math.floor(vel * layers.length * 0.99))];
+  const set = all.filter((s) => s.layer === layer);
+  const gap = Math.min(...set.map((s) => Math.abs((s.note ?? 0) - note)));
+  const near = set.filter((s) => Math.abs((s.note ?? 0) - note) === gap);
+  const key = `${inst} ${note} ${layer}`;
+  const turn = (turns.get(key) ?? Math.floor(random() * near.length)) + 1;
+  turns.set(key, turn);
+  const s = near[turn % near.length];
+  s.used = true;
 
-// 배음이 정수배에서 벗어날수록 쇳소리가 난다. 2.5~5kHz에 몰리는 배음은 작고 짧게 둬서 귀를 찌르지 않게 한다
-const MUSIC_BOX = [
-  [1, 1, 1.8],
-  [2.003, 0.3, 1],
-  [3.01, 0.14, 0.5],
-  [5.4, 0.04, 0.15],
-];
-const GLOCKENSPIEL = [
-  [1, 1, 1.6],
-  [2.756, 0.13, 0.5],
-  [5.404, 0.09, 0.18],
-];
-const HANDBELL = [
-  [1, 1, 2.2],
-  [2, 0.45, 1.6],
-  [2.42, 0.12, 0.9],
-  [3.01, 0.16, 0.8],
-  [4.1, 0.06, 0.4],
-];
-const PIANO = [
-  [1, 1, 1.6],
-  [2.001, 0.6, 1.2],
-  [3.004, 0.32, 0.9],
-  [4.01, 0.2, 0.6],
-  [5.02, 0.11, 0.4],
-  [6.03, 0.07, 0.3],
-  [7.05, 0.04, 0.2],
-];
-
-/** 뜯는 베이스. 폰 스피커에서는 기음이 안 들리므로 300Hz를 넘는 배음으로 흐름을 들리게 한다 */
-function bass(mix, { note, at, end, vel }) {
-  const w = TAU * hz(note);
-  const hold = end - at;
-  mix.voice(at, hold + 0.15, 0, 0.05, (_, t) => {
-    const bright = 0.35 + 0.65 * Math.exp(-6 * t);
-    let v = Math.sin(w * t);
-    for (const [k, level] of [
-      [2, 0.6],
-      [3, 0.5],
-      [4, 0.32],
-      [5, 0.2],
-      [6, 0.1],
-    ])
-      v += level * bright * Math.sin(k * w * t + k);
-    return vel * v * Math.min(1, t / 0.006) * Math.exp(-2 * t) * damp(t, hold, 0.04);
-  });
-}
-
-// 활로 켜는 소리 한 주기. 높은 배음을 톱니파보다 빨리 줄여 부드럽게 한다
-const BOW = Float64Array.from({ length: 2049 }, (_, i) => {
-  let v = 0;
-  for (let k = 1; k <= 10; k++) v += Math.sin((TAU * k * i) / 2048 + k * k) / k ** 1.7;
-  return v;
-});
-// 금관은 가운데 배음이 두툼하다
-const BRASS = Float64Array.from({ length: 2049 }, (_, i) => {
-  let v = 0;
-  for (let k = 1; k <= 12; k++)
-    v += (Math.sin((TAU * k * i) / 2048 + k * k) * Math.min(1, 0.5 + k / 6)) / k ** 1.35;
-  return v;
-});
-
-/** 현이나 금관 여럿: 저마다 음정과 비브라토가 조금씩 다르다 */
-function ensemble(mix, { wave = BOW, note, at, end, vel, attack, players, release = 0.3 }) {
-  const hold = end - at;
-  for (let p = 0; p < players; p++) {
-    const spot = players === 1 ? 0 : (2 * p) / (players - 1) - 1;
-    const step = (hz(note) * 2 ** ((spot * 7 + wobble() * 2) / 1200) * 2048) / SR;
-    const rate = TAU * (4.7 + random() * 0.9);
-    let phase = random() * 2048;
-    mix.voice(at, hold + release, spot * 0.75, 0.55, (_, t) => {
-      phase += step * (1 + 0.0022 * Math.min(1, t / 0.8) * Math.sin(rate * t));
-      while (phase >= 2048) phase -= 2048;
-      const i = Math.floor(phase);
-      const v = wave[i] + (wave[i + 1] - wave[i]) * (phase - i);
-      const inn = Math.min(1, t / attack);
-      const out = Math.min(1, Math.max(0, (hold + release - t) / release));
-      return (vel / players) * v * inn * inn * (3 - 2 * inn) * out * out;
-    });
+  const desk = DESK[inst];
+  const bend = s.note === undefined ? 0.35 * wobble() : note - s.note - s.cents / 100;
+  const rate = (2 ** (bend / 12) * s.rate) / SR;
+  const gain = ((10 ** (desk.db / 20) * 0.35) / s.level) * vel ** 1.3;
+  const where = Math.max(-1, Math.min(1, desk.pan + pan));
+  const left = gain * Math.min(1, 1 - where);
+  const right = gain * Math.min(1, 1 + where);
+  // 녹음 속 타격이 박에 오게 앞당겨 튼다
+  const lead = Math.min(s.hit, 0.12) + early;
+  const start = Math.round((at - lead) * SR) + mix.size;
+  const skip = Math.max(0, s.hit - 0.12) * s.rate;
+  const last = s.left.length - 3;
+  for (let i = 0; ; i++) {
+    const p = skip + i * rate;
+    const k = Math.floor(p);
+    if (k >= last) break;
+    const t = i / SR - lead;
+    const fade = damp(t, stop - at, release) * Math.min(1, i / 60) * Math.min(1, (last - k) / 2000);
+    if (fade < 0.0005 && t > 0) break;
+    const x = p - k;
+    const cubic = (a) => {
+      const [y0, y1, y2, y3] = [k ? a[k - 1] : 0, a[k], a[k + 1], a[k + 2]];
+      const c = y2 - y0;
+      return (
+        y1 + 0.5 * x * (c + x * (2 * y0 - 5 * y1 + 4 * y2 - y3 + x * (3 * (y1 - y2) + y3 - y0)))
+      );
+    };
+    const l = left * fade * cubic(s.left);
+    const r = right * fade * cubic(s.right);
+    const j = (start + i) % mix.size;
+    mix.dry[0][j] += l;
+    mix.dry[1][j] += r;
+    mix.wet[0][j] += l * desk.send;
+    mix.wet[1][j] += r * desk.send;
   }
 }
 
-/** low~high만 남긴 짧은 잡음 */
-function noise(mix, { at, seconds, gain, pan, send, low, high }) {
-  const a = 1 - Math.exp((-TAU * high) / SR);
-  const b = 1 - Math.exp((-TAU * low) / SR);
-  let one = 0;
-  let two = 0;
-  let floor = 0;
-  mix.voice(at, seconds, pan, send, (_, t) => {
-    one += a * (random() * 2 - 1 - one);
-    two += a * (one - two);
-    floor += b * (two - floor);
-    return gain * Math.min(1, t / 0.001) * Math.exp((-6.9 * t) / seconds) * (two - floor);
-  });
-}
-
-/** 손뼉: 여러 손이 조금씩 어긋난다 */
-function clap(mix, at, gain) {
-  for (const [late, level] of [
-    [0, 0.5],
-    [0.011, 0.6],
-    [0.021, 1],
-  ])
-    noise(mix, {
-      at: at + late + 0.002 * random(),
-      seconds: late === 0.021 ? 0.13 : 0.03,
-      gain: gain * level,
-      pan: 0.3 * wobble(),
-      send: 0.35,
-      low: 800,
-      high: 2600,
-    });
-}
-
-// 가죽끈에 달린 은방울 스물여덟 개: 저마다 크기와 자리가 다르다
-const SLEIGH = Array.from({ length: 28 }, (_, i) => ({
-  f: 4300 * 2 ** ((i / 27) * 1.05 + 0.03 * wobble()),
-  pan: 1.4 * random() - 0.7,
-}));
-
-/** 썰매방울을 한 번 흔든다. 흔들 때마다 울리는 방울과 때가 다르다 */
-function shake(mix, at, gain) {
-  for (const { f, pan } of SLEIGH) {
-    if (random() < 0.4) continue;
-    const w = TAU * f * (1 + 0.004 * wobble());
-    const k60 = fall(0.13 + 0.16 * random());
-    // 낮은 방울은 귀를 찌르는 대역에 걸리므로 더 작게 둔다
-    const level = (gain / 9) * (0.5 + random()) * (f < 5200 ? 0.6 : 1);
-    const phase = random() * TAU;
-    mix.voice(at + 0.022 * random() ** 1.5, 0.24, pan, 0.22, (_, t) => {
-      const body = Math.sin(w * t + phase) + 0.4 * Math.sin(w * 1.483 * t);
-      return level * Math.min(1, t / 0.0015) * Math.exp(-k60 * t) * body;
-    });
-  }
-  noise(mix, { at, seconds: 0.07, gain: gain * 0.5, pan: 0.1, send: 0.2, low: 5200, high: 9500 });
-}
+const damp = (t, stop, tau) => (t > stop ? Math.exp((stop - t) / tau) : 1);
 
 // ---- 편곡 ----
-
-/** 믹스에서 방울이 나오는 크기 */
-const SHAKE = 0.34;
-const SILVER = 0.14;
 
 function playMelody(mix, score) {
   for (const n of score.melody) {
     const { drive } = n.section;
-    const at = n.at + 0.003 * (wobble() + 1);
-    const vel = (n.beat % 2 === 0 ? 1 : n.beat % 1 ? 0.82 : 0.92) * (1 + 0.05 * wobble());
-    const hit = { note: n.note, at, stop: n.stop, send: 0.22, pan: 0.04 };
-    strike(mix, { ...hit, vel: 0.27 * vel, partials: MUSIC_BOX, tick: 0.1 });
-    if (drive > 1) strike(mix, { ...hit, vel: 0.1 * vel, partials: PIANO, pan: -0.1 });
-    // 은방울이 훅을 한 옥타브 위에서 겹친다
-    const silver = { ...hit, note: n.note + 12, stop: n.stop + 0.25, send: 0.45 };
-    strike(mix, { ...silver, vel: SILVER * vel, pan: 0.3, partials: GLOCKENSPIEL });
-    if (drive !== 1)
-      strike(mix, { ...silver, vel: SILVER * 0.6 * vel, pan: -0.35, cents: 4, partials: HANDBELL });
+    const at = n.at + 0.004 * wobble();
+    const vel = (n.beat % 2 === 0 ? 0.95 : n.beat % 1 ? 0.82 : 0.88) * (1 + 0.06 * wobble());
+    // 빠른 음은 다음 음을 흐리지 않게 짧게 거두고, 긴 음은 여운을 남긴다
+    const release = n.len < 2 ? 0.035 : 0.09;
+    const stop = Math.min(n.end - (n.len < 2 ? 0.02 : 0), n.stop);
+    hit(mix, 'handchime', { at, note: n.note, vel, stop, release });
+    hit(mix, 'glock', { at: at + 0.003, note: n.note + 12, vel, stop: n.stop + 0.8, release: 0.3 });
+    if (drive > 0)
+      hit(mix, 'piano', {
+        at: at + 0.004,
+        note: n.note,
+        vel: vel * 0.75,
+        stop,
+        release,
+        pan: 0.15,
+      });
   }
 }
 
-/** 마디 끝에서 은방울이 화음을 타고 반짝이며 오른다 */
+/** 마디 끝에서 글로켄슈필이 화음을 타고 오른다 */
 function glitter(mix, score, c) {
   const held = score.melody.findLast((n) => n.beat < c.beat + c.len).note;
   const steps = [];
   // 끄는 멜로디의 반음 위 음은 부딪히므로 건너뛴다
-  for (let n = 79; steps.length < 7; n++)
+  for (let n = 84; steps.length < 6; n++)
     if (c.pcs.includes(n % 12) && (n - held) % 12 !== 1) steps.push(n);
   steps.forEach((note, i) =>
-    strike(mix, {
+    hit(mix, 'glock', {
       note,
-      at: score.time(c.beat + c.len - 1.5) + (i * 1.5 * 60) / BPM / 7 + 0.004 * random(),
-      vel: SILVER * (0.32 + 0.05 * i),
-      pan: -0.6 + i * 0.2,
-      send: 0.6,
-      partials: GLOCKENSPIEL,
+      at: score.time(c.beat + c.len - 1.5) + (i * 1.5 * 60) / BPM / 6 + 0.006 * wobble(),
+      vel: 0.45 + 0.06 * i,
+      pan: -0.5 + i * 0.15,
     }),
   );
 }
 
+/** 썰매방울 한 번 흔들기: 두 벌을 겹쳐 작은 방울 여럿이 찰랑인다 */
+function shake(mix, at, vel) {
+  hit(mix, 'sleigh', { at: at + 0.004 * wobble(), vel });
+  hit(mix, 'sleigh', { at: at + 0.012 + 0.006 * wobble(), vel: vel * 0.6, pan: -0.4 });
+}
+
 function playChord(mix, score, c, next) {
-  const { drive, walking, claps } = c.section;
+  const { drive, walking, claps, chime } = c.section;
   const { time } = score;
   const last = c === score.chords.at(-1);
-  const sway = () => 0.004 * (wobble() + 1);
-  const press = (beat, len, vel) =>
+  const sway = () => 0.006 * wobble();
+  const beat = 60 / BPM;
+  const press = (b, len, vel) =>
     c.tones.forEach((note, i) => {
-      const at = time(c.beat + beat) + i * 0.004 + sway();
-      strike(mix, {
-        note,
-        at,
-        stop: at + (len * 60) / BPM,
-        vel: vel * (1 + 0.12 * wobble()),
-        pan: -0.35 + i * 0.1,
-        send: 0.15,
-        partials: PIANO,
-      });
+      const at = time(c.beat + b) + i * 0.003 + sway();
+      hit(mix, 'piano', { at, note, vel: vel * (1 + 0.1 * wobble()), stop: at + len * beat });
     });
   const root = 36 + (c.root % 12);
-  const low = (beat, len, note, vel) =>
-    bass(mix, {
-      note,
-      at: time(c.beat + beat) + sway(),
-      end: time(c.beat + beat + len) - 0.03,
-      vel: vel * (1 + 0.08 * wobble()),
-    });
-  const brass = (beat, len, vel) =>
+  const low = (b, len, note, vel) => {
+    const at = time(c.beat + b) + sway();
+    const stop = time(c.beat + b + len) - 0.02;
+    hit(mix, 'bass', { at, note, stop, release: 0.05, vel: vel * (1 + 0.08 * wobble()) });
+    // 폰 스피커에서는 콘트라베이스가 거의 안 들리므로 피아노 왼손이 한 옥타브 위에서 겹친다
+    hit(mix, 'piano', { at, note: note + 12, stop, vel: vel * 0.8, pan: -0.15 });
+  };
+  // 아래 두 음은 트롬본, 위 두 음은 트럼펫이 한 옥타브 올려 분다
+  const brass = (b, vel) =>
     c.tones.forEach((note, i) =>
-      ensemble(mix, {
-        wave: BRASS,
-        note,
-        at: time(c.beat + beat) + sway(),
-        end: time(c.beat + beat) + (len * 60) / BPM,
-        vel: vel * (i === 3 ? 1.2 : 1),
-        attack: 0.03,
-        release: 0.09,
-        players: 2,
+      hit(mix, i < 2 ? 'trombone' : 'trumpet', {
+        note: i < 2 ? note : note + 12,
+        at: time(c.beat + b) + sway(),
+        vel: vel * (1 + 0.08 * wobble()),
       }),
     );
 
+  if (
+    c.beat === 0 ||
+    (c.section !== score.chords[score.chords.indexOf(c) - 1]?.section && drive > 1)
+  )
+    hit(mix, 'tubular', {
+      at: c.at,
+      note: 60 + (c.root % 12),
+      vel: 0.8,
+      stop: c.at + 2.5,
+      release: 0.6,
+    });
+
   if (last) {
     // 끝 마디: 다 함께 첫 박만 치고 멈춘 뒤 방울만 남아 처음으로 이끈다
-    press(0, 0.5, 0.12);
-    brass(0, 0.4, 0.05);
-    low(0, 0.6, root, 0.15);
-    clap(mix, time(c.beat), 0.2);
-    for (const b of [0, 1, 2, 3]) shake(mix, time(c.beat + b), SHAKE * (b ? 0.7 : 1.2));
+    press(0, 0.6, 0.9);
+    brass(0, 0.9);
+    low(0, 0.8, root, 0.95);
+    hit(mix, 'kick', { at: c.at, vel: 0.9 });
+    hit(mix, 'clap', { at: c.at, vel: 0.9 });
+    for (const b of [0, 1]) shake(mix, time(c.beat + b), b ? 0.5 : 0.9);
     return;
   }
 
   for (let b = 0; b < c.len; b++) {
     const back = b % 2 === 1;
+    const at = time(c.beat + b);
+    const off = time(c.beat + b + 0.5);
     // 썰매방울은 8분음표로 쉬지 않고 흔든다
-    shake(mix, time(c.beat + b) + sway(), SHAKE * (back ? 1.1 : 0.85) * (1 + 0.15 * wobble()));
-    shake(mix, time(c.beat + b + 0.5) + sway(), SHAKE * 0.5 * (1 + 0.2 * wobble()));
-    if (back && (drive > 1 || claps)) clap(mix, time(c.beat + b), drive > 2 || claps ? 0.26 : 0.18);
+    shake(mix, at, (back ? 0.95 : 0.8) * (1 + 0.1 * wobble()));
+    shake(mix, off, 0.52 * (1 + 0.15 * wobble()));
+    if (back && (drive > 1 || claps))
+      hit(mix, 'clap', { at: at + sway(), vel: drive > 2 || claps ? 0.95 : 0.7 });
     if (!drive) continue;
+    hit(mix, back ? 'snare' : 'kick', { at: at + sway(), vel: 0.5 + 0.13 * drive });
+    if (drive > 1) {
+      hit(mix, 'hihat', { at: at + sway(), vel: 0.6 });
+      hit(mix, 'hihat', { at: off + sway(), vel: 0.8 });
+    }
     // 뒷박 피아노, 앞박 베이스. B에서는 베이스가 다음 화음으로 걸어간다
-    if (back) press(b, 0.45, 0.062);
+    if (back) press(b, 0.4, 0.62);
     if (walking) {
       const to = 36 + (next.root % 12);
-      const step = [0, c.tones.some((t) => (t - c.root + 120) % 12 === 4) ? 4 : 3, 7][b];
-      low(b, 1, b === c.len - 1 ? to + (to > root ? -1 : 1) : root + step, 0.115);
-    } else if (!back) low(b, 1, b ? root + 7 - (root > 40 ? 12 : 0) : root, b ? 0.12 : 0.14);
+      const third = c.pcs.includes((c.root + 4) % 12) ? 4 : 3;
+      const step = [0, third, 7][b];
+      low(b, 1, b === c.len - 1 ? to + (to > root ? -1 : 1) : root + step, 0.85);
+    } else if (!back) low(b, 1.2, b ? root + 7 - (root > 40 ? 12 : 0) : root, b ? 0.8 : 0.95);
   }
   if (claps && (c.beat / 4) % 2 === 1)
-    for (const b of [0, 0.5, 2, 2.5]) clap(mix, time(c.beat + b), 0.17);
+    for (const b of [0, 0.5, 2, 2.5]) hit(mix, 'clap', { at: time(c.beat + b), vel: 0.8 });
 
   if (drive > 1 && c.len === 4) {
-    press(3.5, 0.4, 0.05);
+    press(3.5, 0.35, 0.5);
     // 멜로디가 끄는 마디 끝에서 금관이 받아친다
     if (!walking && (c.beat / 4) % 2 === 1) {
-      brass(2.5, 0.35, 0.036);
-      brass(3, 0.6, 0.042);
+      brass(2.5, 0.72);
+      brass(3, 0.9);
     }
   }
+  if (chime && c.beat % 8 === 0) hit(mix, 'triangle', { at: c.at, vel: 0.8 });
   if ((c.beat + c.len) % 16 === 0) glitter(mix, score, c);
+  // 큰 구간이 바뀌기 직전에는 바람종을 훑는다
+  if (next.section !== c.section && next.section.drive > 1)
+    hit(mix, 'marktree', {
+      at: time(c.beat + c.len - 2),
+      vel: 0.8,
+      stop: time(c.beat + c.len + 2),
+      release: 0.4,
+    });
 }
 
 function play(score) {
@@ -547,42 +554,71 @@ function play(score) {
   playMelody(mix, score);
   score.chords.forEach((c, i) => playChord(mix, score, c, score.chords[i + 1]));
   for (const s of score.strings)
-    ensemble(mix, { note: s.note, at: s.at, end: s.end, vel: 0.022, attack: 0.12, players: 4 });
-  const room = reverb(mix.wet);
-  return mix.dry.map((side, k) => side.map((v, i) => v + room[k][i]));
+    hit(mix, 'violin', { at: s.at, note: s.note, stop: s.end - 0.05, release: 0.12, early: 0.04 });
+  return withRoom(mix);
 }
 
-/** 빗·전역통과 필터 울림. 두 바퀴 돌려 둘째 바퀴만 써서 끝의 울림이 처음으로 이어진다 */
-function reverb(input) {
-  return input.map((side, k) => {
-    const out = new Float64Array(side.length);
-    const spread = k * 23;
-    const combs = [1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116].map((d) => ({
-      buf: new Float64Array(d + spread),
-      i: 0,
-      low: 0,
-    }));
-    const passes = [556, 441, 341, 225].map((d) => ({ buf: new Float64Array(d + spread), i: 0 }));
-    const before = Math.round(0.018 * SR);
-    for (let n = 0; n < side.length * 2; n++) {
-      const x = side[(n - before + side.length) % side.length];
-      let y = 0;
-      for (const c of combs) {
-        const v = c.buf[c.i];
-        c.low = v * 0.6 + c.low * 0.4;
-        c.buf[c.i] = x + c.low * 0.84;
-        c.i = (c.i + 1) % c.buf.length;
-        y += v;
-      }
-      y /= combs.length;
-      for (const p of passes) {
-        const v = p.buf[p.i];
-        p.buf[p.i] = y + v * 0.5;
-        p.i = (p.i + 1) % p.buf.length;
-        y = v - y * 0.5;
-      }
-      if (n >= side.length) out[n - side.length] = y;
+/** 고속 푸리에 변환(제자리, 길이는 2의 거듭제곱) */
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
     }
+  }
+  for (let size = 2; size <= n; size *= 2) {
+    const half = size / 2;
+    const cos = Float64Array.from({ length: half }, (_, k) => Math.cos((TAU * k) / size));
+    const sin = Float64Array.from({ length: half }, (_, k) => -Math.sin((TAU * k) / size));
+    for (let i = 0; i < n; i += size)
+      for (let k = 0; k < half; k++) {
+        const a = i + k;
+        const b = a + half;
+        const xr = re[b] * cos[k] - im[b] * sin[k];
+        const xi = re[b] * sin[k] + im[b] * cos[k];
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+      }
+  }
+}
+
+/** 작은 홀의 울림을 합성곱으로 더한다. 끝을 넘긴 울림은 처음으로 이어 되풀이를 매끄럽게 한다 */
+function withRoom(mix) {
+  const seconds = 1.5;
+  const tail = Math.round(seconds * SR);
+  const size = 2 ** Math.ceil(Math.log2(mix.size + tail));
+  return mix.dry.map((dry, side) => {
+    // 입력은 실수부, 홀의 응답은 허수부에 넣어 한 번에 변환한다
+    const re = new Float64Array(size);
+    const im = new Float64Array(size);
+    re.set(mix.wet[side]);
+    let soft = 0;
+    for (let i = Math.round(0.014 * SR); i < tail; i++) {
+      const t = i / SR;
+      // 뒤로 갈수록 높은 소리가 먼저 사라진다
+      soft += (random() * 2 - 1 - soft) * (0.12 + 0.5 * Math.exp(-3.5 * t));
+      im[i] = 0.055 * soft * Math.exp((-6.9 * t) / 1.3) * Math.min(1, (t - 0.014) / 0.01);
+    }
+    fft(re, im);
+    const outRe = new Float64Array(size);
+    const outIm = new Float64Array(size);
+    for (let k = 0; k < size; k++) {
+      const m = (size - k) % size;
+      const [ar, ai] = [(re[k] + re[m]) / 2, (im[k] - im[m]) / 2];
+      const [br, bi] = [(im[k] + im[m]) / 2, (re[m] - re[k]) / 2];
+      outRe[k] = ar * br - ai * bi;
+      // 켤레로 넣고 다시 변환하면 역변환이 된다
+      outIm[k] = -(ar * bi + ai * br);
+    }
+    fft(outRe, outIm);
+    const out = dry.slice();
+    for (let i = 0; i < mix.size + tail; i++) out[i % mix.size] += outRe[i] / size;
     return out;
   });
 }
@@ -619,7 +655,17 @@ function write([left, right]) {
     ffmpeg(['-f', 'f32le', '-ar', `${SR}`, '-ac', '2', '-i', pcm, '-c:a', 'pcm_f32le', wav]);
     const gain = TARGET_LUFS - loudness(wav).lufs;
     ffmpeg([
-      ...['-y', '-i', wav, '-af', `volume=${gain}dB`, '-c:a', 'aac_at', '-b:a', BITRATE],
+      ...[
+        '-y',
+        '-i',
+        wav,
+        '-af',
+        `volume=${gain}dB,alimiter=limit=0.76:attack=4:release=80:level=false:latency=true`,
+        '-c:a',
+        'aac_at',
+        '-b:a',
+        BITRATE,
+      ],
       ...['-map_metadata', '-1', '-movflags', '+faststart', OUT],
     ]);
   } finally {
@@ -723,5 +769,15 @@ function check(score, problems) {
 
 const score = arrange();
 const problems = checkHarmony(score);
-if (!process.argv.includes('--check')) write(play(score));
+if (!process.argv.includes('--check')) {
+  for (const s of MANIFEST.samples)
+    bank.set(s.inst, [
+      ...(bank.get(s.inst) ?? []),
+      { ...s, ...measure(readWav(await fetchSample(s)), s.note !== undefined) },
+    ]);
+  write(play(score));
+  const idle = [...bank.values()].flat().filter((s) => !s.used);
+  if (idle.length)
+    console.log(`안 쓴 녹음 ${idle.length}개: ${idle.map((s) => s.path).join(', ')}`);
+}
 check(score, problems);
