@@ -57,7 +57,7 @@ describe('joinOptionsSchema', () => {
   });
 });
 
-test('fromHome은 homeId 모양만 남기고 틀린 값은 버린다', () => {
+test('fromHome은 homeId 모양만, fromMap은 있는 맵만 남기고 틀린 값은 버린다', () => {
   const join = (extra: object) =>
     joinOptionsSchema.safeParse({
       kind: 'friend',
@@ -74,6 +74,10 @@ test('fromHome은 homeId 모양만 남기고 틀린 값은 버린다', () => {
   expect(join({ fromHome: '0123456789abcdef' }).data?.fromHome).toBe('0123456789abcdef');
   for (const fromHome of ['', 'p1', '0123456789ABCDEF', 3, null]) {
     expect(join({ fromHome }).data).toEqual(join({}).data);
+  }
+  expect(join({ fromMap: 'xmas' }).data?.fromMap).toBe('xmas');
+  for (const fromMap of ['', 'nowhere', 3, null, { x: 1, z: 1 }]) {
+    expect(join({ fromMap }).data).toEqual(join({}).data);
   }
 });
 

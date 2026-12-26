@@ -10,6 +10,7 @@ import {
   ROOM_CLOSE_EVENT_ENDED,
   VILLAGE_ROOM,
   type JoinOptions,
+  type MapId,
   type PlayerProgress,
 } from '@psv/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -128,6 +129,42 @@ async function endEvent({
     now += ms;
   };
 }
+
+describe('포털로 넘어온 자리', () => {
+  type At = { x: number; z: number; ry: number };
+  const nearSpawn = (map: MapId, me: At) => {
+    const { spawn } = MAPS[map];
+    expect(Math.hypot(me.x - spawn.x, me.z - spawn.z)).toBeLessThanOrEqual(2);
+  };
+  const atPortal = (map: MapId, from: MapId, me: At) => {
+    const { at, rotY } = MAPS[map].portals.find((p) => p.to === from)!;
+    expect(Math.hypot(me.x - at.x, me.z - at.z)).toBeLessThan(2);
+    // -π와 π는 같은 방향이다
+    expect(Math.cos(me.ry - rotY)).toBeCloseTo(1, 5);
+  };
+
+  test.each([
+    ['xmas', 'parkseung'],
+    ['parkseung', 'xmas'],
+    ['dong101', 'parkseung'],
+    ['parkseung', 'dong101'],
+  ] as const)('%s에 %s에서 오면 그리로 돌아가는 포털 앞이다', async (map, fromMap) => {
+    atPortal(map, fromMap, (await join({ map, fromMap })).me);
+  });
+
+  test('친구 마을 안에서도 같고, 값이 없거나 짝 포털이 없으면 보통 시작 지점이다', async () => {
+    const at = { kind: 'friend', code: newVillage() } as const;
+    atPortal('xmas', 'parkseung', (await join({ ...at, fromMap: 'parkseung' })).me);
+    nearSpawn('xmas', (await join(at)).me);
+    nearSpawn('xmas', (await join({ ...at, fromMap: 'dong101' })).me);
+    nearSpawn('parkseung', (await join({ ...at, map: 'parkseung', fromMap: 'myroom' })).me);
+  });
+
+  test('이벤트가 끝나 포털이 사라졌으면 보통 시작 지점이다', async () => {
+    event.endsAt = Date.now() - 1;
+    nearSpawn('parkseung', (await join({ map: 'parkseung', fromMap: 'xmas' })).me);
+  });
+});
 
 describe('이벤트가 끝나는 순간', () => {
   test('자리를 예약해 두고 늦게 온 사람은 EVENT_ENDED로 거절되고, 있던 방의 자리를 잃지 않는다', async () => {

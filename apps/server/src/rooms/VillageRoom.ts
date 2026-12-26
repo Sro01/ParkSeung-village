@@ -59,6 +59,7 @@ import {
   homeSeats,
   mapSeats,
   onIce,
+  portalArrival,
   sanitizeLayout,
   sanitizeStyle,
   SEAT_REACH_M,
@@ -156,6 +157,8 @@ export interface JoinAuth {
   home: { id: string; ownerId: string } | null;
   /** 박승마을로 돌아올 때 방금 나온 집의 homeId */
   fromHome?: string | undefined;
+  /** 방금 떠나온 맵 */
+  fromMap?: MapId | undefined;
 }
 
 /** 서버 메모리에만 두는 주민 정보. 키는 공개 id(세션 id). */
@@ -859,7 +862,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     activeRooms.get(auth.playerId)?.evict(auth.playerId);
 
     const now = this.now();
-    const spawn = this.spawnPoint(auth.fromHome);
+    const spawn = this.spawnPoint(auth);
     const player = new PlayerState();
     player.id = client.sessionId;
     player.nickname = auth.nickname;
@@ -1063,11 +1066,15 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.snow?.moved(client.sessionId, player, distance);
   }
 
-  private spawnPoint(fromHome = ''): Vec2 & { ry: number } {
-    const from = this.state.residents.get(fromHome);
+  private spawnPoint({ fromHome, fromMap }: JoinAuth): Vec2 & { ry: number } {
+    const from = this.state.residents.get(fromHome ?? '');
     const house = from && MAPS.parkseung.houses[from.house];
     if (house) return { ...house.door, ry: house.rotY };
     const map = this.walkMap;
+    // 이벤트가 끝나면 그 포털도 사라진다
+    const gone = fromMap === EVENT_MAP && !isXmasOpen(this.now(), this.eventPeriod.endsAt);
+    const arrival = fromMap && !gone && portalArrival(map, fromMap, Math.random);
+    if (arrival) return { ...arrival, ...snapToState(arrival) };
     for (let i = 0; i < SPAWN_TRIES; i++) {
       const angle = Math.random() * Math.PI * 2;
       const r = Math.random() * SPAWN_SCATTER;

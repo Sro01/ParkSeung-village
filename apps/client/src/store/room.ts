@@ -56,6 +56,8 @@ export interface RoomRequest {
   home?: string;
   /** map이 parkseung일 때 방금 나온 집(homeId) */
   fromHome?: string;
+  /** 방금 떠나온 맵. 다시 붙거나 로비에서 들어올 때는 없다 */
+  fromMap?: MapId;
 }
 
 /** 채팅 로그에 남기는 최근 대화 수 */
@@ -73,6 +75,7 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     ...(req.kind === 'friend' ? { code: req.code ?? '' } : {}),
     ...(req.home ? { home: req.home } : {}),
     ...(req.fromHome ? { fromHome: req.fromHome } : {}),
+    ...(req.fromMap ? { fromMap: req.fromMap } : {}),
     playerId: p.playerId,
     nickname: p.nickname.trim(),
     gender: p.gender,
@@ -328,12 +331,13 @@ const placeOf = (h: RoomHandle): RoomRequest => ({
 /** 같은 마을의 다른 맵이나 누군가의 마이룸으로 옮겨 간다. 못 들어가면 원래 맵으로 돌아온다 */
 async function travelTo(to: Destination): Promise<void> {
   if (!handle || handle.map === to.map) return;
-  // 집에 못 들어가면 광장이 아니라 서 있던 그 문 앞으로 돌아온다
+  // 못 들어가면 광장이 아니라 서 있던 그 포털이나 문 앞으로 돌아온다
   const door = to.map === 'myroom' && (to.home ?? useHouseStore.getState().homeId);
   await changeRoom(
-    { ...villageOf(handle), ...to },
+    { ...villageOf(handle), ...to, fromMap: handle.map },
     {
       ...placeOf(handle),
+      fromMap: to.map,
       ...(door ? { fromHome: door } : {}),
     },
   );
@@ -438,7 +442,7 @@ const EVENT_ENDED_TOAST_MS = 5000;
 
 /** 이벤트가 끝났다: 같은 마을의 박승마을로 돌아간다 */
 async function leaveEvent(h: RoomHandle): Promise<void> {
-  const village: RoomRequest = { ...villageOf(h), map: 'parkseung' };
+  const village: RoomRequest = { ...villageOf(h), map: 'parkseung', fromMap: h.map };
   await changeRoom(village, village, 'eventEnded');
   if (handle?.map === 'parkseung') {
     showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요', EVENT_ENDED_TOAST_MS);

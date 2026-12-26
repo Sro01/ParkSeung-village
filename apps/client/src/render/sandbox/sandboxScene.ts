@@ -4,6 +4,7 @@ import {
   createHomeMaps,
   guestSpotByKey,
   homeSeats,
+  isPortalArrival,
   mapSeats,
   onIce,
   perchHeight,
@@ -381,6 +382,7 @@ export async function createSandbox(
   let guestSpot: GuestSpot | null = null;
   let selfId: string | null = null;
   let snapPending = true;
+  let arriving = true;
   let outfitKey = '';
   let status = EMPTY_STATUS;
   // 프레임마다 객체를 새로 만들지 않게 이 객체를 채워서 비교하고, 달라졌을 때만 복사해 알린다
@@ -766,6 +768,8 @@ export async function createSandbox(
       focus.x = pos.x;
       focus.y = ground(pos);
       focus.z = pos.z;
+      if (arriving && isPortalArrival(map, self)) rig.yaw = ry + Math.PI;
+      arriving = false;
       rig.snap(focus);
     }
     const chased = self?.chased ?? false;
@@ -963,6 +967,18 @@ export async function createSandbox(
     }
   };
 
+  // 첫 프레임부터 서버가 세운 자리에 그린다. 그 전에 방이 닫히면 기다리지 않는다
+  if (handle.status !== 'closed')
+    await new Promise<void>((resolve) => {
+      offs.push(
+        handle.on('playerAdd', (p) => {
+          if (p.id === selfId) resolve();
+        }),
+        handle.onStatus((s) => {
+          if (s === 'closed') resolve();
+        }),
+      );
+    });
   await engine.prepare(scene, camera);
   const leaveView = stage.pushView(scene, camera);
   const offDebug = import.meta.env.DEV
