@@ -1,5 +1,5 @@
 import { PROP_FOOTPRINTS } from './types';
-import type { MapDef, MapProp, Vec2 } from './types';
+import type { MapDef, MapProp, SurfaceKind, Vec2 } from './types';
 
 type GridSize = Pick<MapDef, 'widthCells' | 'depthCells' | 'cellSize'>;
 
@@ -17,6 +17,14 @@ export function cellOf(map: Pick<MapDef, 'cellSize'>, p: Vec2): { cx: number; cz
 export function isWalkable(map: MapDef, p: Vec2): boolean {
   const { cx, cz } = cellOf(map, p);
   return map.blocked[cz]?.[cx] === '.';
+}
+
+/** 그 자리의 바닥. 겹친 바닥은 나중에 깐 것이 위다. 깔린 것이 없으면 null */
+export function surfaceAt(map: Pick<MapDef, 'surfaces'>, at: Vec2): SurfaceKind | null {
+  let top: SurfaceKind | null = null;
+  for (const { kind, min, max } of map.surfaces)
+    if (at.x >= min.x && at.x <= max.x && at.z >= min.z && at.z <= max.z) top = kind;
+  return top;
 }
 
 /** 지면 높이(m). 계단 축(from→to)에 투영해 0~topY로 보간하므로 윗단 전체가 topY, 아래 평지가 0이다. */

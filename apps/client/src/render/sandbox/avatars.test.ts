@@ -4,6 +4,7 @@ import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_WALK_SPEED } from '@psv/shared';
 import {
   animationTier,
   composeHoldWalk,
+  composeSkate,
   emoteClipToPlay,
   exclusiveOf,
   residentClipFor,
@@ -119,6 +120,37 @@ describe('residentClipFor', () => {
         expect(r.timeScale).toBeGreaterThanOrEqual(0.6);
         expect(r.timeScale).toBeLessThanOrEqual(1.8);
       }
+    }
+  });
+});
+
+describe('빙판', () => {
+  it('발은 걸을 때보다 느리게 놀고, 멎어 갈수록 거의 서고, 서면 평소 자세다', () => {
+    const at = (speed: number, activity: '' | 'hold' = '') =>
+      residentClipFor({ speed, activity, ice: true });
+    const walking = residentClipFor({ speed: PLAYER_WALK_SPEED, activity: '' });
+    expect(at(PLAYER_WALK_SPEED * 1.28).clip).toBe('skate');
+    expect(at(PLAYER_WALK_SPEED * 1.28).timeScale).toBeLessThan(walking.timeScale / 2);
+    expect(at(0.5).timeScale).toBeLessThan(0.05);
+    expect(at(0).clip).toBe('idle');
+    expect(at(4, 'hold').clip).toBe('holdWalk');
+    expect(at(0, 'hold').clip).toBe('hold');
+  });
+
+  it('빙판에서 막 나온 속도로는 뛰지 않는다', () => {
+    expect(residentClipFor({ speed: PLAYER_WALK_SPEED * 1.28, activity: '' }).clip).toBe('walk');
+  });
+
+  it('다리는 걷기 그대로, 팔은 벌린 채 처음과 끝이 이어진다', () => {
+    const leg = new QuaternionKeyframeTrack('B_LegL.quaternion', [0], [0, 0, 0, 1]);
+    const arm = new QuaternionKeyframeTrack('B_ArmL.quaternion', [0], [1, 0, 0, 0]);
+    const clip = composeSkate(new AnimationClip('walk', 0.5, [leg, arm]));
+    const track = (name: string) => clip.tracks.filter((t) => t.name === `${name}.quaternion`);
+    expect([...track('B_LegL')[0]!.values]).toEqual([0, 0, 0, 1]);
+    for (const name of ['B_ArmL', 'B_ArmR']) {
+      expect(track(name)).toHaveLength(1);
+      const { values } = track(name)[0]!;
+      expect([...values.slice(0, 4)]).toEqual([...values.slice(-4)]);
     }
   });
 });

@@ -1,4 +1,13 @@
-import { createHomeMaps, guestSpots, homeSeats, mapSeats, seatsBlockedByCat } from '@psv/game-core';
+import {
+  bumpGlide,
+  createGlide,
+  createHomeMaps,
+  guestSpots,
+  homeSeats,
+  mapSeats,
+  seatsBlockedByCat,
+  stepGlide,
+} from '@psv/game-core';
 import { describe, expect, it } from 'vitest';
 import {
   CHASE_SPEED_FACTOR,
@@ -18,6 +27,7 @@ import {
   entranceNear,
   floatsNear,
   houseNear,
+  moveBody,
   openPortals,
   portalNear,
   sameStatus,
@@ -84,6 +94,47 @@ describe('stepPlayer', () => {
     const p = walk(from, { x: 0.7071, z: -0.7071 }, 1000);
     expect(p.z).toBeGreaterThanOrEqual(1);
     expect(p.x - from.x).toBeGreaterThan(2);
+  });
+});
+
+describe('빙판에서 부딪히기', () => {
+  /** 씬이 프레임마다 하는 순서로 빙판을 달린다 */
+  function slide(from: Vec2, dir: Vec2, ms: number, frame = 16) {
+    const glide = createGlide();
+    const path = [from];
+    for (let t = 0; t < ms; t += frame) {
+      const at = path.at(-1)!;
+      const step = stepGlide(glide, dir, 7.5, true, frame, { x: 0, z: 0 });
+      const next = moveBody(map, at, step, { x: 0, z: 0 });
+      bumpGlide(glide, step, next.x - at.x, next.z - at.z);
+      path.push(next);
+    }
+    return path;
+  }
+
+  it('비스듬히 부딪히면 떨지 않고 벽을 따라 계속 빨라진다', () => {
+    const from = { x: 30.5, z: 2.6 };
+    const path = slide(from, { x: 0.7071, z: -0.7071 }, 1500);
+    path.slice(1).forEach((p, i) => {
+      expect(canStand(map, p.x, p.z)).toBe(true);
+      expect(p.z).toBeLessThanOrEqual(path[i]!.z);
+      expect(p.x).toBeGreaterThan(path[i]!.x);
+    });
+    const end = path.at(-1)!;
+    expect(end.z).toBeLessThan(1.3);
+    // 벽에 닿지 않은 쪽 속도는 벽이 없을 때와 같다
+    expect(end.x).toBeCloseTo(
+      slide({ x: 30.5, z: 20 }, { x: 0.7071, z: 0.7071 }, 1500).at(-1)!.x,
+      3,
+    );
+  });
+
+  it('정면으로 부딪히면 그 자리에 서 있는다', () => {
+    const last = slide({ x: 14.5, z: 13.5 }, { x: 0, z: -1 }, 3000)
+      .slice(-60)
+      .map((p) => p.z);
+    expect(last.at(-1)).toBeGreaterThan(10);
+    expect(Math.max(...last) - Math.min(...last)).toBeLessThan(0.01);
   });
 });
 

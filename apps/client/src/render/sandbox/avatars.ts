@@ -19,6 +19,7 @@ import {
   type AnimationAction,
   type Camera,
 } from 'three';
+import { onIce } from '@psv/game-core';
 import {
   EMOTES,
   groundHeight,
@@ -59,6 +60,7 @@ export type ResidentClip =
   | 'walkWithCat'
   | 'hold'
   | 'holdWalk'
+  | 'skate'
   | 'sit'
   | 'chair'
   | 'swing'
@@ -79,8 +81,12 @@ export const residentUrl = (gender: Gender) => `/models/resident-${gender}.glb`;
 // 제자리 걸음 클립의 자연 속도(m/s)
 const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
 const MOVE_MIN_SPEED = 0.3;
-// 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다
-const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 1;
+// 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다. 빙판에서 막 나온 속도(×1.28)보다도 위다
+const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 2;
+// 빙판에서는 발을 이만큼만 놀리고 나머지는 미끄러져 간다. 느려질수록 발도 멎는다
+const SKATE_CADENCE = 0.3;
+// 빙판에서 균형을 잡는 팔: 옆으로 벌린 정도(라디안, 0 = 수평)와 번갈아 오르내리는 폭
+const SKATE_ARM = { drop: 0.35, sway: 0.3 } as const;
 // 산책 걸음(walkWithCat)이 너무 빨리 돌면 어색해서 이보다 빠르면 보통 걷기로
 const WALK_WITH_CAT_MAX_SPEED = 2.2;
 const MIN_TIME_SCALE = 0.6;
@@ -138,10 +144,15 @@ export const restKindOf = (catState: string): RestKind | null =>
   isRest(catState) ? catState : null;
 
 /** 이동 속도·활동 → 기본 클립과 재생 속도(발 미끄러짐을 줄이게 자연 속도에 맞춤) */
-export function residentClipFor(s: { speed: number; activity: ResidentActivity }): {
+export function residentClipFor(s: { speed: number; activity: ResidentActivity; ice?: boolean }): {
   clip: ResidentClip;
   timeScale: number;
 } {
+  if (s.ice && s.speed >= MOVE_MIN_SPEED)
+    return {
+      clip: s.activity === 'hold' ? 'holdWalk' : 'skate',
+      timeScale: (s.speed / NATURAL_SPEED.walk) * SKATE_CADENCE,
+    };
   const scale = (natural: number) => clamp(s.speed / natural, MIN_TIME_SCALE, MAX_TIME_SCALE);
   if (s.activity === 'hold')
     return s.speed < MOVE_MIN_SPEED
@@ -168,6 +179,36 @@ export function composeHoldWalk(walk: AnimationClip, hold: AnimationClip): Anima
     tracks.push(pinned);
   }
   return new AnimationClip('holdWalk', walk.duration, tracks);
+}
+
+/** 빙판 클립: 다리는 walk를 따르고 두 팔은 옆으로 벌려 번갈아 오르내린다 */
+export function composeSkate(walk: AnimationClip): AnimationClip {
+  const tracks = walk.tracks
+    .filter((t) => !/^B_(Fore)?Arm[LR]\.quaternion$/.test(t.name))
+    .map((t) => t.clone());
+  const { drop, sway } = SKATE_ARM;
+  for (const [side, sign] of [
+    ['L', 1],
+    ['R', -1],
+  ] as const) {
+    const pose = (lift: number) =>
+      new Quaternion()
+        .setFromUnitVectors(
+          ARM_REST,
+          new Vector3(sign * Math.cos(lift - drop), Math.sin(lift - drop), 0.15).normalize(),
+        )
+        .toArray();
+    const [up, down] = [pose(sign * sway), pose(-sign * sway)];
+    tracks.push(
+      new QuaternionKeyframeTrack(
+        `B_Arm${side}.quaternion`,
+        [0, walk.duration / 2, walk.duration],
+        [...up, ...down, ...up],
+      ),
+      new QuaternionKeyframeTrack(`B_ForeArm${side}.quaternion`, [0], [0, 0, 0, 1]),
+    );
+  }
+  return new AnimationClip('skate', walk.duration, tracks);
 }
 
 /** 루트 기준 받침 위치 → hold 자세의 엉덩이 뼈 기준(엉덩이 회전은 항등이라 위치 차만 뺀다) */
@@ -318,6 +359,7 @@ function composeSeatedGesture(seated: AnimationClip, gesture: AnimationClip): An
 
 // 합성 클립은 glb(걷기 클립 객체)마다 한 번만 만들어 모든 주민이 나눠 쓴다
 const holdWalkCache = new WeakMap<AnimationClip, AnimationClip>();
+const skateCache = new WeakMap<AnimationClip, AnimationClip>();
 const lieCache = new WeakMap<AnimationClip, AnimationClip>();
 const chairCache = new WeakMap<AnimationClip, AnimationClip>();
 const swingCache = new WeakMap<AnimationClip, AnimationClip>();
@@ -328,6 +370,15 @@ function holdWalkClip(walk: AnimationClip, hold: AnimationClip): AnimationClip {
   if (!clip) {
     clip = composeHoldWalk(walk, hold);
     holdWalkCache.set(walk, clip);
+  }
+  return clip;
+}
+
+function skateClip(walk: AnimationClip): AnimationClip {
+  let clip = skateCache.get(walk);
+  if (!clip) {
+    clip = composeSkate(walk);
+    skateCache.set(walk, clip);
   }
   return clip;
 }
@@ -400,8 +451,8 @@ export interface ResidentView {
   readonly root: Group;
   readonly gender: Gender;
   setOutfit(outfit: Outfit): void;
-  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 활동 → idle/walk/run/walkWithCat/hold(안고 걸으면 holdWalk)/sit/chair/lie */
-  setLocomotion(speed: number, activity?: ResidentActivity): void;
+  /** 매 프레임(또는 변할 때) 이동 속도 m/s와 활동 → idle/walk/run/walkWithCat/hold(안고 걸으면 holdWalk)/sit/chair/lie. ice = 빙판 위 */
+  setLocomotion(speed: number, activity?: ResidentActivity, ice?: boolean): void;
   /** 앉거나 누워 쉬는 중인지(움직이면 바로 false). 이때만 씅질이를 무릎·배에 붙인다 */
   readonly resting: boolean;
   /** 누워 있는지 */
@@ -435,6 +486,7 @@ export async function createResidentView(
   const walkClip = clips.get('walk');
   const holdClip = clips.get('hold');
   if (walkClip && holdClip) clips.set('holdWalk', holdWalkClip(walkClip, holdClip));
+  if (walkClip) clips.set('skate', skateClip(walkClip));
   const idleClip = clips.get('idle');
   if (idleClip) clips.set('lie', lieClip(idleClip));
   const sitClip = clips.get('sit');
@@ -571,10 +623,10 @@ export async function createResidentView(
     get lying() {
       return resting && base.clip === 'lie';
     },
-    setLocomotion(speed, activity = '') {
+    setLocomotion(speed, activity = '', ice = false) {
       const moving = speed >= MOVE_MIN_SPEED;
       const was = resting ? base.clip : null;
-      base = residentClipFor({ speed, activity });
+      base = residentClipFor({ speed, activity, ice });
       resting = !moving && isStill(activity);
       if ((resting && was !== base.clip) || (moving && activity !== 'hold')) overlay = null;
       // 앉은 채 물려 일어난 주민은 선 자세로 그 동작을 잇는다
@@ -847,7 +899,12 @@ export function createAvatarManager(map: MapDef): AvatarManager {
         e.prev.x = s.x;
         e.prev.z = s.z;
         if (s.place) view.setLocomotion(0, s.place.activity);
-        else view.setLocomotion(e.speed, s.rest ?? (s.pushing ? 'hold' : exclusiveOf(s.exclusive)));
+        else
+          view.setLocomotion(
+            e.speed,
+            s.rest ?? (s.pushing ? 'hold' : exclusiveOf(s.exclusive)),
+            onIce(map, s),
+          );
 
         sphere.center.set(at.x, at.y + 1, at.z);
         const tier = animationTier(

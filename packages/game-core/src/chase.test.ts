@@ -3,6 +3,7 @@ import {
   APPEASE_PAT_TAPS,
   APPEASE_PAT_WINDOW_MS,
   CHASE_GIVEUP_MS,
+  ICE_SPEED_FACTOR,
   PLAYER_WALK_SPEED,
 } from '@psv/shared';
 import { chaseOutcome, walkSpeed } from './chase';
@@ -63,4 +64,5 @@ test('쫓기거나 눈을 굴리면 느려지고, 둘이 겹치면 배율이 곱
   expect(chased).toBeLessThan(PLAYER_WALK_SPEED);
   expect(rolling).toBeLessThan(PLAYER_WALK_SPEED);
   expect(walkSpeed(true, true)).toBeCloseTo((chased * rolling) / PLAYER_WALK_SPEED);
+  expect(walkSpeed(true, false, true) / chased).toBeCloseTo(ICE_SPEED_FACTOR);
 });

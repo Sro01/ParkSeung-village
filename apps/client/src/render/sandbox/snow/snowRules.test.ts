@@ -1,3 +1,4 @@
+import { bumpGlide, stepGlide, type Glide } from '@psv/game-core';
 import type { Snowman } from '@psv/shared';
 import { expect, test } from 'vitest';
 import {
@@ -55,6 +56,22 @@ test('눈사람과 겹쳐 서 있어도 바깥으로는 걸어 나온다', () =>
   const center = { x: 0.05, z: 0 };
   blockBySnowmen({ x: 0, z: 0 }, center, [snowman(0, 0)], () => false);
   expect(center).toEqual({ x: 0.05, z: 0 });
+});
+
+test('빙판에서 눈사람에 비껴 부딪히면 떨지 않고 겉면을 돌아 지나간다', () => {
+  const glide: Glide = { vx: 0, vz: -7, sliding: true };
+  let at = { x: 0.2, z: 3 };
+  for (let i = 0; i < 120; i++) {
+    const step = stepGlide(glide, { x: 0, z: -1 }, 7.5, true, 1000 / 60, { x: 0, z: 0 });
+    const next = { x: at.x + step.x, z: at.z + step.z };
+    blockBySnowmen(at, next, [snowman(0, 0)], anywhere);
+    bumpGlide(glide, step, next.x - at.x, next.z - at.z);
+    expect(Math.hypot(next.x, next.z)).toBeGreaterThan(0.69);
+    expect(next.z).toBeLessThanOrEqual(at.z);
+    expect(next.x).toBeGreaterThanOrEqual(at.x - 1e-9);
+    at = next;
+  }
+  expect(at.z).toBeLessThan(-2);
 });
 
 test('꾸밀 때 카메라는 앞면을 보되 앞에 선 나를 비켜 간다', () => {

@@ -5,6 +5,7 @@ export * from './catDay';
 export * from './exclusive';
 export * from './biting';
 export * from './chase';
+export * from './ice';
 export * from './village';
 export * from './scores';
 export * from './statue';

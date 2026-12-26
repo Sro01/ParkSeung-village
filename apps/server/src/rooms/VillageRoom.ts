@@ -58,6 +58,7 @@ import {
   findPath,
   homeSeats,
   mapSeats,
+  onIce,
   sanitizeLayout,
   sanitizeStyle,
   SEAT_REACH_M,
@@ -1042,13 +1043,14 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       return;
     }
     this.setSeat(player, '');
-    const speed = walkSpeed(player.chased, player.roll > 0) * MOVE_SPEED_SLACK;
+    const from = { x: player.x, z: player.z };
+    const to = snapToState(sent);
+    const ice = onIce(this.walkMap, from) || onIce(this.walkMap, to);
+    const speed = walkSpeed(player.chased, player.roll > 0, ice) * MOVE_SPEED_SLACK;
     const elapsedSec = Math.max(0, now - member.budgetAt) / 1000;
     member.moveBudget = Math.min(speed * MOVE_BUDGET_SEC, member.moveBudget + speed * elapsedSec);
     member.budgetAt = now;
 
-    const from = { x: player.x, z: player.z };
-    const to = snapToState(sent);
     const distance = Math.hypot(to.x - from.x, to.z - from.z);
     if (distance > member.moveBudget || !pathIsWalkable(this.walkMap, from, to)) {
       this.sendPosition(client.sessionId, player);

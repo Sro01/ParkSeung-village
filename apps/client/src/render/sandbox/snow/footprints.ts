@@ -1,4 +1,4 @@
-import { groundHeight, type MapDef, type SurfaceKind, type Vec2 } from '@psv/shared';
+import { groundHeight, surfaceAt, type MapDef, type SurfaceKind, type Vec2 } from '@psv/shared';
 import {
   CustomBlending,
   DynamicDrawUsage,
@@ -47,11 +47,9 @@ void main() {
 
 const SNOWY: readonly SurfaceKind[] = ['snow', 'snowPath'];
 
-/** 발자국이 남는 눈밭인지. 겹친 바닥은 나중에 깐 것이 위다 */
+/** 발자국이 남는 눈밭인지 */
 export function isSnowy(map: Pick<MapDef, 'surfaces'>, at: Vec2): boolean {
-  let top: SurfaceKind | null = null;
-  for (const { kind, min, max } of map.surfaces)
-    if (at.x >= min.x && at.x <= max.x && at.z >= min.z && at.z <= max.z) top = kind;
+  const top = surfaceAt(map, at);
   return top !== null && SNOWY.includes(top);
 }
 
