@@ -1,5 +1,5 @@
 import { Box3, Matrix4, OrthographicCamera, ShaderChunk, ShaderLib, Vector3, Vector4 } from 'three';
-import { MAP_IDS } from '@psv/shared';
+import { MAP_IDS, MAPS } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
 import { applyMood } from './applyMood';
 import { installChunks } from './chunks';
@@ -150,6 +150,15 @@ describe('분위기와 셰이더 청크', () => {
       expect(moodOf(id).lamps.length).toBeLessThanOrEqual(MAX_LAMPS);
       expect(moodOf(id).sun.dir[1]).toBeGreaterThan(0);
     }
+  });
+
+  it('크리스마스 점광원은 모닥불·가게·포털 아치의 자리를 따라간다', () => {
+    const { treats, portals } = MAPS.xmas;
+    const { lamps } = moodOf('xmas');
+    const near = (at: { x: number; z: number } | undefined) =>
+      lamps.some((l) => at && Math.hypot(l.x - at.x, l.z - at.z) <= 1.1);
+    expect(lamps).toHaveLength(6);
+    for (const at of [treats?.fire, treats?.cocoa, portals[0]?.at]) expect(near(at)).toBe(true);
   });
 
   it('점광원은 네 등씩 묶여 실리고, 맵을 옮기면 앞 맵의 등이 남지 않는다', () => {
