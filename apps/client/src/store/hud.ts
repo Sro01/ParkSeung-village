@@ -137,8 +137,6 @@ export interface SandboxHudState {
   action: SandboxAction | null;
   /** 떠 있는 버튼. 가까운 순으로 MAX_FLOATS개까지. 바뀔 때만 쓴다(화면 위치는 registerFloatEl) */
   floats: readonly FloatAction[];
-  /** 이름표를 탭한 주민(PlayerMenu를 띄운다) */
-  playerMenu: { id: string; nickname: string } | null;
   /** 반전 연출 중: 자막 단계·건너뛰기 가능 여부(단계가 바뀔 때만 쓴다). 그동안 HUD를 숨기고 조작을 잠근다 */
   reveal: { phase: RevealPhase; canSkip: boolean } | null;
   /** 포털로 다른 맵 방에 들어가는 중 */
@@ -147,7 +145,6 @@ export interface SandboxHudState {
   setMenuOpen(open: boolean): void;
   setVillageOpen(open: boolean): void;
   setMinimapExpanded(expanded: boolean): void;
-  setPlayerMenu(menu: { id: string; nickname: string } | null): void;
 }
 
 export const useSandboxHud = create<SandboxHudState>()((set) => ({
@@ -158,14 +155,12 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   scene: 'idle',
   action: null,
   floats: [],
-  playerMenu: null,
   reveal: null,
   travel: null,
   setChatOpen: (chatOpen) => set({ chatOpen }),
   setMenuOpen: (menuOpen) => set({ menuOpen }),
   setVillageOpen: (villageOpen) => set({ villageOpen }),
   setMinimapExpanded: (minimapExpanded) => set({ minimapExpanded }),
-  setPlayerMenu: (playerMenu) => set({ playerMenu }),
 }));
 
 /** 미니맵 한 장(씬이 초당 몇 번 넘긴다). `@/ui/screens/Minimap`의 MinimapFrame과 같은 모양 */

@@ -97,7 +97,7 @@ async function walk(page: Page, key: string, ms: number) {
 
 /** 그 주민의 머리 위 이름표 */
 const nameTag = (page: Page, nickname: string) =>
-  page.locator('[data-label-id]', { hasText: nickname });
+  page.locator('[data-name-tag]', { hasText: nickname });
 
 async function center(page: Page, nickname: string) {
   const box = await nameTag(page, nickname).boundingBox();
@@ -158,11 +158,7 @@ test('샌드박스(친구 마을): 서로의 이름표가 보이고, 이모티�
   // HUD 묶음은 화면(844×390) 안에 있고 서로 겹치지 않는다
   const boxes = await a.page
     .locator('[data-ui]:visible')
-    .evaluateAll((els) =>
-      els
-        .filter((el) => !el.hasAttribute('data-label-id'))
-        .map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
-    );
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
   for (const r of boxes) {
     expect(r.left).toBeGreaterThanOrEqual(0);
     expect(r.top).toBeGreaterThanOrEqual(0);

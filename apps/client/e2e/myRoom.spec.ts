@@ -435,7 +435,7 @@ test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같
     coin: 160,
     ownedItems: ['top_basic', 'bottom_basic', 'furn_bed', 'furn_sofa', 'furn_chair'],
   });
-  const b = await resident(browser, '놀러온이');
+  const b = await resident(browser, '놀러온이', { affinityPoints: 1000, affinityBonusLevel: 7 });
   const shown = await createVillage(a.page);
   await enterCreated(a.page, shown);
   await enterByCode(b.page, shown);
@@ -525,8 +525,7 @@ test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같
   await shot(b.page, 'plate-solo-visit-button');
   await enterFromDoor(b.page, HOUSE, visit, '집주인');
   await expect(b.page.getByText('집주인네 집에 놀러 왔어요')).toBeVisible();
-  for (const name of ['꾸미기', '씅질이 초대'])
-    await expect(b.page.getByRole('button', { name })).toHaveCount(0);
+  await expect(b.page.getByRole('button', { name: '꾸미기' })).toHaveCount(0);
   for (const r of [a, b]) await expect(r.page.getByTestId('player-count')).toHaveText('2명');
   await expect.poll(() => layoutOf(b.page)).toEqual(layout);
 
@@ -543,6 +542,17 @@ test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같
   await homeBar.getByRole('button', { name: '씅질이 배웅' }).tap();
   for (const r of [a, b]) {
     await expect.poll(() => probe(r.page).then((p) => p?.home?.catHere)).toBe(false);
+  }
+
+  // 집사인 손님도 부르고 배웅한다
+  await shot(b.page, 'visitor-invite-button');
+  for (const [name, here] of [
+    ['씅질이 초대', true],
+    ['씅질이 배웅', false],
+  ] as const) {
+    await b.page.getByRole('button', { name }).tap();
+    for (const r of [a, b])
+      await expect.poll(() => probe(r.page).then((p) => p?.home?.catHere)).toBe(here);
   }
 
   // 새로고침해도 같은 집, 같은 배치

@@ -167,7 +167,6 @@ export function createSnowPlay(
   map: MapDef,
   handle: RoomHandle,
   avatars: Pick<AvatarManager, 'get'>,
-  isBlocked: (id: string) => boolean,
   onStatus: (status: SnowStatus | null) => void,
   container: HTMLElement,
   camera: PerspectiveCamera,
@@ -297,20 +296,12 @@ export function createSnowPlay(
     const view = avatars.get(snap.id);
     // 겨누는 높이(y)는 땅 그대로 둔다. 뛴 높이까지 앞질러 겨누면 피할 수 없다
     standBody(seen, y, view?.jumpHeight ?? 0);
-    if (isBlocked(snap.id)) {
-      seen.aimable = false;
-      seen.snowed = p.snowed ?? 0;
-      seen.frozen = p.frozen ?? false;
-    } else {
-      react(view, seen, p, seen);
-      if (snap.place === null && !view?.airborne)
-        steps.walk(snap.id, snap.x, snap.z, view?.running);
-      seen.aimable =
-        !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
-    }
+    react(view, seen, p, seen);
+    if (snap.place === null && !view?.airborne) steps.walk(snap.id, snap.x, snap.z, view?.running);
+    seen.aimable =
+      !seen.frozen && snap.place === null && snap.exclusive === '' && !isWarm(map, seen);
     if (view) bodies.add(view, seen.snowed, seen.frozen);
-    if ((p.roll ?? 0) > 0 && !isBlocked(snap.id))
-      rolls.add(snap.id, snap.x, snap.z, snap.ry, p.roll ?? 0, dt);
+    if ((p.roll ?? 0) > 0) rolls.add(snap.id, snap.x, snap.z, snap.ry, p.roll ?? 0, dt);
     targets.push(seen);
     if (seen.aimable) people.push(seen);
   };
@@ -340,7 +331,6 @@ export function createSnowPlay(
   const offs = [
     handle.onEvent('snowThrown', (m) => {
       const mine = m.from === me?.id;
-      if (!mine && isBlocked(m.from)) return;
       balls.thrown(m, mine, performance.now());
       if (mine) return;
       avatars.get(m.from)?.throwArm();

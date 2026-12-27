@@ -1,5 +1,5 @@
 import { CHAT_MAX_LENGTH, EMOTES, PRESET_PHRASES } from '@psv/shared';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useSandboxHud } from '@/store/hud';
@@ -24,14 +24,13 @@ const log: ChatEntry[] = [
   { key: 3, from: 's-a', name: '츄르셔틀', text: '고마워', kind: 'phrase' },
 ];
 
-function room(kind: 'public' | 'friend', blocked: string[] = []) {
+function room(kind: 'public' | 'friend') {
   useRoomStore.setState({
     status: 'connected',
     kind,
     selfId: 's-me',
     residents: { 's-me': '나', 's-a': '츄르셔틀', 's-b': '나쁜주민' },
     chatLog: log,
-    blocked,
   });
 }
 
@@ -85,30 +84,6 @@ describe('채팅 패널', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(sends.sendChat).toHaveBeenCalledWith(`${'가'.repeat(CHAT_MAX_LENGTH - 1)}${family}`);
-  });
-
-  test('숨긴 주민의 문구·채팅은 로그에 보이지 않는다', () => {
-    room('friend', ['s-b']);
-    render(<ChatPanel />);
-    const logBox = screen.getByRole('log');
-    expect(within(logBox).queryByText('도배도배')).toBe(null);
-    expect(within(logBox).getByText('고마워')).toBeTruthy();
-  });
-
-  test('이름을 누르면 숨기기 메뉴가 뜨고, 숨기면 그 주민의 말이 사라진다', async () => {
-    room('public');
-    const user = userEvent.setup();
-    render(<ChatPanel />);
-    const logBox = screen.getByRole('log');
-    await user.click(within(logBox).getByRole('button', { name: '나쁜주민' }));
-    await user.click(screen.getByRole('button', { name: '숨기기' }));
-    expect(useRoomStore.getState().blocked).toEqual(['s-b']);
-    expect(within(logBox).queryByText('도배도배')).toBe(null);
-
-    // 숨긴 주민 목록에서 다시 보이게
-    await user.click(screen.getByRole('button', { name: '숨긴 주민 1명' }));
-    await user.click(screen.getByRole('button', { name: '나쁜주민 다시 보기' }));
-    expect(useRoomStore.getState().blocked).toEqual([]);
   });
 
   test('밖을 누르면 입력창에서 포커스가 빠지고, 누른 문구 버튼에도 포커스가 남지 않는다', async () => {

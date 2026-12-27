@@ -767,19 +767,19 @@ describe('견고함', () => {
 });
 
 describe('마이룸 초대', () => {
-  async function homeWith(ownerLevel: number) {
+  async function homeWith(ownerLevel: number, guestLevel = 7) {
     const ownerId = `cat-home-${seq}`;
     const code = createVillage(db, ownerId, Date.now(), Math.random);
     claimHouse(db, code, ownerId, 0, 1);
     const at = { kind: 'friend', map: 'myroom', code } as const;
     const owner = await join({ ...at, playerId: ownerId, level: ownerLevel });
-    const guest = await join({ ...at, home: homeIdOf(ownerId), level: 7 });
+    const guest = await join({ ...at, home: homeIdOf(ownerId), level: guestLevel });
     const room = serverRoom(owner);
     return { owner, guest, room, clock: fakeClock(room) };
   }
 
-  test('초대는 7단계 주인만, 초대 전에는 상호작용이 busy', async () => {
-    const { owner, guest, room, clock } = await homeWith(6);
+  test('초대는 7단계만, 초대 전에는 상호작용이 busy', async () => {
+    const { owner, guest, room, clock } = await homeWith(6, 6);
     expect(await interact(guest, room, 'pat')).toEqual({
       interaction: 'pat',
       ok: false,
@@ -797,11 +797,27 @@ describe('마이룸 초대', () => {
     clock.tick();
     clock.tick();
     expect(room.state.cat.targetId).toBe(owner.id);
-    // 손님이 있어도 배웅은 주인만 한다
+    // 집사가 아닌 손님은 배웅도 못 한다
     clock.advance(5000);
     await send(guest, room, 'inviteCat', { here: false });
     expect(room.state.catHere).toBe(true);
     await send(owner, room, 'inviteCat', { here: false });
+    expect(room.state.catHere).toBe(false);
+  });
+
+  test('7단계 손님도 초대하고 배웅한다. 7단계가 아닌 주인은 배웅만 한다', async () => {
+    const { owner, guest, room, clock } = await homeWith(3);
+    await send(guest, room, 'inviteCat', { here: true });
+    expect(room.state.catHere).toBe(true);
+    clock.tick();
+    clock.tick();
+    expect(room.state.cat.targetId).toBe(guest.id);
+    await send(owner, room, 'inviteCat', { here: false });
+    expect(room.state.catHere).toBe(false);
+    await send(owner, room, 'inviteCat', { here: true });
+    expect(room.state.catHere).toBe(false);
+    await send(guest, room, 'inviteCat', { here: true });
+    await send(guest, room, 'inviteCat', { here: false });
     expect(room.state.catHere).toBe(false);
   });
 

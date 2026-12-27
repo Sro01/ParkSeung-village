@@ -136,7 +136,6 @@ export interface SandboxHooks extends HomeEditHooks {
   /** 내 마시멜로의 구워진 정도(0~100). 들고 있는 동안 매 프레임 */
   drawRoast(level: number): void;
   toggleMinimap(): void;
-  openPlayerMenu(id: string, nickname: string): void;
   /** 새 장식이 실제로 나타났다(미니게임·연출 중에 생긴 것은 돌아와서) */
   decorationsShown(ids: readonly string[]): void;
   /** 반전 연출 자막 단계·건너뛰기 가능 여부가 바뀜. null = 연출 끝 */
@@ -162,8 +161,6 @@ export interface SandboxScene {
   turnAim(dx: number, dy: number): void;
   /** 꾸미는 동안 고른 모습을 바로 보인다. null이면 서버 모습으로 돌아간다 */
   previewSnowman(id: string, look: SnowmanLook | null): void;
-  /** 숨길 주민(공개 id) */
-  setBlocked(ids: readonly string[]): void;
   /**
    * 이 씬이 화면 맨 위인지. 미니게임·랭킹이 위에 뜨면 프레임이 멈추므로 조립 쪽이 알려 준다
    * → 멈춘 이름표 층을 숨기고 이벤트로 나는 소리(환영 애옹)를 내지 않는다
@@ -325,15 +322,7 @@ export async function createSandbox(
   const eyes = createFirstPerson(camera);
 
   const snow = map.snow
-    ? createSnowPlay(
-        map,
-        handle,
-        avatars,
-        (id) => blocked.has(id),
-        hooks.setSnow,
-        container,
-        camera,
-      )
+    ? createSnowPlay(map, handle, avatars, hooks.setSnow, container, camera)
     : null;
   if (snow) scene.add(snow.root);
   const snowSelf: SnowSelf = {
@@ -387,7 +376,6 @@ export async function createSandbox(
   // ---- 상태(프레임 콜백에서 새 객체를 만들지 않도록 재사용) ----
   const players = new Map<string, ResidentSnapshot>();
   const remote: ResidentSnapshot[] = [];
-  let blocked: ReadonlySet<string> = new Set();
   const pos = { x: map.spawn.x, z: map.spawn.z };
   const next = { x: 0, z: 0 };
   const step = { x: 0, z: 0 };
@@ -704,7 +692,6 @@ export async function createSandbox(
       } else if (state === 'purr' && near(SOUND_NEAR_M)) purr(2000);
       else if (state === 'hiss' && near(SOUND_NEAR_M)) hiss();
     }),
-    labels.onTapName((id) => hooks.openPlayerMenu(id, players.get(id)?.nickname ?? '주민')),
   ];
 
   offs.push(
@@ -1107,7 +1094,7 @@ export async function createSandbox(
     if (minimapClock >= MINIMAP_INTERVAL_MS) {
       minimapClock = 0;
       minimapOthers.length = 0;
-      for (const r of remote) if (!blocked.has(r.id)) minimapOthers.push(r);
+      for (const r of remote) minimapOthers.push(r);
       minimapFrame.cat = info && cp ? catPos : null;
       if (!home) hooks.drawMinimap(minimapFrame);
     }
@@ -1168,10 +1155,6 @@ export async function createSandbox(
       aimPitch += turn.pitch;
     },
     previewSnowman: (id, look) => snow?.previewSnowman(id, look),
-    setBlocked(ids) {
-      blocked = new Set(ids);
-      avatars.setBlocked(ids);
-    },
     setOnTop(next) {
       onTop = next;
       // 씬이 멈춘 동안 미니게임의 조이스틱에는 달리기가 없다

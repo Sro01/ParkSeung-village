@@ -118,7 +118,7 @@ function openSandbox(h: RoomHandle): void {
   closeSandbox();
   const seq = ++sceneSeq;
   const progress = useProgressStore.getState().progress;
-  useSandboxHud.setState({ scene: 'loading', action: null, floats: [], playerMenu: null });
+  useSandboxHud.setState({ scene: 'loading', action: null, floats: [] });
   const look = {
     gender: progress?.gender ?? 'female',
     outfit: progress?.outfit ?? DEFAULT_OUTFIT,
@@ -155,7 +155,6 @@ function openSandbox(h: RoomHandle): void {
           const hud = useSandboxHud.getState();
           hud.setMinimapExpanded(!hud.minimapExpanded);
         },
-        openPlayerMenu: (id, nickname) => useSandboxHud.getState().setPlayerMenu({ id, nickname }),
         decorationsShown: (ids) => {
           // 이벤트 맵에는 마을 장식이 보이지 않는다
           if (h.map === EVENT_MAP) return;
@@ -182,10 +181,6 @@ function openSandbox(h: RoomHandle): void {
           return;
         }
         scene = s;
-        s.setBlocked(useRoomStore.getState().blocked);
-        const offRoom = useRoomStore.subscribe((now, prev) => {
-          if (now.blocked !== prev.blocked) s.setBlocked(now.blocked);
-        });
         // 옷장·설정에서 바꾼 옷·성별, 새 자국, 자국 표시 설정을 내 캐릭터에 반영한다
         const marks = () =>
           s.setMyMarks(
@@ -218,7 +213,6 @@ function openSandbox(h: RoomHandle): void {
         offStores = () => {
           offHome();
           offSnow();
-          offRoom();
           offSession();
           offProgress();
           offPrefs();
@@ -244,7 +238,6 @@ function closeSandbox(): void {
     scene: 'idle',
     action: null,
     floats: [],
-    playerMenu: null,
     reveal: null,
     travel: null,
   });
@@ -655,12 +648,4 @@ export function sendChat(text: string): boolean {
   if (!handle || handle.kind !== 'friend' || cleaned === null) return false;
   handle.send('chat', { text: cleaned });
   return true;
-}
-
-export function toggleBlocked(id: string): void {
-  const { blocked, selfId } = useRoomStore.getState();
-  if (id === selfId) return;
-  useRoomStore.setState({
-    blocked: blocked.includes(id) ? blocked.filter((b) => b !== id) : [...blocked, id],
-  });
 }

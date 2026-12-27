@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { UI_ATTR } from '@/input/actions';
 import { createLabelLayer, labelScale, projectToScreen, titleFor } from './labels';
 
 function camera() {
@@ -75,21 +74,6 @@ describe('createLabelLayer', () => {
     expect(container.textContent).toContain('<b>철수</b>');
     layer.dispose();
     expect(container.childElementCount).toBe(0);
-  });
-
-  it('이름표에 data-ui, 탭하면 onTapName(id)', () => {
-    const container = document.createElement('div');
-    document.body.append(container);
-    const layer = createLabelLayer(container, camera());
-    const onTap = vi.fn();
-    layer.onTapName(onTap);
-    layer.upsert('a', { nickname: '영희', level: 7 });
-    const tag = container.querySelector(`[${UI_ATTR}]`);
-    expect(tag).not.toBeNull();
-    tag?.dispatchEvent(new Event('click', { bubbles: true }));
-    expect(onTap).toHaveBeenCalledWith('a');
-    expect(container.textContent).toContain('집사');
-    layer.dispose();
   });
 
   it('말풍선은 시간이 지나면 사라지고, 보이지 않는 주민의 표는 숨긴다', () => {

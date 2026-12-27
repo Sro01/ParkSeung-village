@@ -174,7 +174,29 @@ describe('마이룸 버튼', () => {
     expect(calls.setCatInvited).toHaveBeenLastCalledWith(false);
   });
 
-  test('손님에게는 누구네 집인지와 방 불만 보인다', () => {
+  test('집사인 손님도 초대하고 배웅한다', async () => {
+    const user = userEvent.setup();
+    progress({ affinityPoints: 850 });
+    const room = { homeId: 'b', mine: false, ownerName: '츄르', catHere: false };
+    useHomeStore.setState({ room });
+    render(<HomeBar />);
+    expect(screen.getByText('츄르네 집에 놀러 왔어요')).toBeTruthy();
+    await user.click(button('씅질이 초대'));
+    expect(calls.setCatInvited).toHaveBeenLastCalledWith(true);
+    act(() => useHomeStore.setState({ room: { ...room, catHere: true } }));
+    await user.click(button('씅질이 배웅'));
+    expect(calls.setCatInvited).toHaveBeenLastCalledWith(false);
+  });
+
+  test('집사가 아닌 주인도 손님이 부른 씅질이를 배웅한다', async () => {
+    const user = userEvent.setup();
+    useHomeStore.setState({ room: { ...MY_ROOM, catHere: true } });
+    render(<HomeBar />);
+    await user.click(button('씅질이 배웅'));
+    expect(calls.setCatInvited).toHaveBeenLastCalledWith(false);
+  });
+
+  test('집사가 아닌 손님에게는 누구네 집인지와 방 불만 보인다', () => {
     useHomeStore.setState({
       room: { homeId: 'b', mine: false, ownerName: '츄르', catHere: false },
     });

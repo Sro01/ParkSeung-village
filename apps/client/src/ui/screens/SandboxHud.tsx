@@ -47,7 +47,6 @@ import { HouseConfirm } from './home/HouseConfirm';
 import { HouseList } from './home/HouseList';
 import { JumpButton } from './JumpButton';
 import { Minimap, type MinimapHandle } from './Minimap';
-import { PlayerMenu } from './PlayerMenu';
 import { RevealOverlay } from './RevealOverlay';
 import { SnowControls } from './snow/SnowControls';
 import { SnowmanEditor } from './snow/SnowmanEditor';
@@ -139,7 +138,6 @@ export function SandboxHud() {
       <JumpButton />
       <ActionArea />
       <SnowmanEditor />
-      <PlayerMenuSlot />
       <CatHud />
       <HouseList />
       <HouseConfirm />
@@ -314,20 +312,6 @@ function ActionArea() {
         />
       </div>
     </>
-  );
-}
-
-function PlayerMenuSlot() {
-  const menu = useSandboxHud((s) => s.playerMenu);
-  const close = useSandboxHud((s) => s.setPlayerMenu);
-  if (!menu) return null;
-  return (
-    <PlayerMenu
-      playerId={menu.id}
-      nickname={menu.nickname}
-      onClose={() => close(null)}
-      className="absolute top-16 left-1/2 -translate-x-1/2"
-    />
   );
 }
 

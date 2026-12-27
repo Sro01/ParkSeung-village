@@ -171,7 +171,6 @@ export function floatsCovered(): boolean {
   return (
     actionCovered() ||
     hud.scene !== 'ready' ||
-    hud.playerMenu !== null ||
     useCatStore.getState().menuOpen ||
     useRoomStore.getState().status !== 'connected'
   );

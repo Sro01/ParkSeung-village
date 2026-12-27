@@ -186,9 +186,9 @@ export function toggleRoomLight(): void {
   toggleLight(ROOM_LIGHT_ID);
 }
 
-/** 씅질이를 부르거나 배웅한다. 친밀도 단계는 서버가 본다 */
+/** 씅질이를 부르거나 배웅한다(손님도). 누가 할 수 있는지는 서버가 본다 */
 export function setCatInvited(here: boolean): void {
-  if (isMine()) handle?.send('inviteCat', { here });
+  if (handle?.map === 'myroom') handle.send('inviteCat', { here });
 }
 
 // ---- 방·씬과 잇기(@/store/room이 부른다) ----

@@ -304,23 +304,11 @@ describe('씅질이 흐름 저장소', () => {
     expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
   });
 
-  test('주민 메뉴가 열렸거나 끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
+  test('끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
     setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
-    const covers: [() => void, () => void][] = [
-      [
-        () => hud({ playerMenu: { id: 'b', nickname: '츄르셔틀' } }),
-        () => hud({ playerMenu: null }),
-      ],
-      [
-        () => useRoomStore.setState({ status: 'reconnecting' }),
-        () => useRoomStore.setState({ status: 'connected' }),
-      ],
-    ];
-    for (const [open, close] of covers) {
-      open();
-      pressActKey();
-      close();
-    }
+    useRoomStore.setState({ status: 'reconnecting' });
+    pressActKey();
+    useRoomStore.setState({ status: 'connected' });
     expect(net.sent).toEqual([]);
     setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
     pressActKey();

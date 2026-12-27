@@ -18,19 +18,20 @@ import { toast } from '@/ui/components/Toast';
 const TOP_LEVEL = AFFINITY_LEVELS.length;
 const TOP_NAME = AFFINITY_LEVELS[TOP_LEVEL - 1]?.name;
 
-/** 마이룸 오른쪽 위(미니맵 자리): 주인은 꾸미기·가구점·씅질이 초대, 손님은 누구네 집인지. 방 불은 모두 */
+/** 마이룸 오른쪽 위(미니맵 자리): 주인은 꾸미기·가구점, 손님은 누구네 집인지. 씅질이 초대는 집사 누구나, 방 불은 모두 */
 export function HomeBar({ className }: { className?: string }) {
   const mine = useHomeStore((s) => s.room?.mine);
   const ownerName = useHomeStore((s) => s.room?.ownerName);
   if (mine === undefined) return null;
   if (!mine) {
     return (
-      <div className={cn('flex max-w-[45%] items-center gap-2', className)}>
+      <div className={cn('flex max-w-[45%] flex-wrap items-center justify-end gap-2', className)}>
         {ownerName && (
           <HudChip className="min-w-0">
             <span className="truncate">{ownerName}네 집에 놀러 왔어요</span>
           </HudChip>
         )}
+        <CatButton />
         <LightButton />
       </div>
     );
@@ -82,10 +83,14 @@ function LightButton() {
   );
 }
 
+/** 집사가 아닌 손님에게는 없다. 집사가 아닌 주인은 손님이 부른 씅질이를 배웅만 한다 */
 function CatButton() {
+  const mine = useHomeStore((s) => s.room?.mine === true);
   const catHere = useHomeStore((s) => s.room?.catHere === true);
   const level = useProgressStore((s) => levelForPoints(s.progress?.affinityPoints ?? 0).level);
-  const locked = level < TOP_LEVEL;
+  const butler = level >= TOP_LEVEL;
+  if (!butler && !mine) return null;
+  const locked = !butler && !catHere;
   return (
     <GameButton
       data-ui
@@ -99,7 +104,7 @@ function CatButton() {
       }}
     >
       {locked ? <Lock aria-label="잠김" /> : <Cat aria-hidden />}
-      {!locked && catHere ? '씅질이 배웅' : '씅질이 초대'}
+      {catHere ? '씅질이 배웅' : '씅질이 초대'}
     </GameButton>
   );
 }

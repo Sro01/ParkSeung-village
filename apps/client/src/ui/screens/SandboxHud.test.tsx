@@ -53,7 +53,6 @@ describe('SandboxHud', () => {
     useSandboxHud.setState({
       scene: 'ready',
       action: null,
-      playerMenu: null,
       chatOpen: false,
       menuOpen: false,
       floats: [],
@@ -275,11 +274,5 @@ describe('SandboxHud', () => {
       style: { pointerEvents: 'none' },
     });
     useSnowStore.setState({ status: null });
-  });
-
-  test('이름표를 탭한 주민 메뉴를 띄운다', () => {
-    useSandboxHud.setState({ playerMenu: { id: 'b', nickname: '츄르셔틀' } });
-    render(<SandboxHud />);
-    expect(screen.getByRole('group', { name: '츄르셔틀 메뉴' })).toBeTruthy();
   });
 });

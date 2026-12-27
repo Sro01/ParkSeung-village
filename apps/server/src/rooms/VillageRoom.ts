@@ -458,8 +458,10 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.handle('eatTreat', (client) => this.treats.eat(client.sessionId));
     this.handle('stowTreat', (client) => this.treats.stow(client.sessionId));
     this.handle('inviteCat', (client, member, player, msg) => {
-      if (!this.isHomeOwner(member)) return;
-      if (msg.here && player.level < AFFINITY_LEVELS.length) return;
+      if (!this.#home) return;
+      // 집사(7단계)면 손님도 부르고 배웅한다. 집사가 아닌 주인은 배웅만 한다
+      const butler = player.level >= AFFINITY_LEVELS.length;
+      if (!butler && (msg.here || !this.isHomeOwner(member))) return;
       this.inviteCat(client.sessionId, msg.here);
     });
     this.handle('throwSnow', (_client, _member, player, msg) => {
@@ -714,13 +716,13 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     }
   }
 
-  private inviteCat(ownerId: string, here: boolean): void {
+  private inviteCat(inviterId: string, here: boolean): void {
     if (here === this.state.catHere) return;
     if (here) {
       // 부를 때마다 새로 만들어 문 앞에서 들어온다
       this.cat = this.createCat();
       this.state.catHere = true;
-      this.cat.greet(ownerId, this.now());
+      this.cat.greet(inviterId, this.now());
     } else {
       this.cat.dismiss(this.now());
       this.state.catHere = false;

@@ -803,12 +803,10 @@ export interface AvatarManager {
   readonly root: Group;
   /** 지금 방의 원격 주민 전체(매 프레임 불러도 된다). 목록에 없는 주민은 지운다 */
   sync(residents: Iterable<ResidentSnapshot>): void;
-  /** 숨길(차단한) 주민 id */
-  setBlocked(ids: Iterable<string>): void;
   get(id: string): ResidentView | undefined;
   /** 그 주민이 delayMs 뒤에 뛴다 */
   jump(id: string, delayMs: number): void;
-  /** 이름표 자리(머리 위). 숨겼거나 아직 모델이 없으면 false */
+  /** 이름표 자리(머리 위). 아직 모델이 없으면 false */
   labelPosition(id: string, out: Vector3, lie: LabelLie): boolean;
   update(dtMs: number, camera: Camera): void;
   dispose(): void;
@@ -852,7 +850,6 @@ export function createAvatarManager(
   root.name = 'Avatars';
   const entries = new Map<string, Entry>();
   const seen = new Set<string>();
-  let blocked = new Set<string>();
   let disposed = false;
 
   // 그림자는 모든 주민을 InstancedMesh 하나로(지오메트리·재질은 엔진 공용 블롭)
@@ -944,14 +941,11 @@ export function createAvatarManager(
       }
       for (const id of entries.keys()) if (!seen.has(id)) remove(id);
     },
-    setBlocked(ids) {
-      blocked = new Set(ids);
-    },
     get: (id) => entries.get(id)?.view ?? undefined,
     jump: (id, delayMs) => entries.get(id)?.jump.launchIn(delayMs),
     labelPosition(id, out, lie) {
       const e = entries.get(id);
-      if (!e?.view || blocked.has(id)) return false;
+      if (!e?.view) return false;
       e.motion.labelAt(RESIDENT_LABEL_HEIGHT, out, lie);
       out.y += e.jump.height;
       return true;
@@ -971,12 +965,9 @@ export function createAvatarManager(
       }
 
       let n = 0;
-      for (const [id, e] of entries) {
+      for (const e of entries.values()) {
         const view = e.view;
         if (!view) continue;
-        const hidden = blocked.has(id);
-        view.root.visible = !hidden;
-        if (hidden) continue;
         const s = e.snap;
         stand.x = s.x;
         stand.y = groundHeight(map, s);

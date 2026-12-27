@@ -30,8 +30,6 @@ export interface RoomSummary {
   /** 마을에 생긴 장식 수(공개 채널은 늘 전부) */
   decorationCount: number;
   chatLog: readonly ChatEntry[];
-  /** 숨긴 주민의 공개 id. 공개 id가 방마다 바뀌어 저장할 수 없으므로 이 방에 있는 동안만 유지한다 */
-  blocked: readonly string[];
 }
 
 export const EMPTY_ROOM: RoomSummary = {
@@ -47,7 +45,6 @@ export const EMPTY_ROOM: RoomSummary = {
   revealed: false,
   decorationCount: 0,
   chatLog: [],
-  blocked: [],
 };
 
 export const useRoomStore = create<RoomSummary>()(() => ({ ...EMPTY_ROOM }));

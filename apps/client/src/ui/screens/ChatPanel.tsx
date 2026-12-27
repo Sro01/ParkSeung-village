@@ -10,19 +10,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useVisualViewportSize } from '@/platform/viewport';
 import { useCatStore } from '@/store/cat';
 import { registerChatEl, useSandboxHud } from '@/store/hud';
-import {
-  sendChat,
-  sendEmote,
-  sendPhrase,
-  toggleBlocked,
-  useRoomStore,
-  type ChatEntry,
-} from '@/store/room';
+import { sendChat, sendEmote, sendPhrase, useRoomStore } from '@/store/room';
 import { cn } from '@/ui/cn';
-import { BUTTON_BASE, GameButton } from '@/ui/components/GameButton';
+import { GameButton } from '@/ui/components/GameButton';
 import { GameInput } from '@/ui/components/GameInput';
 import { IconButton } from '@/ui/components/IconButton';
-import { PlayerMenu } from './PlayerMenu';
 
 /** 서버는 이 간격에 1번만 받는다. 그동안 보내기 버튼을 막아 버려지는 글을 줄인다 */
 const CHAT_COOLDOWN_MS = CHAT_INTERVAL_MS;
@@ -63,10 +55,6 @@ export function ChatPanel() {
 
 function OpenChat({ onClose }: { onClose: () => void }) {
   const kind = useRoomStore((s) => s.kind);
-  const chatLog = useRoomStore((s) => s.chatLog);
-  const blocked = useRoomStore((s) => s.blocked);
-  const visible = chatLog.filter((e) => !blocked.includes(e.from));
-  const [menu, setMenu] = useState<{ id: string; name: string } | null>(null);
   const typing = useVisualViewportSize().height < KEYBOARD_UP_PX;
   const ref = useRef<HTMLElement>(null);
 
@@ -114,29 +102,15 @@ function OpenChat({ onClose }: { onClose: () => void }) {
       >
         <X />
       </IconButton>
-      {menu && (
-        <PlayerMenu
-          playerId={menu.id}
-          nickname={menu.name}
-          onClose={() => setMenu(null)}
-          className="mr-9 mb-1.5 bg-panel-item shadow-none"
-        />
-      )}
-      <ChatLog entries={visible} onName={(e) => setMenu({ id: e.from, name: e.name })} />
-      {!typing && <BlockedList />}
+      <ChatLog />
       {!typing && <Picker />}
       {kind === 'friend' && <ChatInput />}
     </section>
   );
 }
 
-function ChatLog({
-  entries,
-  onName,
-}: {
-  entries: readonly ChatEntry[];
-  onName: (entry: ChatEntry) => void;
-}) {
+function ChatLog() {
+  const entries = useRoomStore((s) => s.chatLog);
   const selfId = useRoomStore((s) => s.selfId);
   const ref = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -154,59 +128,18 @@ function ChatLog({
       {entries.length === 0 && <li className="mt-auto text-fg-dim">아직 대화가 없어요</li>}
       {entries.map((e) => (
         <li key={e.key} className="break-words first:mt-auto">
-          <button
-            type="button"
+          <span
             className={cn(
-              'focus-ring relative cursor-pointer rounded-chip text-caption font-semibold',
-              'before:absolute before:-inset-x-1 before:-inset-y-1',
+              'text-caption font-semibold',
               e.from === selfId ? 'text-accent' : 'text-fg-dim',
             )}
-            onClick={() => onName(e)}
           >
             {e.name}
-          </button>{' '}
+          </span>{' '}
           <span>{e.text}</span>
         </li>
       ))}
     </ol>
-  );
-}
-
-function BlockedList() {
-  const blocked = useRoomStore((s) => s.blocked);
-  const residents = useRoomStore((s) => s.residents);
-  const [open, setOpen] = useState(false);
-  if (blocked.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={cn(...BUTTON_BASE, 'self-start px-2 text-caption text-fg-dim underline')}
-      >
-        숨긴 주민 {blocked.length}명
-      </button>
-      {open && (
-        <ul className="flex flex-wrap gap-1">
-          {blocked.map((id) => {
-            const name = residents[id] ?? '나간 주민';
-            return (
-              <li key={id}>
-                <GameButton
-                  variant="secondary"
-                  aria-label={`${name} 다시 보기`}
-                  size="sm"
-                  onClick={() => toggleBlocked(id)}
-                >
-                  {name}
-                </GameButton>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
   );
 }
 

@@ -1,6 +1,5 @@
 import { Matrix4, Vector3, Vector4, type Camera } from 'three';
 import { AFFINITY_LEVELS } from '@psv/shared';
-import { UI_ATTR } from '@/input/actions';
 import type { LabelLie } from './seating';
 
 export type BubbleKind = 'emote' | 'phrase' | 'chat';
@@ -32,8 +31,6 @@ export interface LabelLayer {
   ): void;
   /** 층 전체 표시 여부(다른 화면이 위에 떠 update가 멈춘 동안 숨긴다) */
   setVisible(visible: boolean): void;
-  /** 이름표를 탭했을 때(차단 메뉴 등). 반환값은 해제 */
-  onTapName(cb: (id: string) => void): () => void;
   dispose(): void;
 }
 
@@ -127,7 +124,7 @@ interface Label {
 const TAG_STYLE =
   'display:flex;flex-direction:column;align-items:center;gap:0;padding:2px 8px;border-radius:10px;' +
   'background:var(--color-glass);border:1px solid var(--color-line);color:var(--color-fg);' +
-  'pointer-events:auto;cursor:pointer;white-space:nowrap;font-weight:600;line-height:16px;' +
+  'white-space:nowrap;font-weight:600;line-height:16px;' +
   'text-shadow:0 1px 2px rgb(0 0 0 / 0.6);';
 const TOP_TAG_STYLE =
   'background:var(--color-accent);border-color:var(--color-accent-deep);color:var(--color-on-accent);text-shadow:none;';
@@ -146,7 +143,6 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
   container.append(layer);
 
   const labels = new Map<string, Label>();
-  const tapListeners = new Set<(id: string) => void>();
   const viewProj = new Matrix4();
   const camPos = new Vector3();
   const world = new Vector3();
@@ -154,14 +150,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
   const lie = { amount: 0, from: new Vector3() };
   const chest = { x: 0, y: 0, distance: 0 };
 
-  const onClick = (e: Event) => {
-    const tag = (e.target as Element | null)?.closest?.('[data-label-id]');
-    const id = tag?.getAttribute('data-label-id');
-    if (id) for (const cb of tapListeners) cb(id);
-  };
-  layer.addEventListener('click', onClick);
-
-  const make = (id: string): Label => {
+  const make = (): Label => {
     const el = document.createElement('div');
     el.setAttribute('data-label', '');
     el.style.cssText =
@@ -171,8 +160,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
     bubble.setAttribute('data-bubble', '');
     bubble.style.cssText = BUBBLE_STYLE + 'display:none;';
     const tag = document.createElement('div');
-    tag.setAttribute(UI_ATTR, '');
-    tag.setAttribute('data-label-id', id);
+    tag.setAttribute('data-name-tag', '');
     tag.style.cssText = TAG_STYLE;
     const name = document.createElement('span');
     name.style.fontSize = '12px';
@@ -203,7 +191,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
     upsert(id, info) {
       let l = labels.get(id);
       if (!l) {
-        l = make(id);
+        l = make();
         labels.set(id, l);
       }
       const t = titleFor(info.level);
@@ -303,13 +291,7 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
     setVisible(visible) {
       layer.style.display = visible ? '' : 'none';
     },
-    onTapName(cb) {
-      tapListeners.add(cb);
-      return () => tapListeners.delete(cb);
-    },
     dispose() {
-      layer.removeEventListener('click', onClick);
-      tapListeners.clear();
       labels.clear();
       layer.remove();
     },
