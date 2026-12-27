@@ -517,7 +517,7 @@ describe('추격', () => {
     expect(FREE_STATES.concat(['approach', 'demand'])).toContain(sim.brain.state);
     expect(sim.brain.state).not.toBe('chase');
     sim.brain.requestExclusive('a', 'hold', sim.now);
-    expect(sim.step()).toContainEqual({
+    expect(sim.runUntil((e) => e.type === 'exclusiveStart', 5_000)).toEqual({
       type: 'exclusiveStart',
       playerId: 'a',
       interaction: 'hold',
@@ -528,8 +528,8 @@ describe('추격', () => {
 describe('독점', () => {
   function exclusiveSim(rand: () => number = never): Sim {
     const brain = new CatBrain(map, streetDay, rand);
-    const a = { x: brain.pos.x + 2, z: brain.pos.z };
-    const b = { x: brain.pos.x - 2, z: brain.pos.z };
+    const a = { x: brain.pos.x + 1.2, z: brain.pos.z };
+    const b = { x: brain.pos.x - 1.2, z: brain.pos.z };
     return new Sim(brain, () => [pv('a', a, { level: 4 }), pv('b', b, { level: 5 })]);
   }
 
@@ -574,7 +574,8 @@ describe('독점', () => {
     expect(sim.step().filter((e) => e.type === 'exclusiveStart')).toEqual([]);
     expect(sim.now - ended).toBe(EXCLUSIVE_COOLDOWN_MS);
     expect(sim.brain.requestExclusive('b', 'hold', sim.now)).toBe(true);
-    expect(sim.step()).toContainEqual({
+    // 쉬는 사이 걸어갔으면 b에게 온 뒤에 시작한다
+    expect(sim.runUntil((e) => e.type === 'exclusiveStart', 5_000)).toEqual({
       type: 'exclusiveStart',
       playerId: 'b',
       interaction: 'hold',
@@ -600,7 +601,7 @@ describe('독점', () => {
     expect(sim.brain.state).not.toBe('held');
     expect(sim.brain.targetId).toBeNull();
     expect(isWalkable(map, sim.brain.pos)).toBe(true);
-    const b = { x: sim.brain.pos.x - 2, z: sim.brain.pos.z };
+    const b = { x: sim.brain.pos.x - 1.2, z: sim.brain.pos.z };
     sim.players = () => [pv('b', b)];
     sim.runFor(EXCLUSIVE_COOLDOWN_MS);
     sim.brain.requestExclusive('b', 'walk', sim.now);
@@ -614,7 +615,7 @@ describe('독점', () => {
   test('독점 중 대상이 players에서 빠지기만 해도(playerLeft 미호출) 풀린다', () => {
     const sim = exclusiveSim();
     start(sim, 'a', 'hold');
-    const b = { x: sim.brain.pos.x - 2, z: sim.brain.pos.z };
+    const b = { x: sim.brain.pos.x - 1.2, z: sim.brain.pos.z };
     sim.players = () => [pv('b', b)];
     expect(sim.step()).toEqual([{ type: 'exclusiveEnd', playerId: 'a', reason: 'left' }]);
     expect(sim.brain.targetId).toBeNull();
@@ -623,7 +624,7 @@ describe('독점', () => {
 
   test('hold 중 pos는 대상 위치를 따른다', () => {
     const sim = exclusiveSim();
-    let a = { x: sim.brain.pos.x + 2, z: sim.brain.pos.z };
+    let a = { x: sim.brain.pos.x + 1.2, z: sim.brain.pos.z };
     sim.players = () => [pv('a', a)];
     start(sim, 'a', 'hold');
     expect(sim.brain.state).toBe('held');
@@ -661,6 +662,57 @@ describe('독점', () => {
       interaction: 'walk',
     });
     expect(sim.runFor(20_000).filter((e) => e.type === 'chaseStart')).toEqual([]);
+  });
+});
+
+describe('부르기', () => {
+  const far = (brain: CatBrain): Vec2 => {
+    const spot = Object.values(map.catSpots).find((s) => dist(s, brain.pos) > 12);
+    if (!spot) throw new Error('먼 자리가 없음');
+    return spot;
+  };
+
+  test('부른 주민에게 달려와 멈춰 선 뒤에 도착이 되고, 걷는 동안에는 따라다닌다', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    let at = far(brain);
+    const sim = new Sim(brain, () => [pv('a', at)]);
+    sim.step();
+    expect(brain.call('a', sim.now)).toBe(true);
+    expect(brain.call('a', sim.now)).toBe(true);
+    for (let i = 0; i < 150 && !brain.arrived; i++) sim.step();
+    expect(brain.arrived).toBe(true);
+    expect(brain.beside(at)).toBe(true);
+    // 다시 움직이면 도착이 풀린다
+    at = { x: at.x + 0.2, z: at.z };
+    sim.step();
+    expect(brain.arrived).toBe(false);
+    expect(brain.caller).toBe('a');
+  });
+
+  test('다른 주민에게 가는 중이거나 매여 있으면 거절하고, 거두거나 떠나면 풀린다', () => {
+    const brain = new CatBrain(map, streetDay, never);
+    const at = far(brain);
+    let ids = ['a', 'b'];
+    const sim = new Sim(brain, () => ids.map((id) => pv(id, at)));
+    sim.step();
+    brain.call('a', sim.now);
+    expect(brain.call('b', sim.now)).toBe(false);
+    expect(brain.requestExclusive('b', 'walk', sim.now)).toBe(false);
+    brain.cancelRequest('a', sim.now);
+    expect(brain.caller).toBeNull();
+    expect(brain.call('b', sim.now)).toBe(true);
+    ids = ['a'];
+    sim.step();
+    expect(brain.caller).toBeNull();
+    expect(brain.call('b', sim.now)).toBe(false);
+  });
+
+  test('요구하던 중에 부르면 추격 없이 부른 사람에게 간다', () => {
+    const sim = demandSim();
+    toDemand(sim);
+    expect(sim.brain.call('a', sim.now)).toBe(true);
+    sim.runFor(CAT_TUNING.demandTimeoutMs + 1000);
+    expect(sim.log.some(({ e }) => e.type === 'chaseStart')).toBe(false);
   });
 });
 
@@ -1112,7 +1164,7 @@ describe('하루 바뀜', () => {
 
   test('setDay는 진행 중인 독점을 끊지 않는다', () => {
     const brain = new CatBrain(map, streetDay, never);
-    const a = beside(brain, 2);
+    const a = beside(brain);
     const sim = new Sim(brain, () => [pv('a', a, { level: 5 })]);
     brain.requestExclusive('a', 'hold', sim.now);
     sim.step();
@@ -1645,7 +1697,7 @@ describe('마이룸에 초대된 씅질이', () => {
     expect(lap.brain).toMatchObject({ spot: '', state: 'lapSit' });
     const held = at('furn_cat_tower');
     held.brain.requestExclusive('a', 'hold', held.now);
-    held.step();
+    expect(held.runUntil((e) => e.type === 'exclusiveStart', 3_000)).not.toBeNull();
     expect(held.brain).toMatchObject({ spot: '', state: 'held' });
   });
 });

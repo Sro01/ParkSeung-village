@@ -64,11 +64,15 @@ export function placeFloat(
 // 왼쪽 위 메뉴·칩 줄과 오른쪽 위 미니맵(집에서는 두 줄까지 되는 버튼)의 높이
 const TOP_ROW_PX = 44;
 const TOP_RIGHT = { w: 200, h: 100 };
+// 눈 놀이 맵의 던지기·굴리기 줄. 행동 버튼 왼쪽(--snow-gap)부터
+const SNOW_ROW_W = 160;
+// 이름표 아래로 이만큼은 그 주민의 머리다
+const HEAD_PX = 40;
 // 조이스틱을 잡는 엄지 자리
 const THUMB = { w: 180, h: 160 };
 
 /** 버튼을 둘 수 있는 곳. 크기는 theme.css의 변수를 따른다 */
-function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
+function readArea(width: number, height: number, snowy: boolean): { area: Box; blocks: Box[] } {
   const css = getComputedStyle(document.documentElement);
   const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
   const edge = px('--edge');
@@ -82,6 +86,16 @@ function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
       { x0: x1 - TOP_RIGHT.w, y0: 0, x1: width, y1: top + TOP_RIGHT.h },
       { x0: x1 - px('--touch'), y0: 0, x1: width, y1: top + px('--view-top') + px('--touch') },
       { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
+      ...(snowy
+        ? [
+            {
+              x0: x1 - px('--snow-gap') - SNOW_ROW_W,
+              y0: y1 - px('--cluster-h'),
+              x1: width,
+              y1: height,
+            },
+          ]
+        : []),
       { x0: 0, y0: y1 - THUMB.h, x1: x0 + THUMB.w, y1: height },
     ],
   };
@@ -107,7 +121,9 @@ export interface FloatLayer {
 export function createFloatLayer(
   camera: Camera,
   elementOf: (key: string) => HTMLElement | undefined,
-  chatEl: () => HTMLElement | null,
+  /** 비켜 갈 요소(펼친 채팅, 내 이름표). 매 프레임 읽는다 */
+  avoidEls: () => readonly (HTMLElement | null)[],
+  snowy = false,
 ): FloatLayer {
   const placed = new Map<string, Placed>();
   const viewProj = new Matrix4();
@@ -134,15 +150,19 @@ export function createFloatLayer(
     update({ width, height }) {
       if (floats.length === 0) return;
       if (!area || areaFor.width !== width || areaFor.height !== height) {
-        area = readArea(width, height);
+        area = readArea(width, height, snowy);
         areaFor = { width, height };
       }
       camera.updateMatrixWorld();
       viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const blocks = [...area.blocks];
-      const chat = chatEl()?.getBoundingClientRect();
-      if (chat) blocks.push({ x0: chat.left, y0: chat.top, x1: chat.right, y1: chat.bottom });
-      for (const { key, x, y, z } of floats) {
+      for (const avoid of avoidEls()) {
+        const r = avoid?.getBoundingClientRect();
+        if (!avoid || !r || r.width === 0) continue;
+        const below = avoid.hasAttribute('data-name-tag') ? HEAD_PX : 0;
+        blocks.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom + below });
+      }
+      for (const { key, kind, x, y, z } of floats) {
         const el = elementOf(key);
         if (!el) continue;
         let p = placed.get(key);
@@ -153,7 +173,9 @@ export function createFloatLayer(
         }
         if (p.size.w === 0) p.size = { w: el.offsetWidth, h: el.offsetHeight };
         clip.set(x, y, z, 1).applyMatrix4(viewProj);
-        if (clip.w <= 1e-6) {
+        // 멀리서도 뜨는 씅질이 버튼은 씅질이가 화면 밖이면 가장자리에 붙들지 않는다
+        const outside = Math.max(Math.abs(clip.x), Math.abs(clip.y)) > clip.w;
+        if (clip.w <= 1e-6 || (kind === 'cat' && outside)) {
           p.at = null;
           write(p, HIDDEN);
           continue;

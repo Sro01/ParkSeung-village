@@ -137,19 +137,20 @@ export type SandboxAction =
   | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
   | TreatAction
   | {
-      kind: 'catMenu' | 'giveBugeo' | 'patMash' | 'statue';
+      kind: 'giveBugeo' | 'patMash' | 'statue';
       label: string;
       disabled: boolean;
       hint: string | null;
     };
 
-/** 물건 위에 떠 있는 버튼의 글자 */
+/** 물건과 씅질이 위에 떠 있는 버튼의 글자 */
 export const FLOAT_LABELS: Readonly<Record<FloatSpot['kind'], string>> = {
   sit: '앉기',
   lie: '눕기',
   swing: '그네 타기',
   switchOn: '켜기',
   switchOff: '끄기',
+  cat: '씅질이',
 };
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
@@ -239,12 +240,10 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 손에 든 간식 > 씅질이 메뉴 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
+ * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 손에 든 간식 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
  * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
- * 씅질이는 움직이는 손님이라 잠깐 곁에 있을 때를 놓치지 않게 입구보다 앞에 둔다.
- * 마시멜로는 알맞게 구워진 순간을 놓치지 않게 씅질이보다 먼저다. 밀려난 간식 버튼은 `treatSideAction`이 작게 띄운다.
+ * 씅질이 메뉴는 이 버튼이 아니라 씅질이 머리 위 버튼이 연다. 밀려난 간식 버튼은 `treatSideAction`이 작게 띄운다.
  * 앉아 있는 동안에는 씅질이와 간식 것만 남긴다(다른 것은 일어나서 한다).
- * 포털은 씅질이의 집 반경 안(서쪽 도로 끝)이라, 씅질이가 곁에 있다고 메뉴가 가로채면 입구를 못 쓰는 날이 생기므로 메뉴보다 앞에 둔다.
  */
 export function decideAction(
   now: SceneStatus,
@@ -283,9 +282,6 @@ export function decideAction(
   }
   const held = heldTreatAction(s);
   if (held) return held;
-  if (!s.chased && s.nearCat) {
-    return { kind: 'catMenu', label: '씅질이', disabled: false, hint: null };
-  }
   if (s.snowman !== null)
     return { kind: 'snowman', snowman: s.snowman, label: '꾸미기', disabled: false, hint: null };
   const take = takeTreatAction(s);

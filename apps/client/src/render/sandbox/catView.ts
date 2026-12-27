@@ -85,6 +85,9 @@ export const CAT_VIEW_SCALE = 1.5;
 /** 주민 품·무릎에 붙어 있을 때 배율(주민을 다 가리지 않게 조금 낮춘다) */
 export const CAT_HELD_SCALE = 1.1;
 
+// 배율 1.0에서 발부터 귀 끝 위까지(m)
+const HEAD_TOP = 0.72;
+
 const MOVING_SPEED = 0.15;
 // 걷기 속도와 우다다 속도의 한가운데부터 run. 화면의 속도 추정은 수신 간격 때문에 ±30%쯤 흔들려서 기준이 실제 속도에 붙어 있으면 클립이 계속 바뀐다
 const RUN_FROM = (CAT_TUNING.walkSpeed + CAT_TUNING.runSpeed) / 2;
@@ -208,6 +211,8 @@ export interface CatView {
    * 자리가 있는 동안에는 setPose 대신 spot.place·ry에 그리고, 놓을 곳·동작의 세부는 이 뷰가 정한다
    */
   setGuestSpot(spot: GuestSpot | null): void;
+  /** 지금 그려진 씅질이의 귀 끝 바로 위(품이나 무릎에 있을 때도) */
+  headAt(out: Vector3): void;
   /** 상태가 바뀔 때(소리는 조립 쪽이 이 콜백에서 낸다). 반환값은 해제 */
   onStateChange(cb: (next: CatStateName, prev: CatStateName) => void): () => void;
   update(dtMs: number): void;
@@ -432,6 +437,10 @@ export async function createCatView(opts: { costume?: CatCostume } = {}): Promis
       }
     },
     setGuestSpot: (spot) => guest.set(spot),
+    headAt(out) {
+      body.getWorldPosition(out);
+      out.y += HEAD_TOP * body.scale.y;
+    },
     onStateChange(cb) {
       listeners.add(cb);
       return () => listeners.delete(cb);

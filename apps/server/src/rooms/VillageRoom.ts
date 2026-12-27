@@ -525,7 +525,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         handsTaken: (publicId) => this.treats.stow(publicId),
         froze: (publicId) => {
           this.treats.stow(publicId);
-          this.cat.cancelRequest(publicId);
+          this.cat.cancelRequest(publicId, this.now());
         },
         send: (publicId, type, message) => {
           this.clients.get(publicId)?.send(type, message);

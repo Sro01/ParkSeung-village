@@ -212,10 +212,10 @@ describe('decideAction', () => {
     });
   });
 
-  it('씅질이 곁이면 입구보다 "씅질이"가 먼저', () => {
+  it('씅질이 메뉴는 머리 위 버튼이 맡아, 씅질이가 곁에 있어도 이 버튼을 가로채지 않는다', () => {
+    expect(decideAction(status({ nearCat: true }), ctx)).toBeNull();
     expect(decideAction(status({ entrance: 'patChallenge', nearCat: true }), ctx)).toMatchObject({
-      kind: 'catMenu',
-      label: '씅질이',
+      kind: 'minigame',
     });
   });
 
@@ -225,10 +225,9 @@ describe('decideAction', () => {
     expect(decideAction(status({ demandedMe: true, nearCat: true, frozen: true }), ctx)).toBeNull();
   });
 
-  it('눈사람 꾸미기는 씅질이·손에 든 간식 다음, 간식 받기보다 먼저다', () => {
+  it('눈사람 꾸미기는 손에 든 간식 다음, 간식 받기보다 먼저다', () => {
     const near = { snowman: 's1', treatSpot: 'cocoa' } as const;
     expect(decideAction(status(near), ctx)).toMatchObject({ kind: 'snowman', snowman: 's1' });
-    expect(decideAction(status({ ...near, nearCat: true }), ctx)?.kind).toBe('catMenu');
     expect(decideAction(status({ ...near, treat: 'cocoa' }), ctx)?.kind).toBe('treat');
   });
 
@@ -297,8 +296,8 @@ describe('decideAction', () => {
   });
 
   it('sameAction은 내용으로 비교한다', () => {
-    const a = decideAction(status({ nearCat: true }), ctx);
-    expect(sameAction(a, decideAction(status({ nearCat: true }), ctx))).toBe(true);
+    const a = decideAction(status({ statue: true }), ctx);
+    expect(sameAction(a, decideAction(status({ statue: true }), ctx))).toBe(true);
     expect(sameAction(a, null)).toBe(false);
     expect(sameAction(null, null)).toBe(true);
   });
@@ -507,13 +506,12 @@ describe('석상 버튼', () => {
     });
   });
 
-  it('우선순위: 추격 해제 > 요구 > 포털 > 씅질이 메뉴 > 석상 > 입구', () => {
+  it('우선순위: 추격 해제 > 요구 > 포털 > 석상 > 입구', () => {
     const at = (patch: Partial<SceneStatus>) =>
       decideAction(status({ statue: true, ...patch }), ctx);
     expect(at({ chased: true, nearCat: true })).toMatchObject({ kind: 'giveBugeo' });
     expect(at({ nearCat: true, demandedMe: true })).toMatchObject({ kind: 'giveBugeo' });
     expect(at({ portal: 'dong101' })).toMatchObject({ kind: 'portal' });
-    expect(at({ nearCat: true })).toMatchObject({ kind: 'catMenu' });
     expect(at({ entrance: 'flee366' })).toMatchObject({ kind: 'statue' });
   });
 
@@ -559,13 +557,9 @@ describe('포털 버튼', () => {
     });
   });
 
-  it('앉아 있으면 씅질이 것만 남고, 포털·석상·입구는 일어나야 나온다', () => {
+  it('앉아 있으면 씅질이의 요구만 남고, 포털·석상·입구는 일어나야 나온다', () => {
     const seated = { seated: true, portal: 'dong101', statue: true, entrance: 'flee366' } as const;
     expect(decideAction(status(seated), ctx)).toBeNull();
-    expect(decideAction(status({ ...seated, nearCat: true }), ctx)).toMatchObject({
-      kind: 'catMenu',
-      label: '씅질이',
-    });
     const demand = status({ ...seated, nearCat: true, demandedMe: true });
     expect(decideAction(demand, ctx)).toMatchObject({ kind: 'giveBugeo' });
     expect(decideAction(status({ ...seated, seated: false }), ctx)).toMatchObject({
@@ -624,9 +618,8 @@ describe('집 앞 버튼', () => {
     });
   });
 
-  it('씅질이가 먼저다: 추격 해제·요구·메뉴 > 집. 앉아 있거나 집이 장식인 공개 채널이면 없다', () => {
+  it('씅질이가 먼저다: 추격 해제·요구 > 집. 앉아 있거나 집이 장식인 공개 채널이면 없다', () => {
     const enter = { kind: 'enter' } as const;
-    expect(at(enter, { nearCat: true })).toMatchObject({ kind: 'catMenu' });
     expect(at(enter, { nearCat: true, demandedMe: true })).toMatchObject({ kind: 'giveBugeo' });
     expect(at(enter, { nearCat: true, chased: true })).toMatchObject({ kind: 'giveBugeo' });
     expect(at(enter, { seated: true })).toBeNull();

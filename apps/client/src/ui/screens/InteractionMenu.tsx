@@ -14,6 +14,26 @@ import { AffinityPanel } from './AffinityPanel';
 const ALL_DEFS: readonly InteractionDef[] = Object.values(INTERACTIONS);
 const ITEM_ICON = { bugeo: '🐟', churu: '🍡' } as const;
 
+/**
+ * 닫으려고 누른 손짓의 click은 처음 누른 것에만 간다.
+ * 메뉴가 닫히며 손가락 밑에 다시 나타난 버튼("씅질이" 등)이 눌리면 안 된다
+ */
+function ignoreClickElsewhere(pressed: EventTarget | null): void {
+  const done = new AbortController();
+  const opts = { capture: true, signal: done.signal };
+  const onClick = (e: MouseEvent) => {
+    done.abort();
+    if (e.detail === 0 || pressed === e.target) return;
+    if (pressed instanceof Node && e.target instanceof Node && pressed.contains(e.target)) return;
+    const button = pressed instanceof Element ? pressed.closest('button') : null;
+    if (e.target instanceof Node && button?.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener('click', onClick, opts);
+  window.addEventListener('pointerdown', () => done.abort(), opts);
+}
+
 const nameOf = (item: MenuItem) => (item.note ? `${item.label} (${item.note})` : item.label);
 
 /** 메뉴 머리 한 줄. 누르면 친밀도 패널이 열린다(메뉴가 닫히면 이 컴포넌트와 함께 사라져 다시 열 때 저절로 떠 있지 않다) */
@@ -38,6 +58,7 @@ function AffinityHead({ points, now }: { points: number; now: () => number }) {
 
 /**
  * 씅질이 메뉴: 아래 한 줄 스트립. 상호작용 정의를 그대로 돌며 항목을 그린다(정의를 더하면 자동으로 나온다).
+ * 메뉴 밖(3D 화면·다른 버튼)을 누르거나 닫기를 누르거나 항목을 고를 때까지 열려 있고, 밖을 누른 손짓은 그대로 이어진다.
  * 지금 단계에서 열린 것만 가로로 늘어놓고, 잠긴 것은 "더 보기"를 눌렀을 때만 같은 줄 뒤쪽에 필요 단계 이름과 함께 흐리게 붙는다(줄 높이는 그대로).
  */
 export function InteractionMenu({
@@ -58,6 +79,20 @@ export function InteractionMenu({
   const progress = useProgressStore((s) => s.progress);
   const [showLocked, setShowLocked] = useState(false);
   const rowRef = useRef<HTMLUListElement>(null);
+  // 메뉴 안에서 시작한 눌림인지. 메뉴가 띄운 친밀도 패널(포털)의 눌림도 React 트리로는 여기로 올라온다
+  const inside = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!inside.current) {
+        ignoreClickElsewhere(e.target);
+        closeCatMenu();
+      }
+      inside.current = false;
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [open]);
   // 펼치면 잠긴 항목이 보이는 곳까지 줄을 밀어 준다(열린 항목이 많으면 화면 밖에 붙기 때문)
   useEffect(() => {
     const first = rowRef.current?.querySelector<HTMLElement>('[data-locked-first]');
@@ -80,6 +115,9 @@ export function InteractionMenu({
       data-ui
       role="dialog"
       aria-label="씅질이 메뉴"
+      onPointerDown={() => {
+        inside.current = true;
+      }}
       className={cn(
         'pointer-events-auto flex animate-sheet-bottom flex-col gap-1.5 rounded-panel border border-line bg-glass-strong p-2 text-fg shadow-sheet',
         className,

@@ -120,7 +120,7 @@ export interface FloatAction {
   key: string;
   kind: FloatSpot['kind'];
   label: string;
-  /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
+  /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id, 씅질이는 CAT_FLOAT */
   target: string;
 }
 
@@ -135,7 +135,7 @@ export interface SandboxHudState {
   scene: 'idle' | 'loading' | 'ready' | 'error';
   /** 큰 행동 버튼 내용. null이면 숨김. 씬이 바뀔 때만 쓴다 */
   action: SandboxAction | null;
-  /** 떠 있는 버튼. 가까운 순으로 MAX_FLOATS개까지. 바뀔 때만 쓴다(화면 위치는 registerFloatEl) */
+  /** 떠 있는 버튼. 물건은 가까운 순으로 MAX_FLOATS개까지, 그 뒤에 씅질이. 바뀔 때만 쓴다(화면 위치는 registerFloatEl) */
   floats: readonly FloatAction[];
   /** 반전 연출 중: 자막 단계·건너뛰기 가능 여부(단계가 바뀔 때만 쓴다). 그동안 HUD를 숨기고 조작을 잠근다 */
   reveal: { phase: RevealPhase; canSkip: boolean } | null;

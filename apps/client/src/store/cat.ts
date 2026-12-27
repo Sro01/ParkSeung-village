@@ -71,8 +71,8 @@ const INITIAL: CatFlowState = {
 
 export const useCatStore = create<CatFlowState>()(() => ({ ...INITIAL }));
 
-// 서버가 답을 주지 않을 때(끊김 등) 메뉴가 계속 막혀 있지 않게
-const PENDING_TIMEOUT_MS = 6000;
+// 서버가 답을 주지 않을 때 메뉴가 계속 막혀 있지 않게. 씅질이가 걸어오는 시간(최대 20초)보다 길다
+const PENDING_TIMEOUT_MS = 30_000;
 // 석상 곁에 선 채로 날짜가 바뀌어도 버튼이 따라오게 다시 본다
 const DAY_CHECK_MS = 1000;
 
@@ -138,9 +138,6 @@ export function setSceneStatus(status: SceneStatus): void {
     patch.chasePatReady = false;
     if (prev.patMash?.reason === 'chase') patch.patMash = null;
   }
-  // 씅질이가 멀어지거나 북어를 요구하시거나(버튼이 "북어 드리기"로 바뀐다) 내가 얼면 메뉴를 닫는다
-  if (prev.menuOpen && (!status.nearCat || status.demandedMe || status.chased || status.frozen))
-    patch.menuOpen = false;
   // 문 앞을 떠났거나 씅질이부터 달래야 하면 집 목록·확인 창도 닫는다
   if (status.house !== prev.status.house || status.demandedMe || status.chased) closeHouseWindows();
   useCatStore.setState(patch);
@@ -206,7 +203,8 @@ export function setFloats(floats: readonly FloatSpot[]): void {
 
 function runFloat({ kind, target }: FloatAction): void {
   if (!handle || floatsCovered()) return;
-  if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
+  if (kind === 'cat') useCatStore.setState({ menuOpen: true });
+  else if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
   else handle.send('seat', { seat: target });
 }
 
@@ -265,6 +263,13 @@ export function bindCatFlow(h: RoomHandle, travelTo: (map: PortalMap) => void): 
     h.onEvent('affinityGrant', (m) => handleMessage({ type: 'affinityGrant', source: m.source })),
     h.onEvent('catEvent', (event) => handleMessage({ type: 'catEvent', event })),
     h.onEvent('toast', (toast) => handleMessage({ type: 'toast', toast })),
+    h.on('catHere', (here) => {
+      if (!here) closeCatMenu();
+    }),
+    // 끊기면 서버가 부름을 거두고 답하지 않는다
+    h.onStatus((status) => {
+      if (status !== 'connected') setPending(null);
+    }),
     useProgressStore.subscribe((now, prev) => {
       const a = now.progress;
       const b = prev.progress;
@@ -345,10 +350,15 @@ export function dismissLevelUp(): void {
   useCatStore.setState({ levelUp: null });
 }
 
-/** 행동 키(E): 큰 행동 버튼이 없으면 가장 가까운 떠 있는 버튼을 누른다 */
+/** 행동 키(E): 열린 씅질이 메뉴는 닫고, 큰 행동 버튼이 없으면 떠 있는 버튼을 누른다(곁의 씅질이, 가까운 물건 순) */
 export function pressActKey(): void {
   const { action, floats } = useSandboxHud.getState();
-  const nearest = floats[0];
+  const { menuOpen, status } = useCatStore.getState();
+  if (menuOpen) {
+    closeCatMenu();
+    return;
+  }
+  const nearest = (status.nearCat && floats.find((f) => f.kind === 'cat')) || floats[0];
   if (action || !nearest) pressSandboxAction();
   else pressFloat(nearest.key);
 }
@@ -360,9 +370,6 @@ export function pressSandboxAction(): void {
   switch (action.kind) {
     case 'minigame':
       useSessionStore.getState().startMinigame(action.minigame);
-      return;
-    case 'catMenu':
-      useCatStore.setState((s) => ({ menuOpen: !s.menuOpen }));
       return;
     case 'giveBugeo':
       chooseInteraction({ id: 'giveBugeo', kind: 'interact' });

@@ -196,18 +196,26 @@ export const EMPTY_STATUS: SceneStatus = {
   canJump: false,
 };
 
-/** 물건 위에 떠 있는 버튼 하나와 그 자리(물건 위 월드 좌표) */
+/** 물건이나 씅질이 위에 떠 있는 버튼 하나와 그 자리(월드 좌표) */
 export interface FloatSpot {
   /** 물건마다 하나(SeatSpot.owner 또는 가구 id) */
   key: string;
-  kind: SeatPose | 'switchOn' | 'switchOff';
-  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
+  kind: SeatPose | 'switchOn' | 'switchOff' | 'cat';
+  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id, 씅질이는 CAT_FLOAT */
   target: string;
   x: number;
   y: number;
   z: number;
 }
 
+/** 씅질이 머리 위 버튼의 key */
+export const CAT_FLOAT = 'cat';
+// 부르면 걸어오므로 상호작용 거리보다 멀리서도 뜬다. 떠 있던 것은 조금 더 멀어질 때까지 둔다(m)
+const CAT_FLOAT_RANGE = 10;
+const CAT_FLOAT_KEEP = 11;
+export const catFloatRange = (shown: boolean) => (shown ? CAT_FLOAT_KEEP : CAT_FLOAT_RANGE);
+
+/** 물건 위 버튼의 최대 수(씅질이 버튼은 따로) */
 export const MAX_FLOATS = 2;
 // 걷는 동안 버튼이 깜빡이지 않게: 새 자리는 손이 닿는 거리보다 이만큼 안쪽에 와야 뜨고,
 // 떠 있던 것은 다른 것이 이만큼 더 가까워야 바뀐다

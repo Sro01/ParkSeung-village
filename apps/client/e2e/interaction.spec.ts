@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { findPath } from '@psv/game-core';
-import { INTERACT_RANGE, MAPS } from '@psv/shared';
+import { MAPS } from '@psv/shared';
 import { markHintsSeen } from './helpers';
 
 // 실제 서버에 붙어 씅질이에게 걸어가 메뉴 → 북어 드리기 → 궁디팡팡 연타까지 화면 조작으로 한다.
 // 씅질이가 돌아다니므로 개발 서버의 탐침(window.__psvSandbox)으로 위치를 읽어 키보드로 따라간다.
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t19';
+// sandboxRules의 CAT_FLOAT_RANGE
+const CAT_BUTTON_RANGE = 10;
 mkdirSync(SHOTS, { recursive: true });
 // 다른 3D spec과 함께 돌면 프레임이 느려 따라가기가 오래 걸린다
 test.describe.configure({ timeout: 240_000 });
@@ -136,7 +138,7 @@ async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 
 const bugeoCount = async (page: Page) =>
   Number((await page.getByLabel(/^북어 \d+개$/).getAttribute('aria-label'))?.match(/\d+/)?.[0]);
 
-test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
+test('씅질이 머리 위 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
   browser,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
@@ -146,20 +148,17 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
   await expect(page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
   await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
   await expect.poll(() => probe(page).then((p) => p?.cat ?? null)).not.toBeNull();
-  // 씅질이가 상호작용 거리보다 넉넉히 멀면 행동 버튼에 "씅질이"가 없다(그날 자리가 스폰 곁이면 건너뛴다)
+  // 씅질이가 멀면 머리 위 버튼이 없다(그날 자리가 스폰 곁이면 건너뛴다)
+  const catButton = page.getByRole('button', { name: '씅질이', exact: true });
   const first = await probe(page);
   const gap = first?.cat ? Math.hypot(first.cat.x - first.x, first.cat.z - first.z) : 0;
-  if (gap > INTERACT_RANGE + 2) {
-    await expect(page.getByRole('button', { name: '씅질이', exact: true })).toHaveCount(0);
-  }
+  if (gap > CAT_BUTTON_RANGE + 2) await expect(catButton).toHaveCount(0);
 
-  const catButton = page.getByRole('button', { name: '씅질이', exact: true });
   const demandButton = page.getByRole('button', { name: '북어 드리기', exact: true });
   const menu = page.getByRole('dialog', { name: '씅질이 메뉴' });
   let gave = false;
-  // 씅질이가 걸어가 버리면 버튼이 사라진다: 짧게 눌러 보고 안 되면 다시 따라간다
   const quick = { timeout: 2500 };
-  for (let attempt = 0; attempt < 8 && !gave; attempt++) {
+  for (let attempt = 0; attempt < 4 && !gave; attempt++) {
     await followCat(
       page,
       async () => (await catButton.isVisible()) || (await demandButton.isVisible()),
@@ -168,57 +167,41 @@ test('씅질이 곁에서 "씅질이" 메뉴 → 1단계 상호작용만 열림 
     const ok = page.getByRole('button', { name: '좋아요' });
     if (await ok.isVisible()) await ok.tap(quick).catch(() => undefined);
     if (await catButton.isVisible()) {
+      await shot(page, 'cat-button');
       await catButton.tap(quick).catch(() => undefined);
       if (!(await menu.isVisible())) continue;
+      // 다른 곳을 누르면 닫힌다
+      await page.touchscreen.tap(420, 120);
+      await expect(menu).toBeHidden();
+      await catButton.tap(quick).catch(() => undefined);
+      if (!(await menu.isVisible())) continue;
+      // 씅질이가 걸어가도 메뉴는 열려 있다
+      await page.waitForTimeout(3000);
+      await expect(menu).toBeVisible();
       await shot(page, 'menu');
-      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있다. 그새 메뉴가 닫혔을 수 있어 열림 확인과 목록 읽기를 한 번에 한다
-      const enabled = await menu.evaluateAll(([el]) =>
-        el
-          ? Array.from(el.querySelectorAll('li button:not(:disabled)'), (b) =>
-              b.getAttribute('aria-label'),
-            )
-          : null,
-      );
-      if (!enabled) continue;
-      expect(enabled).toEqual(['북어 드리기', '궁디팡팡']);
-      // 잠긴 것은 줄에 없고 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다(다시 시도하는 바퀴에서는 이미 펼쳐져 있다)
-      const more = menu.getByRole('button', { name: '더 보기' });
-      if (await more.isVisible()) {
-        await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
-        await more.tap(quick).catch(() => undefined);
-      }
-      const lockedWalk = menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' });
-      // 씅질이가 멀어져 메뉴가 닫혔으면 다음 바퀴에서 다시 연다
-      const shown = await lockedWalk
-        .waitFor({ state: 'visible', timeout: 3000 })
-        .then(() => true)
-        .catch(() => false);
-      const locked = shown
-        ? await lockedWalk.evaluateAll(([b]) => (b ? (b as HTMLButtonElement).disabled : null))
-        : null;
-      if (locked === null) {
-        // 메뉴가 열려 있는데 항목이 없으면 실패다
-        expect(await menu.isVisible()).toBe(false);
-        continue;
-      }
-      expect(locked).toBe(true);
+      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있고, 잠긴 것은 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다
+      await expect(menu.locator('li button:not(:disabled)')).toHaveCount(2);
+      await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
+      await menu.getByRole('button', { name: '더 보기' }).tap();
+      await expect(menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' })).toBeDisabled();
       await shot(page, 'menu-more');
-      await menu
-        .getByRole('button', { name: '북어 드리기' })
-        .tap(quick)
-        .catch(() => undefined);
+      await menu.getByRole('button', { name: '북어 드리기' }).tap();
+      await expect(menu).toBeHidden();
+      await shot(page, 'cat-coming');
     } else {
-      // 마침 북어를 달라시면 버튼이 곧바로 "북어 드리기"
+      // 마침 쫓기고 있으면 큰 버튼으로 드린다
       await demandButton.tap(quick).catch(() => undefined);
     }
-    // 씅질이가 그새 멀어지면 거절(거리)되고 북어는 그대로다: 다시 따라가 시도
+    // 가만히 있으면 씅질이가 와서 받는다
     gave = await expect
-      .poll(() => bugeoCount(page), { timeout: 4000 })
+      .poll(() => bugeoCount(page), { timeout: 25_000 })
       .toBe(2)
       .then(
         () => true,
         () => false,
       );
+    const met = await probe(page);
+    if (gave && met?.cat) expect(Math.hypot(met.cat.x - met.x, met.cat.z - met.z)).toBeLessThan(2);
   }
   expect(gave).toBe(true);
   // 북어를 달라신 뒤 12초를 넘기면 쫓긴다. 그때 드린 북어는 친밀도 대신 추격을 푼다

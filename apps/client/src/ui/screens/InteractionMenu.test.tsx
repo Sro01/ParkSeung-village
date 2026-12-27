@@ -5,7 +5,7 @@ import {
   type InteractionDef,
   type PlayerProgress,
 } from '@psv/shared';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type * as catStore from '@/store/cat';
@@ -40,6 +40,35 @@ describe('InteractionMenu', () => {
     useCatStore.setState({ menuOpen: false });
     render(<InteractionMenu />);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('메뉴 밖을 누르면 닫히고, 안이나 메뉴가 띄운 친밀도 패널을 눌러서는 닫히지 않는다', async () => {
+    const pressed = vi.fn();
+    render(
+      <>
+        <InteractionMenu />
+        <p>마을</p>
+        <button onClick={pressed}>되살아난 버튼</button>
+        <button onClick={pressed}>점프</button>
+      </>,
+    );
+    const user = userEvent.setup();
+    const open = () => useCatStore.getState().menuOpen;
+    await user.click(button(/^더 보기/));
+    await user.click(button(/낯선 주민/));
+    await user.click(screen.getByText('오늘 0/60'));
+    expect(open()).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(open()).toBe(true);
+    fireEvent.pointerDown(screen.getByText('마을'));
+    expect(open()).toBe(false);
+    // 같은 손짓의 click이 손가락 밑에 새로 뜬 버튼으로 가면 버리고, 처음 누른 버튼이면 그대로 누른다
+    fireEvent.click(button(/^되살아난/), { detail: 1 });
+    expect(pressed).not.toHaveBeenCalled();
+    act(() => useCatStore.setState({ menuOpen: true }));
+    await user.click(button(/^점프/));
+    expect(open()).toBe(false);
+    expect(pressed).toHaveBeenCalledTimes(1);
   });
 
   test('1단계: 열린 북어·팡팡만 줄에 있고 잠긴 것은 "더 보기"에서 필요 단계 이름과 함께 보인다', async () => {

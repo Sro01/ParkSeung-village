@@ -1,7 +1,6 @@
 import { EVENT_MAP, MAPS } from '@psv/shared';
 import {
   BookOpen,
-  Cat,
   Coffee,
   DoorOpen,
   Fish,
@@ -58,7 +57,7 @@ import { VillageChip } from './VillagePanel';
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
  * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩과 그 아래 채팅(펴면 닫을 때까지 남는다), 오른쪽 위 미니맵.
  * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
- * 앉기·눕기·그네·켜고 끄기는 물건 위에 떠 있는 버튼(FloatActions)이 맡는다.
+ * 앉기·눕기·그네·켜고 끄기와 씅질이 메뉴는 그 위에 떠 있는 버튼(FloatActions)이 맡는다.
  * 마이룸에서는 미니맵 자리에 집 버튼이 오고, 꾸미는 동안에는 아래 스트립만 남긴다.
  * 처음 안내 말풍선은 왼쪽 위 칩 아래에 잠깐 뜬다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
@@ -269,12 +268,11 @@ function MenuDrawer() {
   );
 }
 
-const ACTION_ICONS: Record<SandboxAction['kind'], typeof Cat> = {
+const ACTION_ICONS: Record<SandboxAction['kind'], typeof Gift> = {
   minigame: Gamepad2,
   portal: DoorOpen,
   house: House,
   snowman: Paintbrush,
-  catMenu: Cat,
   giveBugeo: Fish,
   patMash: Hand,
   statue: Gift,

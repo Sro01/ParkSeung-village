@@ -250,7 +250,7 @@ describe('틱', () => {
 });
 
 describe('상호작용', () => {
-  test('단계 미달·3m 밖은 거부하고 grant가 없다', async () => {
+  test('단계 미달은 거부하고, 멀리서 부르면 걸어와 곁에 닿은 뒤에 답한다', async () => {
     const a = await join({ level: 1 });
     const room = serverRoom(a);
     const clock = fakeClock(room);
@@ -265,8 +265,38 @@ describe('상호작용', () => {
     });
     placeFar(room, a.id);
     clock.advance(2000);
-    expect(await interact(a, room, 'pat')).toMatchObject({ ok: false, reason: 'distance' });
+    const before = await send(a, room, 'interact', { interaction: 'giveBugeo' });
+    const answer = () => a.log.slice(before).find(([t]) => t === 'interactResult')?.[1];
+    clock.tick();
+    await sleep(50);
+    expect(answer()).toBeUndefined();
+    expect(room.state.cat).toMatchObject({ state: 'approach', targetId: a.id });
     expect(grants(a)).toEqual([]);
+    for (let i = 0; i < 200 && room.state.cat.state !== 'eat'; i++) clock.tick();
+    expect(await waitFor(answer)).toEqual({ interaction: 'giveBugeo', ok: true });
+    const me = room.state.players.get(a.id)!;
+    expect(Math.hypot(room.state.cat.x - me.x, room.state.cat.z - me.z)).toBeLessThan(1.5);
+    await waitFor(() => (grants(a).includes('giveBugeo') ? true : undefined));
+  });
+
+  test('먼저 부른 사람에게 가는 중에는 busy, 먼저 부른 사람이 나가면 다시 부를 수 있다', async () => {
+    const a = await join({ level: 1 });
+    const b = await join({ level: 1 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    placeFar(room, a.id);
+    placeFar(room, b.id);
+    clock.tick();
+    await send(a, room, 'interact', { interaction: 'pat' });
+    expect(await interact(b, room, 'pat')).toMatchObject({ ok: false, reason: 'busy' });
+    await a.client.leave();
+    await sleep(100);
+    clock.advance(2000);
+    const before = await send(b, room, 'interact', { interaction: 'giveBugeo' });
+    for (let i = 0; i < 200 && room.state.cat.state !== 'eat'; i++) clock.tick();
+    expect(
+      await waitFor(() => b.log.slice(before).find(([t]) => t === 'interactResult')?.[1]),
+    ).toMatchObject({ ok: true });
   });
 
   test('받아들여지면 그 주민에게만 affinityGrant', async () => {
@@ -373,6 +403,30 @@ describe('상호작용', () => {
 });
 
 describe('독점', () => {
+  test('멀리서 뽑히면 걸어온 뒤에 시작하고, 떨어진 사람은 바로 busy', async () => {
+    const a = await join({ level: 5 });
+    const b = await join({ level: 5 });
+    const room = serverRoom(a);
+    const clock = fakeClock(room);
+    placeFar(room, a.id);
+    placeFar(room, b.id);
+    clock.tick();
+    await send(a, room, 'requestExclusive', { kind: 'hold' });
+    await send(b, room, 'requestExclusive', { kind: 'hold' });
+    clock.tick();
+    const winner = room.state.cat.targetId === a.id ? a : b;
+    const loser = winner === a ? b : a;
+    expect(room.state.cat).toMatchObject({ state: 'approach', targetId: winner.id });
+    expect(await waitFor(() => messages(loser, 'interactResult')[0])).toMatchObject({
+      reason: 'busy',
+    });
+    expect(messages(winner, 'interactResult')).toEqual([]);
+    const me = room.state.players.get(winner.id)!;
+    for (let i = 0; i < 200 && me.exclusive === ''; i++) clock.tick();
+    expect(me.exclusive).toBe('hold');
+    expect(await waitFor(() => messages(winner, 'interactResult')[0])).toMatchObject({ ok: true });
+  });
+
   async function twoWalkers() {
     const a = await join({ level: 4 });
     const b = await join({ level: 4 });
@@ -753,8 +807,8 @@ describe('견고함', () => {
     const room = serverRoom(a);
     const clock = fakeClock(room);
     clock.tick();
-    placeNearCat(room, a.id);
     clock.tick();
+    placeNearCat(room, a.id);
     await interact(a, room, 'pat');
     await send(a, room, 'requestExclusive', { kind: 'walk' });
     clock.tick();
@@ -994,7 +1048,11 @@ describe('마이룸 가구를 함께 쓰기', () => {
     await sit(guest, 'furn_bed:0');
     expect(g.seat).toBe('furn_bed:0');
     Object.assign(g, { x: 8.5, z: 3 });
-    expect(await interact(guest, room, 'petHead')).toMatchObject({ reason: 'distance' });
+    clock.tick();
+    await send(guest, room, 'interact', { interaction: 'petHead' });
+    clock.tick();
+    expect(room.state.cat).toMatchObject({ targetId: guest.id });
+    expect(messages(guest, 'interactResult')).toHaveLength(1);
   });
 
   test('무릎에는 앉은 채 올리고, 자세가 안 맞는 낮잠은 일어나 바닥에서 한다', async () => {

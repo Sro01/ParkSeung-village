@@ -42,7 +42,7 @@ describe('간식 버튼', () => {
     ]);
     expect(buttons({ portal: 'parkseung', treat: 'cocoa' })).toEqual(['박승마을로', '마시기']);
     expect(buttons({ ...cat, treat: 'marshmallow' })).toEqual(['먹기', undefined]);
-    expect(buttons({ ...cat, treatSpot: 'marshmallow' })).toEqual(['씅질이', '마시멜로 굽기']);
+    expect(buttons({ ...cat, treatSpot: 'marshmallow' })).toEqual(['마시멜로 굽기', undefined]);
   });
 
   it('쫓기거나 씅질이를 데리고 있으면 받을 수 없다', () => {

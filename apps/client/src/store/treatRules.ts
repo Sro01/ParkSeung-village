@@ -35,7 +35,7 @@ export function takeTreatAction(s: SceneStatus): TreatAction | null {
   return action(s.treatSpot, 'take');
 }
 
-/** 큰 버튼이 씅질이나 포털 차지일 때 그 위에 작게 띄울 간식 버튼. 큰 버튼이 이미 간식이면 null */
+/** 큰 버튼이 북어·팡팡이나 포털 차지일 때 그 위에 작게 띄울 간식 버튼. 큰 버튼이 이미 간식이면 null */
 export function treatSideAction(s: SceneStatus, mainKind: string | undefined): TreatAction | null {
   return mainKind === 'treat' ? null : (heldTreatAction(s) ?? takeTreatAction(s));
 }

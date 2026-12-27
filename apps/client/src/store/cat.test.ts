@@ -35,6 +35,12 @@ type Listener = (payload: never) => void;
 function fakeHandle() {
   const listeners = new Map<string, Set<Listener>>();
   const sent: [string, unknown][] = [];
+  const on = (type: string, cb: Listener) => {
+    const set = listeners.get(type) ?? new Set();
+    set.add(cb);
+    listeners.set(type, set);
+    return () => set.delete(cb);
+  };
   const handle = {
     sessionId: 'me',
     map: 'parkseung',
@@ -45,17 +51,17 @@ function fakeHandle() {
       ]),
     },
     send: (type: string, payload: unknown) => sent.push([type, payload]),
-    onEvent: (type: string, cb: Listener) => {
-      const set = listeners.get(type) ?? new Set();
-      set.add(cb);
-      listeners.set(type, set);
-      return () => set.delete(cb);
-    },
+    onEvent: on,
+    on,
+    onStatus: (cb: Listener) => on('status', cb),
   } as unknown as RoomHandle;
   const emit = <K extends keyof ServerMessages>(type: K, payload: ServerMessages[K]) => {
     for (const cb of listeners.get(type) ?? []) (cb as (p: ServerMessages[K]) => void)(payload);
   };
-  return { handle, sent, emit };
+  const fire = (type: 'catHere' | 'status', value: unknown) => {
+    for (const cb of listeners.get(type) ?? []) (cb as (v: unknown) => void)(value);
+  };
+  return { handle, sent, emit, fire };
 }
 
 const EMPTY_HOUSE = useHouseStore.getState();
@@ -87,15 +93,43 @@ afterEach(() => {
 });
 
 describe('씅질이 흐름 저장소', () => {
-  test('씅질이 곁이면 행동 버튼이 "씅질이", 누르면 메뉴가 열린다', () => {
-    setSceneStatus({ ...EMPTY_STATUS, nearCat: true, entrance: 'patChallenge' });
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'catMenu', label: '씅질이' });
-    pressSandboxAction();
-    expect(useCatStore.getState().menuOpen).toBe(true);
-    // 멀어지면 메뉴가 닫히고 입구 버튼으로 돌아간다
-    setSceneStatus({ ...EMPTY_STATUS, entrance: 'patChallenge' });
-    expect(useCatStore.getState().menuOpen).toBe(false);
-    expect(useSandboxHud.getState().action?.kind).toBe('minigame');
+  const open = () => useCatStore.getState().menuOpen;
+  const CAT = { key: 'cat', kind: 'cat', target: 'cat', x: 0, y: 0, z: 0 } as const;
+
+  test('머리 위 버튼이 메뉴를 열고, 씅질이가 멀어지거나 요구하거나 쫓아와도 닫히지 않는다', () => {
+    setFloats([CAT]);
+    expect(useSandboxHud.getState().floats[0]?.label).toBe('씅질이');
+    pressFloat('cat');
+    expect(open()).toBe(true);
+    setFloats([]);
+    for (const patch of [{ nearCat: true }, {}, { demandedMe: true }, { chased: true }]) {
+      setSceneStatus({ ...EMPTY_STATUS, ...patch });
+      expect(open()).toBe(true);
+    }
+  });
+
+  test('메뉴는 고르거나 씅질이를 배웅하거나 방을 옮기면 닫힌다', () => {
+    const reopen = () => {
+      setFloats([CAT]);
+      pressFloat('cat');
+      expect(open()).toBe(true);
+    };
+    reopen();
+    chooseInteraction({ id: 'pat', kind: 'interact' });
+    expect(open()).toBe(false);
+    reopen();
+    net.fire('catHere', false);
+    expect(open()).toBe(false);
+    reopen();
+    unbind();
+    unbind = bindCatFlow(net.handle, travel);
+    expect(open()).toBe(false);
+  });
+
+  test('씅질이를 기다리다 끊기면 답을 더 기다리지 않는다', () => {
+    chooseInteraction({ id: 'pat', kind: 'interact' });
+    net.fire('status', 'reconnecting');
+    expect(useCatStore.getState().pending).toBeNull();
   });
 
   test('입구 버튼은 미니게임을 시작한다', () => {
@@ -315,11 +349,13 @@ describe('씅질이 흐름 저장소', () => {
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('E키: 큰 버튼이 있으면 그것을, 없으면 가장 가까운 떠 있는 버튼을 누른다', () => {
-    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+  test('E키: 큰 버튼, 곁의 씅질이, 가까운 물건 순으로 누르고, 열린 메뉴는 닫는다', () => {
+    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }, CAT]);
     setSceneStatus({ ...EMPTY_STATUS, nearCat: true });
     pressActKey();
-    expect(useCatStore.getState().menuOpen).toBe(true);
+    expect(open()).toBe(true);
+    pressActKey();
+    expect(open()).toBe(false);
     expect(net.sent).toEqual([]);
     setSceneStatus(EMPTY_STATUS);
     pressActKey();

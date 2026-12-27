@@ -139,7 +139,7 @@ export const clientMessageSchemas = {
     level: levelSchema,
     gender: z.enum(GENDERS).optional(),
   }),
-  /** 북어를 들었는지 바뀔 때 */
+  /** 곁에 없으면 씅질이가 걸어온 뒤에 `interactResult`로 답한다 */
   interact: z.object({ interaction: z.enum(INTERACTION_IDS) }),
   /** 궁디팡팡 연타 결과(추격 해제·요구 달래기) */
   patResult: z

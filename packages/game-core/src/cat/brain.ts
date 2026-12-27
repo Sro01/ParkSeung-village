@@ -70,6 +70,10 @@ export const CAT_TUNING = {
   caughtUpDist: 1.5,
   /** 따라가거나 다가갈 때 대상과 남기는 거리 */
   stopDist: 0.9,
+  /** 부른 주민이 이 안이면 걸어올 것 없이 곁에 있는 것으로 본다 */
+  besideDist: 1.5,
+  /** 부른 주민에게 닿아도 이만큼 멈춰 설 때까지 곁을 따라간다(걷는 사람 무릎에는 못 앉는다) */
+  calledStillMs: 300,
   homeRadius: 12,
   wanderRadius: 10,
   demandRadius: 4,
@@ -228,8 +232,13 @@ type Activity =
   | {
       kind: 'approach';
       playerId: string;
-      purpose: 'demand' | 'greet' | 'rub';
+      /** called = 상호작용하려고 부른 주민에게 */
+      purpose: 'demand' | 'greet' | 'rub' | 'called';
       until: number;
+      /** 닿으면 시작할 독점(called만) */
+      exclusive: ExclusiveKind | null;
+      /** 부른 주민 곁에 닿았다(called만) */
+      arrived: boolean;
       /** 상대가 마지막으로 멈춰 선 자리와 시각 */
       still: { at: Vec2; since: number } | null;
       /** 비비는 중에 상대가 피한 횟수 */
@@ -419,16 +428,45 @@ export class CatBrain {
 
   /** 독점 요청은 모아 두었다가 다음 tick에서 한 명만 뽑는다. 독점·추격·쿨다운 중이면 버리고 false. */
   requestExclusive(playerId: string, kind: ExclusiveKind, nowMs: number): boolean {
-    if (!this.canStartExclusive(nowMs)) return false;
+    if (!this.canStartExclusive(nowMs) || this.calledByOther(playerId)) return false;
     // 같은 틱에 두 번 보내도 추첨 가중치가 두 배가 되지 않게 마지막 요청만 남긴다
-    this.cancelRequest(playerId);
+    this.cancelRequest(playerId, nowMs);
     this.requests.push({ playerId, kind });
     return true;
   }
 
-  /** 추첨을 기다리는 독점 요청을 거둔다 */
-  cancelRequest(playerId: string): void {
+  /** 추첨을 기다리는 독점 요청을 거두고, 그 주민에게 가는 중이었으면 멈춘다 */
+  cancelRequest(playerId: string, nowMs: number): void {
     this.requests = this.requests.filter((r) => r.playerId !== playerId);
+    if (this.caller === playerId) this.toFree(nowMs);
+  }
+
+  /** 지금 불러서 가고 있는(또는 닿아서 기다리는) 주민 */
+  get caller(): string | null {
+    const a = this.activity;
+    return a.kind === 'approach' && a.purpose === 'called' ? a.playerId : null;
+  }
+
+  /** 부른 주민 곁에 닿아 멈춰 섰는지 */
+  get arrived(): boolean {
+    return this.activity.kind === 'approach' && this.activity.arrived;
+  }
+
+  get chasing(): boolean {
+    return this.activity.kind === 'chase';
+  }
+
+  /** 상호작용하려고 부른다. 다른 주민에게 매여 있거나 먼저 부른 주민에게 가는 중이면 false */
+  call(playerId: string, nowMs: number): boolean {
+    if (this.busy() || this.calledByOther(playerId) || !this.players.has(playerId)) return false;
+    this.cancelRequest(playerId, nowMs);
+    this.cancelSoft(nowMs);
+    this.startApproach(playerId, 'called', nowMs);
+    return true;
+  }
+
+  private calledByOther(playerId: string): boolean {
+    return this.caller !== null && this.caller !== playerId;
   }
 
   endExclusive(playerId: string, nowMs: number): CatEvent[] {
@@ -563,6 +601,7 @@ export class CatBrain {
     if (this.perch) this.keepSpot(this.perch, nowMs);
     this.path = [];
     this.pathGoal = null;
+    this.repathAt = 0;
     if (this.perch) return;
     if (this.walking()) this.free = { state: 'idle', until: 0, run: false };
     if (ANCHORED_STATES.has(this.state)) return;
@@ -811,20 +850,31 @@ export class CatBrain {
     });
     const winner = pickExclusiveWinner(entries, this.rand);
     const req = requests.find((r) => r.playerId === winner);
-    if (winner === null || !req) return;
+    const p = winner === null ? undefined : this.players.get(winner);
+    if (!p || !req) return;
     this.cancelSoft(nowMs);
+    if (this.beside(p.pos)) this.startExclusive(p.id, req.kind, nowMs, events);
+    else this.startApproach(p.id, 'called', nowMs, req.kind);
+  }
+
+  private startExclusive(
+    playerId: string,
+    interaction: ExclusiveKind,
+    nowMs: number,
+    events: CatEvent[],
+  ): void {
     this.leaveSpot();
     this.reaction = null;
-    this.activity = {
-      kind: 'exclusive',
-      playerId: winner,
-      interaction: req.kind,
-      startedAt: nowMs,
-    };
+    this.activity = { kind: 'exclusive', playerId, interaction, startedAt: nowMs };
     this.path = [];
     this.pathGoal = null;
     this.running = false;
-    events.push({ type: 'exclusiveStart', playerId: winner, interaction: req.kind });
+    events.push({ type: 'exclusiveStart', playerId, interaction });
+  }
+
+  /** 걸어갈 것 없이 바로 어울릴 수 있을 만큼 가까운지. 보이는 곳과 실제 위치 가운데 가까운 쪽으로 잰다 */
+  beside(at: Vec2): boolean {
+    return Math.min(dist(at, this._pos), dist(at, this.place)) <= CAT_TUNING.besideDist;
   }
 
   private updateActivity(nowMs: number, events: CatEvent[]): void {
@@ -934,20 +984,27 @@ export class CatBrain {
 
   private startApproach(
     playerId: string,
-    purpose: 'demand' | 'greet' | 'rub',
+    purpose: Extract<Activity, { kind: 'approach' }>['purpose'],
     nowMs: number,
+    exclusive: ExclusiveKind | null = null,
   ): void {
     this.leaveSpot();
+    // 가구에 갇힌 자리에서 부르면 걸어 나갈 길이 없다
+    if (purpose === 'called' && this.guest) this.leaveDeadEnd();
     this.activity = {
       kind: 'approach',
       playerId,
       purpose,
       until: nowMs + CAT_TUNING.approachTimeoutMs,
+      exclusive,
+      arrived: false,
       still: null,
       dodges: 0,
     };
     this.path = [];
     this.pathGoal = null;
+    // 앞서 가던 길의 간격 제한에 걸려 멈칫하지 않게 한다
+    this.repathAt = 0;
     this.running = false;
   }
 
@@ -1184,7 +1241,10 @@ export class CatBrain {
         if (!p) return;
         if (!a.still || dist(p.pos, a.still.at) > T.standUpDist)
           a.still = { at: { x: p.pos.x, z: p.pos.z }, since: nowMs };
-        const speed = dist(this._pos, p.pos) > T.approachRunDist ? T.runSpeed : T.walkSpeed;
+        const stroll = dist(this._pos, p.pos) > T.approachRunDist ? T.runSpeed : T.walkSpeed;
+        // 부른 사람은 기다리고 있으니 빨리 간다
+        const speed = a.purpose === 'called' ? this.pace(p.pos, T.followSpeed) : stroll;
+        a.arrived = false;
         this.pursue(p, speed, dt, nowMs);
         const goal = this.sideOf(p);
         if (dist(this._pos, goal) <= this.stopDist(p, goal) + 0.05)
@@ -1218,6 +1278,16 @@ export class CatBrain {
         this._facing = Math.atan2(at.x - this._pos.x, at.z - this._pos.z);
         this.setReaction('rub', CAT_TUNING.rubMs, a.playerId, nowMs);
         if (a.purpose === 'greet' && a.dodges === 0) events.push({ type: 'meow' });
+        return;
+      case 'called':
+        // 산책과 안기는 걷는 중에도 시작할 수 있다
+        if (a.exclusive) {
+          this.startExclusive(a.playerId, a.exclusive, nowMs, events);
+          return;
+        }
+        if (!a.still || nowMs - a.still.since < CAT_TUNING.calledStillMs) return;
+        this._facing = Math.atan2(at.x - this._pos.x, at.z - this._pos.z);
+        a.arrived = true;
         return;
     }
   }

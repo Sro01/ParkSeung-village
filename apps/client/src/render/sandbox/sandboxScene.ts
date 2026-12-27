@@ -78,9 +78,11 @@ import { createSnowPlay, type SnowPlay, type SnowSelf, type SnowStatus } from '.
 import { createSeatMotion, followSwing, seatPlace, type LabelLie, type SeatPlace } from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
+  CAT_FLOAT,
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   canStand,
+  catFloatRange,
   entranceNear,
   floatsNear,
   houseNear,
@@ -117,7 +119,7 @@ export interface SandboxHooks extends HomeEditHooks {
   pressRoll(): void;
   /** 점프 키(Space) */
   pressJump(): void;
-  /** 가까운 물건 위에 띄울 버튼(가까운 순). 내용이 바뀔 때만 불린다 */
+  /** 가까운 물건(가까운 순)과 씅질이 위에 띄울 버튼. 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
   floatEl(key: string): HTMLElement | undefined;
@@ -220,6 +222,8 @@ const AFTER_TREAT_MS = 900;
 const AIM_TURN = 0.7;
 const NO_MARKS: ReadonlySet<BodyPart> = new Set();
 const LAND_DUST = { color: 0xd9cdb4, emissive: 0x4a4438 };
+// 이름표가 차지하는 높이(기본 카메라 거리에서, m)
+const NAME_TAG_M = 0.7;
 const NO_FLOATS: readonly FloatSpot[] = [];
 
 /** 방에 들어가는 동안 미리 받아 둔다(입장 대기와 겹치게). 실패해도 씬을 만들 때 다시 받는다 */
@@ -308,7 +312,12 @@ export async function createSandbox(
   setMood(scene, mapView.mood);
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
-  const floatLayer = createFloatLayer(camera, hooks.floatEl, hooks.chatEl);
+  const floatLayer = createFloatLayer(
+    camera,
+    hooks.floatEl,
+    () => [hooks.chatEl(), ...[selfId, catHolder].map((id) => (id ? labels.tagEl(id) : null))],
+    map.snow !== undefined,
+  );
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAMERA_HEIGHT,
@@ -413,6 +422,13 @@ export async function createSandbox(
   const myJump = createJumpMotion();
   const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
   let floats = NO_FLOATS;
+  /** floats에서 씅질이 버튼을 뺀 것 */
+  let itemFloats = NO_FLOATS;
+  const catFloat: FloatSpot = { key: CAT_FLOAT, kind: 'cat', target: CAT_FLOAT, x: 0, y: 0, z: 0 };
+  const catHead = new Vector3();
+  const catHeadLie: LabelLie = { amount: 0, from: { x: 0, y: 0, z: 0 } };
+  /** 씅질이를 안거나 무릎·배에 올린 주민 */
+  let catHolder: string | null = null;
   let floatClock = FLOAT_CHECK_MS;
   const takenSeats = new Set<string>();
   let swingRiders = new Set<string>();
@@ -776,10 +792,29 @@ export async function createSandbox(
     remote.push(snap);
   };
 
+  const showFloats = (next: readonly FloatSpot[]) => {
+    const same = sameFloats(floats, next);
+    floats = next;
+    floatLayer.set(floats);
+    if (!same) hooks.setFloats(floats);
+  };
+
+  /** 씅질이 머리 위 버튼. 자리는 매 프레임 따라가고, 목록은 뜨고 질 때만 바뀐다 */
+  const sampleCatFloat = (canCall: boolean) => {
+    // 품이나 무릎에 있으면 둘을 가리지 않게 그 주민의 이름표 위에 띄운다
+    if (canCall && catHolder && labelPosition(catHolder, catHead, catHeadLie))
+      catHead.y += NAME_TAG_M;
+    else if (canCall) cat.headAt(catHead);
+    Object.assign(catFloat, { x: catHead.x, y: catHead.y, z: catHead.z });
+    const shown = floats.includes(catFloat);
+    const show = canCall && near(catFloatRange(shown));
+    if (show !== shown) showFloats(show ? [...itemFloats, catFloat] : itemFloats);
+  };
+
   /** 가까운 자리·스위치를 찾아 버튼을 띄운다. idle = 버튼을 띄울 수 있는 때 */
   const sampleFloats = (dt: number, idle: boolean, canSit: boolean) => {
     floatClock += dt;
-    let next = floats;
+    let next = itemFloats;
     if (!idle) {
       next = NO_FLOATS;
       floatClock = FLOAT_CHECK_MS;
@@ -791,13 +826,12 @@ export async function createSandbox(
       });
       if (home && catHere)
         for (const key of seatsBlockedByCat(homeLayout, catPos)) takenSeats.add(key);
-      next = floatsNear(canSit ? seats : [], homeLayout, pos, takenSeats, lightsOff, floats);
+      next = floatsNear(canSit ? seats : [], homeLayout, pos, takenSeats, lightsOff, itemFloats);
     }
-    if (next === floats) return;
-    const same = sameFloats(floats, next);
-    floats = next;
-    floatLayer.set(floats);
-    if (!same) hooks.setFloats(floats);
+    if (next === itemFloats) return;
+    itemFloats = next;
+    // 씅질이 버튼이 뒤라서 움직이지 않는 물건의 버튼이 먼저 제자리를 잡는다
+    showFloats(floats.includes(catFloat) ? [...next, catFloat] : next);
   };
 
   const kickDust = (view: ResidentView | undefined, at: Vec2) => {
@@ -1014,6 +1048,7 @@ export async function createSandbox(
     // 씅질이
     const info = catHere ? handle.state.cat : undefined;
     const cp = handle.sampleCat(now);
+    catHolder = null;
     if (info && cp) {
       catPos.x = cp.x;
       catPos.z = cp.z;
@@ -1027,6 +1062,7 @@ export async function createSandbox(
             ? me
             : avatars.get(info.targetId)
           : undefined;
+      if (target) catHolder = info.targetId;
       // 앉거나 누운 주민이 일어나면 서버 상태가 바뀌기 전이라도 바로 내려온다
       cat.attachTo(
         target && spot && (spot === 'held' || target.resting) ? target.anchor(spot) : null,
@@ -1066,6 +1102,7 @@ export async function createSandbox(
     const treat = (self?.treat ?? '') as '' | TreatKind;
     if (treat === 'marshmallow' && sample.treat !== treat) facingFire = true;
     sample.treat = treat;
+    const idle = !patting && !cutscene && !sample.frozen && !home?.editor.active;
     sample.canJump =
       self !== undefined &&
       place === null &&
@@ -1081,14 +1118,10 @@ export async function createSandbox(
     sampleFloats(
       dt,
       // 의자의 "앉기"가 불 쪽으로 뻗은 마시멜로를 가린다
-      place === null &&
-        !patting &&
-        !cutscene &&
-        !sample.frozen &&
-        !home?.editor.active &&
-        treat !== 'marshmallow',
+      place === null && idle && treat !== 'marshmallow',
       !chased && sample.exclusive === '',
     );
+    sampleCatFloat(info !== undefined && cp !== null && idle && !chased);
 
     minimapClock += dt;
     if (minimapClock >= MINIMAP_INTERVAL_MS) {

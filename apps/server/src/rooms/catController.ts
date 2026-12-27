@@ -69,8 +69,8 @@ export class CatController {
   readonly #greeted = new Set<string>();
   /** 오늘 친밀도를 받은 횟수: `${playerId}:${interaction}` */
   readonly #daily = new Map<string, number>();
-  /** 독점 요청을 접수하고 추첨 결과(다음 틱)를 기다리는 주민 */
-  readonly #awaiting = new Map<string, ExclusiveInteractionId>();
+  /** 답을 기다리는 주민: 독점 추첨(다음 틱) 전이거나 씅질이가 걸어오는 중 */
+  readonly #awaiting = new Map<string, InteractionId>();
   /** 지금 독점이 시작된 시각·종류(끝났을 때 친밀도를 줄지 정하려고) */
   #exclusiveStart: { kind: ExclusiveInteractionId; at: number } | null = null;
   readonly #guest: GuestHome | null;
@@ -102,14 +102,14 @@ export class CatController {
     const events = this.brain.tick(nowMs - this.#lastTickAt, nowMs, players);
     this.#lastTickAt = nowMs;
     this.apply(events, nowMs, null);
-    this.answerExclusiveRequests(events);
+    this.answerWaiting(events, nowMs);
     this.greetNewcomers(players);
     this.sync();
   }
 
   /**
    * interact·requestExclusive 처리. 결과는 보낸 주민에게 interactResult로 한 번 간다.
-   * 독점은 접수만 하고, 추첨이 끝난 틱에 당첨자에게 ok, 나머지에게 busy를 보낸다.
+   * 씅질이가 곁에 없으면 그 주민에게 걸어온 뒤에 답한다. 독점은 추첨부터 하고, 떨어진 사람에게는 바로 busy를 보낸다.
    */
   interact(publicId: string, interaction: InteractionId, nowMs: number): void {
     const result = this.tryInteract(publicId, interaction, nowMs);
@@ -130,9 +130,9 @@ export class CatController {
     this.sync();
   }
 
-  /** 추첨을 기다리다 얼었다. 신청한 사람에게는 다음 틱에 busy로 답한다 */
-  cancelRequest(publicId: string): void {
-    this.brain.cancelRequest(publicId);
+  /** 추첨이나 씅질이를 기다리다 얼었다. 신청한 사람에게는 다음 틱에 busy로 답한다 */
+  cancelRequest(publicId: string, nowMs: number): void {
+    this.brain.cancelRequest(publicId, nowMs);
   }
 
   ignoreDemand(publicId: string, nowMs: number): void {
@@ -153,7 +153,9 @@ export class CatController {
 
   /** 집에서 배웅: 답을 기다리는 요청에 답하고, 안겨 있거나 앉아 있던 주민을 모두 놓아 준다 */
   dismiss(nowMs: number): void {
-    this.answerExclusiveRequests([]);
+    for (const [publicId, interaction] of this.#awaiting)
+      this.#port.send(publicId, 'interactResult', { interaction, ok: false, reason: 'busy' });
+    this.#awaiting.clear();
     for (const publicId of this.#port.state.players.keys()) this.playerLeft(publicId, nowMs);
     this.brain.leaveSpot();
     this.sync();
@@ -184,7 +186,7 @@ export class CatController {
     this.brain.setDay(day);
   }
 
-  /** null이면 독점 요청이 접수돼 결과를 추첨 뒤에 보낸다 */
+  /** null이면 접수됐고, 결과는 추첨하거나 씅질이가 닿은 뒤에 보낸다 */
   private tryInteract(publicId: string, kind: InteractionId, nowMs: number): InteractResult | null {
     this.rollDay(nowMs);
     const player = this.#port.state.players.get(publicId);
@@ -197,8 +199,26 @@ export class CatController {
     if (player.level < def.minLevel) return { ok: false, reason: 'level' };
     // 추격 중엔 친밀도 획득이 멈춘다. 북어는 추격을 풀려고 드릴 수 있다.
     if (player.chased && def.needsItem !== 'bugeo') return { ok: false, reason: 'chased' };
-    if (!this.inReach(player)) return { ok: false, reason: 'distance' };
+    // 남을 쫓는 중에는 불러도 오지 않는다. 북어는 곁에 가서 드린다
+    if (this.brain.chasing) {
+      if (!this.inReach(player)) return { ok: false, reason: 'distance' };
+    } else if (!isExclusiveInteraction(kind) && !this.brain.beside(this.#port.bodyOf(player))) {
+      if (!this.brain.call(publicId, nowMs)) return { ok: false, reason: 'busy' };
+      this.#awaiting.set(publicId, kind);
+      return null;
+    }
+    return this.act(player, playerId, kind, nowMs);
+  }
 
+  /** 곁에 있는 씅질이와 어울린다(독점은 추첨에 넣는다) */
+  private act(
+    player: PlayerState,
+    playerId: string,
+    kind: InteractionId,
+    nowMs: number,
+  ): InteractResult | null {
+    const publicId = player.id;
+    const def = INTERACTIONS[kind];
     const { events, accepted } = this.brain.react(kind, publicId, nowMs);
     const mine = events.find(
       (e) => (e.type === 'bite' || e.type === 'hiss') && e.playerId === publicId,
@@ -221,16 +241,28 @@ export class CatController {
     return { ok: true };
   }
 
-  private answerExclusiveRequests(events: readonly CatEvent[]): void {
+  /** 틱이 끝난 뒤: 독점이 시작됐거나 씅질이가 닿은 사람에게 답한다. 아직 오는 중이면 더 기다리고, 못 오게 됐으면 busy */
+  private answerWaiting(events: readonly CatEvent[], nowMs: number): void {
     for (const [publicId, interaction] of this.#awaiting) {
-      const won = events.some((e) => e.type === 'exclusiveStart' && e.playerId === publicId);
-      this.#port.send(
-        publicId,
-        'interactResult',
-        won ? { interaction, ok: true } : { interaction, ok: false, reason: 'busy' },
-      );
+      const started = events.some((e) => e.type === 'exclusiveStart' && e.playerId === publicId);
+      const coming = this.brain.caller === publicId;
+      if (!started && coming && !this.brain.arrived) continue;
+      this.#awaiting.delete(publicId);
+      const result: InteractResult = started
+        ? { ok: true }
+        : coming
+          ? this.actOnArrival(publicId, interaction, nowMs)
+          : { ok: false, reason: 'busy' };
+      this.#port.send(publicId, 'interactResult', { interaction, ...result });
     }
-    this.#awaiting.clear();
+  }
+
+  private actOnArrival(publicId: string, kind: InteractionId, nowMs: number): InteractResult {
+    this.brain.cancelRequest(publicId, nowMs);
+    const player = this.#port.state.players.get(publicId);
+    const playerId = this.#port.playerIdOf(publicId);
+    const result = player && playerId !== undefined && this.act(player, playerId, kind, nowMs);
+    return result || { ok: false, reason: 'busy' };
   }
 
   private used(playerId: string, kind: InteractionId): number {
