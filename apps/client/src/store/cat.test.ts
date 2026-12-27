@@ -1,4 +1,4 @@
-import { createProgress, HOUSE_ITEM_ID, type ServerMessages } from '@psv/shared';
+import { createProgress, GROUND_SEAT, HOUSE_ITEM_ID, type ServerMessages } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
 import {
@@ -7,6 +7,7 @@ import {
   finishPatMash,
   pressActKey,
   pressSandboxAction,
+  pressSit,
   setFloats,
   setSceneStatus,
   takeCatToasts,
@@ -130,6 +131,19 @@ describe('씅질이 흐름 저장소', () => {
     chooseInteraction({ id: 'pat', kind: 'interact' });
     net.fire('status', 'reconnecting');
     expect(useCatStore.getState().pending).toBeNull();
+  });
+
+  test('앉기 버튼: 바닥에 앉고, 앉아 있으면 일어나고, 앉을 수 없는 때는 보내지 않는다', () => {
+    pressSit();
+    expect(net.sent).toEqual([]);
+    setSceneStatus({ ...EMPTY_STATUS, canSit: true });
+    pressSit();
+    setSceneStatus({ ...EMPTY_STATUS, seated: true });
+    pressSit();
+    expect(net.sent).toEqual([
+      ['seat', { seat: GROUND_SEAT }],
+      ['seat', { seat: null }],
+    ]);
   });
 
   test('입구 버튼은 미니게임을 시작한다', () => {

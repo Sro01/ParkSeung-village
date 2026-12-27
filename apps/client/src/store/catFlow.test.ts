@@ -183,6 +183,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   snowman: null,
   treatSpot: null,
   treat: '',
+  canSit: true,
   canJump: true,
   ...patch,
 });

@@ -3,6 +3,7 @@ import type { Room as ClientRoom } from '@colyseus/sdk';
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import { mapSeats } from '@psv/game-core';
 import {
+  GROUND_SEAT,
   CHASE_SPEED_FACTOR,
   createProgress,
   DEFAULT_HOME_STYLE,
@@ -418,6 +419,33 @@ describe('벤치·그네에 앉기', () => {
     await sleep(100);
     await send(a, 'seat', { seat: two.key });
     expect(pa.seat).toBe(two.key);
+  });
+
+  test('바닥에는 어디서나 여럿이 앉고, 움직이거나 null이면 일어나고, 쫓기거나 얼면 못 앉는다', async () => {
+    const a = await join();
+    const b = await join();
+    const room = serverRoom(a);
+    let now = Date.now();
+    room.now = () => now;
+    room.autoTick = false;
+    const send = async (c: Client, type: string, message: unknown) => {
+      now += 1000;
+      c.send(type, message);
+      await room.waitForMessage(type);
+    };
+    const [pa, pb] = [a, b].map((c) => room.state.players.get(c.sessionId)!);
+    if (!pa || !pb) throw new Error('주민이 없다');
+    await send(a, 'seat', { seat: GROUND_SEAT });
+    await send(b, 'seat', { seat: GROUND_SEAT });
+    expect([pa.seat, pb.seat]).toEqual([GROUND_SEAT, GROUND_SEAT]);
+    await send(a, 'move', { x: pa.x, z: pa.z, ry: 0 });
+    await send(b, 'seat', { seat: null });
+    expect([pa.seat, pb.seat]).toEqual(['', '']);
+    pa.chased = true;
+    pb.frozen = true;
+    await send(a, 'seat', { seat: GROUND_SEAT });
+    await send(b, 'seat', { seat: GROUND_SEAT });
+    expect([pa.seat, pb.seat]).toEqual(['', '']);
   });
 });
 

@@ -476,6 +476,13 @@ export class CatBrain {
     return this.flush([{ type: 'exclusiveEnd', playerId, reason: 'ended' }]);
   }
 
+  /** 그 주민이 일어났다: 무릎이나 배 위에 있었으면 곁으로 내려선다 */
+  standUp(playerId: string, nowMs: number): void {
+    if (this.seatedWith() !== playerId) return;
+    this.dropReaction();
+    this.toFree(nowMs);
+  }
+
   playerLeft(playerId: string, nowMs: number): CatEvent[] {
     this.players.delete(playerId);
     return this.flush(this.release(playerId, nowMs));

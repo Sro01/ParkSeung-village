@@ -108,6 +108,9 @@ export const MAP_COORD_MAX = Math.max(
 const TAU = Math.PI * 2;
 const coord = z.number().min(0).max(MAP_COORD_MAX);
 
+/** 가구나 소품이 아니라 서 있던 바닥에 앉는 자리. 몇 명이든 저마다 제자리에 앉는다 */
+export const GROUND_SEAT = 'ground';
+
 /** 클라→서버 메시지. 모양이 틀린 메시지는 서버가 조용히 버린다. */
 export const clientMessageSchemas = {
   /** ry는 ±2π 안만 받고 [-π, π]로 접는다(float32 동기화에서 ±Infinity가 되는 값을 막는다) */
@@ -158,7 +161,7 @@ export const clientMessageSchemas = {
   ignoreDemand: noBody,
   /** 마이룸 주인만: 가구 배치 전체와 벽지·바닥·액자. 서버가 배치 규칙으로 거른 뒤 함께 있는 모두에게 보인다 */
   homeLayout: z.object({ layout: homeLayoutSchema, style: homeStyleSchema }),
-  /** 앉거나 눕거나 그네를 타는 자리(game-core SeatSpot.key). null이면 일어난다 */
+  /** 앉거나 눕거나 그네를 타는 자리(game-core SeatSpot.key 또는 GROUND_SEAT). null이면 일어난다 */
   seat: z.object({ seat: z.string().max(40).nullable() }),
   /** 마이룸의 누구나: 불·가전 켜고 끄기. id는 switchable 가구 또는 ROOM_LIGHT_ID */
   switchLight: z.object({ id: z.string().max(32), on: z.boolean() }),

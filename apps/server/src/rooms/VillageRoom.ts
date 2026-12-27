@@ -15,6 +15,7 @@ import {
   exposedParts,
   FRIEND_CAPACITY,
   furnitureDef,
+  GROUND_SEAT,
   HOME_CAPACITY,
   HOUSE_RADIUS,
   EVENT_MAP,
@@ -437,9 +438,11 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.handle('homeLayout', (_client, member, _player, msg) => {
       if (this.isHomeOwner(member)) this.setHomeLayout(msg.layout, msg.style);
     });
-    this.handle('seat', (client, _member, player, msg) => {
-      if (msg.seat === null) this.setSeat(player, '');
-      else if (this.canSit(client.sessionId, player, msg.seat)) this.setSeat(player, msg.seat);
+    this.handle('seat', (client, _member, player, msg, now) => {
+      if (msg.seat === null) {
+        this.setSeat(player, '');
+        this.cat.stoodUp(client.sessionId, now);
+      } else if (this.canSit(client.sessionId, player, msg.seat)) this.setSeat(player, msg.seat);
     });
     this.handle('jump', (client, member, player, _msg, now) => {
       if (now - member.jumpedAt < JUMP_MS - JUMP_JITTER_MS || !this.canJump(player)) return;
@@ -542,10 +545,13 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
 
   /** 앉아 있거나(맨바닥에서 씅질이를 앉힌 것 포함) 씅질이를 안거나 산책시키는 중인지 */
   private isSettled(player: PlayerState): boolean {
-    const { cat } = this.state;
-    const underCat =
-      cat.targetId === player.id && (cat.state === 'lapSit' || cat.state === 'bellyNap');
-    return player.seat !== '' || player.exclusive !== '' || underCat;
+    return player.seat !== '' || player.exclusive !== '' || this.isUnderCat(player);
+  }
+
+  /** 씅질이가 무릎이나 배 위에 올라와 있다 */
+  private isUnderCat({ id }: PlayerState): boolean {
+    const { targetId, state } = this.state.cat;
+    return targetId === id && (state === 'lapSit' || state === 'bellyNap');
   }
 
   private canJump(player: PlayerState): boolean {
@@ -646,8 +652,10 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
 
   /** 손이 닿는 빈자리이고 씅질이와 겹치지 않는지. 안거나 산책하거나 쫓기는 중에는 못 앉는다 */
   private canSit(publicId: string, player: PlayerState, key: string): boolean {
+    if (player.exclusive !== '' || player.chased || player.frozen) return false;
+    if (key === GROUND_SEAT) return !this.isUnderCat(player);
     const seat = seatByKey(this.#seats, key);
-    if (!seat || player.exclusive !== '' || player.chased || player.frozen) return false;
+    if (!seat) return false;
     if (seatDistance(seat, player) > SEAT_REACH_M + REACH_SLACK) return false;
     for (const [other, p] of this.state.players)
       if (other !== publicId && p.seat === key) return false;
@@ -848,8 +856,8 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
         if (keep.length === 0) this.treats.stow(player.id);
         // 쫓기거나 씅질이를 데려가거나 무릎에 앉히는 때라 눈덩이도 놓친다
         this.snow?.stopRolling(player);
-        const seat = this.seatOf(player);
-        if (seat && !keep.includes(seat.pose)) this.setSeat(player, '');
+        const pose = player.seat === GROUND_SEAT ? 'sit' : this.seatOf(player)?.pose;
+        if (pose && !keep.includes(pose)) this.setSeat(player, '');
       },
       send: <K extends keyof ServerMessages>(
         publicId: string,

@@ -139,6 +139,12 @@ export class CatController {
     this.brain.ignoreDemand(publicId, nowMs);
   }
 
+  /** 주민이 제자리에서 일어났다(움직이지 않아 거리로는 알 수 없다) */
+  stoodUp(publicId: string, nowMs: number): void {
+    this.brain.standUp(publicId, nowMs);
+    this.sync();
+  }
+
   /** 퇴장·연결 끊김(재접속 유예 전): 독점·추격을 바로 푼다 */
   playerLeft(publicId: string, nowMs: number): void {
     this.#awaiting.delete(publicId);

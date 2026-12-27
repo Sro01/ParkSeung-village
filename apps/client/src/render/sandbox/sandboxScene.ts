@@ -19,6 +19,7 @@ import {
 } from '@psv/game-core';
 import {
   EMOTES,
+  GROUND_SEAT,
   INTERACT_RANGE,
   MAPS,
   PRESET_PHRASES,
@@ -75,7 +76,14 @@ import { createJumpMotion } from './jumpMotion';
 import { createPerchHop } from './perchHop';
 import { createSnowPuffs } from './snow/snowPuffs';
 import { createSnowPlay, type SnowPlay, type SnowSelf, type SnowStatus } from './snow/snowPlay';
-import { createSeatMotion, followSwing, seatPlace, type LabelLie, type SeatPlace } from './seating';
+import {
+  createSeatMotion,
+  followSwing,
+  seatPlace,
+  sitOnGround,
+  type LabelLie,
+  type SeatPlace,
+} from './seating';
 import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './revealCutscene';
 import {
   CAT_FLOAT,
@@ -119,6 +127,8 @@ export interface SandboxHooks extends HomeEditHooks {
   pressRoll(): void;
   /** 점프 키(Space) */
   pressJump(): void;
+  /** 앉기 키(C) */
+  pressSit(): void;
   /** 가까운 물건(가까운 순)과 씅질이 위에 띄울 버튼. 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
@@ -364,6 +374,19 @@ export async function createSandbox(
       place = spot && seatPlace(spot, sitUp);
       cache.set(key, place);
     }
+    return place;
+  };
+  // 바닥에 앉은 주민의 자리(세션 id마다)
+  const groundPlaces = new Map<string, SeatPlace>();
+  const groundPlace = (id: string, at: Vec2 & { ry: number }): SeatPlace => {
+    const place = sitOnGround(groundPlaces.get(id), {
+      x: at.x,
+      y: groundHeight(map, at),
+      z: at.z,
+      ry: at.ry,
+      tilt: 0,
+    });
+    groundPlaces.set(id, place);
     return place;
   };
   const home = loadedHome && {
@@ -646,6 +669,7 @@ export async function createSandbox(
     handle.on('playerChange', upsertPlayer),
     handle.on('playerRemove', (id) => {
       players.delete(id);
+      groundPlaces.delete(id);
       remoteMarks.delete(id);
       labels.remove(id);
     }),
@@ -716,6 +740,9 @@ export async function createSandbox(
     }),
     input.on('jump', () => {
       if (hooks.isActive()) hooks.pressJump();
+    }),
+    input.on('sit', () => {
+      if (hooks.isActive()) hooks.pressSit();
     }),
     input.on('throw', () => {
       if (hooks.isActive()) hooks.pressThrow();
@@ -788,7 +815,8 @@ export async function createSandbox(
     snap.ry = p.ry;
     snap.rest = restOf(id);
     snap.pushing = (handle.state.players.get(id)?.roll ?? 0) > 0;
-    snap.place = placeOf(handle.state.players.get(id)?.seat, snap.rest);
+    const seat = handle.state.players.get(id)?.seat;
+    snap.place = seat === GROUND_SEAT ? groundPlace(id, snap) : placeOf(seat, snap.rest);
     remote.push(snap);
   };
 
@@ -893,7 +921,15 @@ export async function createSandbox(
     const chased = self?.chased ?? false;
     updateSwings(dt);
     // 안기·산책이 시작되면 서버가 일으킨 것이 오기 전이라도 선다
-    let place = self?.exclusive ? null : placeOf(handle.mySeat, restOf(selfId));
+    const mySeat = handle.mySeat;
+    let place: SeatPlace | null;
+    if (selfId && mySeat === GROUND_SEAT) {
+      stand.x = pos.x;
+      stand.z = pos.z;
+      stand.ry = ry;
+      place = groundPlace(selfId, stand);
+    } else place = placeOf(mySeat, restOf(selfId));
+    if (self?.exclusive) place = null;
 
     // 내 이동: 입력 → 카메라 기준 방향 → 충돌(벽 따라 미끄러짐)
     const delta = input.cameraDelta;
@@ -1094,7 +1130,7 @@ export async function createSandbox(
     sample.chased = chased;
     sample.exclusive = exclusiveOf(self?.exclusive);
     sample.mood = info?.mood ?? 'normal';
-    sample.seated = place !== null;
+    sample.seated = place !== null || restOf(selfId) !== null;
     sample.frozen = snow?.frozen ?? false;
     sample.snowman = snow?.snowman ?? null;
     // 눈덩이를 굴리는 동안에는 서버가 간식을 주지 않는다
@@ -1103,6 +1139,14 @@ export async function createSandbox(
     if (treat === 'marshmallow' && sample.treat !== treat) facingFire = true;
     sample.treat = treat;
     const idle = !patting && !cutscene && !sample.frozen && !home?.editor.active;
+    sample.canSit =
+      self !== undefined &&
+      idle &&
+      place === null &&
+      restOf(selfId) === null &&
+      sample.exclusive === '' &&
+      !chased &&
+      treat !== 'marshmallow';
     sample.canJump =
       self !== undefined &&
       place === null &&

@@ -9,6 +9,7 @@ import {
   DEFAULT_OUTFIT,
   EXCLUSIVE_COOLDOWN_MS,
   EXCLUSIVE_MAX_MS,
+  GROUND_SEAT,
   isWalkable,
   MAPS,
   PLAYER_WALK_SPEED,
@@ -1102,6 +1103,27 @@ describe('마이룸 가구를 함께 쓰기', () => {
     expect(room.state.cat).toMatchObject({ state: 'held', spot: '', x: 8.5, z: 3 });
     await sit(guest, 'furn_sofa:0');
     expect(g.seat).toBe('');
+  });
+
+  test('바닥에 앉은 사람의 무릎에도 올라오고, 낮잠은 일어나 눕고, 그동안은 바닥에 못 앉는다', async () => {
+    const { guest, room, clock, g, sit, catTo } = await home(sofa);
+    catTo('furn_sofa:1');
+    Object.assign(g, { x: 8.5, z: 3 });
+    clock.tick();
+    await sit(guest, GROUND_SEAT);
+    expect(g.seat).toBe(GROUND_SEAT);
+    await send(guest, room, 'interact', { interaction: 'lapSit' });
+    for (let i = 0; i < 50 && room.state.cat.state !== 'lapSit'; i++) clock.tick();
+    expect(room.state.cat).toMatchObject({ state: 'lapSit', targetId: guest.id });
+    expect(g.seat).toBe(GROUND_SEAT);
+    expect(await interact(guest, room, 'napTogether')).toMatchObject({ ok: true });
+    expect(g.seat).toBe('');
+    await sit(guest, GROUND_SEAT);
+    expect(g.seat).toBe('');
+    // 제자리에서 일어나도 씅질이가 내려온다
+    expect(room.state.cat.state).toBe('bellyNap');
+    await sit(guest, null);
+    expect(room.state.cat).toMatchObject({ state: 'idle', targetId: '' });
   });
 
   test('배치가 바뀌거나 배웅하면 씅질이 자리가, 끊기거나 나가면 사람 자리가 빈다', async () => {

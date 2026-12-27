@@ -20,6 +20,7 @@ import {
   closeCatMenu,
   floatsCovered,
   pressActKey,
+  pressSit,
   setFloats,
   setSceneStatus,
   showToast,
@@ -144,6 +145,7 @@ function openSandbox(h: RoomHandle): void {
           if (!floatsCovered()) pressRollSnow();
         },
         pressJump,
+        pressSit,
         setFloats,
         floatEl,
         chatEl,

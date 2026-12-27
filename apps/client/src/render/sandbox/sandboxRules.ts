@@ -164,7 +164,7 @@ export interface SceneStatus {
   chased: boolean;
   exclusive: '' | ExclusiveInteractionId;
   mood: CatMood;
-  /** 가구·벤치·그네에 앉거나 누워 있다 */
+  /** 바닥·가구·벤치·그네에 앉거나 누워 있다(씅질이를 무릎·배에 올린 것 포함) */
   seated: boolean;
   /** 눈덩이를 맞고 얼어 있다. 녹을 때까지 아무것도 못 한다(서버도 거절한다) */
   frozen: boolean;
@@ -174,6 +174,8 @@ export interface SceneStatus {
   treatSpot: TreatKind | null;
   /** 손에 든 간식 */
   treat: '' | TreatKind;
+  /** 지금 바닥에 앉아도 된다 */
+  canSit: boolean;
   /** 지금 뛰어도 된다(앉거나 얼거나 손에 든 것이 있거나 연출 중이면 아니다). 공중인지는 보지 않는다 */
   canJump: boolean;
 }
@@ -193,6 +195,7 @@ export const EMPTY_STATUS: SceneStatus = {
   snowman: null,
   treatSpot: null,
   treat: '',
+  canSit: false,
   canJump: false,
 };
 

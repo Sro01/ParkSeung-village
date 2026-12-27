@@ -1,5 +1,11 @@
 import { buyBugeo, canClaimStatue, claimStatue } from '@psv/game-core';
-import { isExclusiveInteraction, MAPS, type InteractionId, type PortalMap } from '@psv/shared';
+import {
+  GROUND_SEAT,
+  isExclusiveInteraction,
+  MAPS,
+  type InteractionId,
+  type PortalMap,
+} from '@psv/shared';
 import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { purr } from '@/audio/audio';
@@ -206,6 +212,14 @@ function runFloat({ kind, target }: FloatAction): void {
   if (kind === 'cat') useCatStore.setState({ menuOpen: true });
   else if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
   else handle.send('seat', { seat: target });
+}
+
+/** 앉기 버튼·키(C): 서 있던 바닥에 앉고, 앉아 있으면 어디서든 일어난다 */
+export function pressSit(): void {
+  const { canSit, seated } = useCatStore.getState().status;
+  if (!handle || floatsCovered()) return;
+  if (seated) handle.send('seat', { seat: null });
+  else if (canSit) handle.send('seat', { seat: GROUND_SEAT });
 }
 
 function handleMessage(msg: CatMessage): void {

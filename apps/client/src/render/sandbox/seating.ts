@@ -20,7 +20,7 @@ interface Placing extends Point {
 export interface SeatPlace extends Placing {
   activity: SeatActivity;
   /** 흔들리지 않은 자리. 카메라는 그네를 따라 흔들리지 않게 이곳을 본다 */
-  still: Readonly<Point>;
+  readonly still: Point;
 }
 
 // 이보다 낮으면 무릎을 굽힐 때 발이 바닥을 뚫는다
@@ -57,6 +57,18 @@ export function seatPlace(spot: SeatSpot, sitUp = false): SeatPlace {
     z: spot.z + Math.cos(spot.ry) * forward,
   };
   return { ...still, ry: spot.ry, tilt: 0, activity, still };
+}
+
+/** 서 있는 바닥에 그대로 앉는다. 주민마다 하나를 두고 고쳐 쓴다 */
+export function sitOnGround(place: SeatPlace | undefined, at: Placing): SeatPlace {
+  const y = at.y - PLACING.floorSeat.sink;
+  if (!place) return { ...at, y, tilt: 0, activity: 'floorSeat', still: { x: at.x, y, z: at.z } };
+  const { still } = place;
+  still.x = place.x = at.x;
+  still.y = place.y = y;
+  still.z = place.z = at.z;
+  place.ry = at.ry;
+  return place;
 }
 
 /** 그네에 탄 몸을 지금 흔들린 앉는 면에 붙인다 */

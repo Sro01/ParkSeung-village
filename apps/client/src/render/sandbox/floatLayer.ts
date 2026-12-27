@@ -86,6 +86,13 @@ function readArea(width: number, height: number, snowy: boolean): { area: Box; b
       { x0: x1 - TOP_RIGHT.w, y0: 0, x1: width, y1: top + TOP_RIGHT.h },
       { x0: x1 - px('--touch'), y0: 0, x1: width, y1: top + px('--view-top') + px('--touch') },
       { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
+      // 점프·앉기 버튼 줄
+      {
+        x0: x1 - px('--sit-right') - px('--jump'),
+        y0: y1 - px('--jump-lift') - px('--jump'),
+        x1: width,
+        y1: height,
+      },
       ...(snowy
         ? [
             {

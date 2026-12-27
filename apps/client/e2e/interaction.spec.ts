@@ -19,6 +19,7 @@ interface Probe {
   z: number;
   ry: number;
   cat: { x: number; z: number; state: string } | null;
+  seat: string | null;
 }
 
 const probe = (page: Page) =>
@@ -138,7 +139,7 @@ async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 
 const bugeoCount = async (page: Page) =>
   Number((await page.getByLabel(/^북어 \d+개$/).getAttribute('aria-label'))?.match(/\d+/)?.[0]);
 
-test('씅질이 머리 위 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
+test('바닥에 앉기 → 씅질이 머리 위 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
   browser,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
@@ -153,6 +154,15 @@ test('씅질이 머리 위 버튼으로 메뉴 → 1단계 상호작용만 열�
   const first = await probe(page);
   const gap = first?.cat ? Math.hypot(first.cat.x - first.x, first.cat.z - first.z) : 0;
   if (gap > CAT_BUTTON_RANGE + 2) await expect(catButton).toHaveCount(0);
+
+  // 아무 데서나 앉았다 일어난다
+  const mySeat = () => probe(page).then((p) => p?.seat ?? null);
+  await page.getByRole('button', { name: '바닥에 앉기' }).tap();
+  await expect.poll(mySeat).toBe('ground');
+  await page.waitForTimeout(600);
+  await shot(page, 'sit-ground');
+  await page.getByRole('button', { name: '일어나기' }).tap();
+  await expect.poll(mySeat).toBeNull();
 
   const demandButton = page.getByRole('button', { name: '북어 드리기', exact: true });
   const menu = page.getByRole('dialog', { name: '씅질이 메뉴' });
