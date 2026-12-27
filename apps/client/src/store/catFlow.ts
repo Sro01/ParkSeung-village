@@ -79,7 +79,7 @@ export interface MenuItem {
   needsItem: InteractionDef['needsItem'];
 }
 
-/** 정의 목록을 그대로 돌며 항목을 만든다(정의를 더하면 메뉴에 자동으로 나온다) */
+/** 정의 목록을 그대로 돌며 항목을 만든다(정의를 더하면 메뉴에 자동으로 나온다). "그만하기"만 맨 앞으로 온다 */
 export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContext): MenuItem[] {
   const { progress: p, chased, myExclusive, pending } = ctx;
   const level = levelForPoints(p.affinityPoints).level;
@@ -116,7 +116,8 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
       needsItem: def.needsItem,
     });
   }
-  return items;
+  // 줄을 밀지 않아도 바로 내려놓을 수 있게
+  return items.sort((a, b) => Number(b.kind === 'end') - Number(a.kind === 'end'));
 }
 
 // ---- 큰 행동 버튼 ----

@@ -130,7 +130,7 @@ describe('interactionMenu', () => {
     expect(item(chased, 'giveBugeo')).toMatchObject({ gain: 0, note: null });
   });
 
-  it('내가 데려간 독점은 "그만하기"로 바뀐다', () => {
+  it('내가 데려간 독점은 "그만하기"로 바뀌어 맨 앞에 온다', () => {
     const items = interactionMenu(
       DEFS,
       menuCtx({ progress: progress({ affinityPoints: 400 }), myExclusive: 'walk' }),
@@ -140,6 +140,10 @@ describe('interactionMenu', () => {
       kind: 'end',
       label: '산책 그만하기',
     });
+    expect(items.map((i) => i.id)).toEqual([
+      'walk',
+      ...DEFS.map((d) => d.id).filter((id) => id !== 'walk'),
+    ]);
     expect(item(items, 'hold').kind).toBe('request');
     expect(item(items, 'pat').kind).toBe('interact');
   });
