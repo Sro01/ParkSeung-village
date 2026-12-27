@@ -100,7 +100,7 @@ const MIN_TIME_SCALE = 0.6;
 const MAX_TIME_SCALE = 1.8;
 const ONCE_CLIPS: ReadonlySet<ResidentClip> = new Set(['give', 'pat', 'pet', 'wave', 'bitten']);
 // 반복 클립을 이모트로 쓸 때 유지 시간
-const HOLD_MS: Partial<Record<ResidentClip, number>> = { sit: 4000, cheer: 2000 };
+const HOLD_MS: Partial<Record<ResidentClip, number>> = { cheer: 2000 };
 const FLOOR_CLIPS: ReadonlySet<ResidentClip> = new Set(['sit', 'chair', 'swing', 'pat', 'pet']);
 const REST_CLIPS: Readonly<Record<RestKind, ResidentClip>> = { lapSit: 'sit', bellyNap: 'lie' };
 /** 움직이기 전까지 이어지는 자세 */
@@ -693,8 +693,8 @@ export async function createResidentView(
       if (!overlay) switchTo(base.clip, base.timeScale, false);
     },
     play(clip, opts = {}) {
-      // 앉아 있을 때 앉는 이모트나 누워서 하는 동작은 몸이 꼬인다
-      if (resting && (base.clip === 'lie' || clip === 'sit')) return;
+      // 누워서 하는 동작은 몸이 꼬인다
+      if (resting && base.clip === 'lie') return;
       const clipLen = (clips.get(clip)?.duration ?? 1) * 1000;
       const ts = opts.timeScale ?? 1;
       const once = ONCE_CLIPS.has(clip);

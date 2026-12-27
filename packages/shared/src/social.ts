@@ -21,7 +21,7 @@ export const PRESET_PHRASES: readonly PresetPhrase[] = [
   { id: 'bye', text: '잘 가~' },
 ];
 
-export type EmoteClip = 'wave' | 'sit' | 'cheer' | 'pat';
+export type EmoteClip = 'wave' | 'cheer' | 'pat';
 
 export interface EmoteDef {
   id: string;
@@ -37,7 +37,6 @@ export const EMOTES: readonly EmoteDef[] = [
   { id: 'meow', glyph: '애옹' },
   { id: 'sleepy', glyph: '💤' },
   { id: 'wave', glyph: '👋', clip: 'wave' },
-  { id: 'sit', glyph: '🪑', clip: 'sit' },
   { id: 'cheer', glyph: '🎉', clip: 'cheer' },
   { id: 'pangpang', glyph: '🍑', clip: 'pat' },
 ];
