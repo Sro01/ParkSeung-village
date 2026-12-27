@@ -210,8 +210,10 @@ test('바닥에 앉기 → 씅질이 머리 위 버튼으로 메뉴 → 1단계 
         () => true,
         () => false,
       );
-    const met = await probe(page);
-    if (gave && met?.cat) expect(Math.hypot(met.cat.x - met.x, met.cat.z - met.z)).toBeLessThan(2);
+    // 상태는 바로 오고 위치는 보간돼 조금 늦게 닿는다
+    const catGap = () =>
+      probe(page).then((p) => (p?.cat ? Math.hypot(p.cat.x - p.x, p.cat.z - p.z) : Infinity));
+    if (gave) await expect.poll(catGap, { timeout: 1500, intervals: [50] }).toBeLessThan(1.6);
   }
   expect(gave).toBe(true);
   // 북어를 달라신 뒤 12초를 넘기면 쫓긴다. 그때 드린 북어는 친밀도 대신 추격을 푼다
