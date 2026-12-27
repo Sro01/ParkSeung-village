@@ -1,5 +1,5 @@
 import { applyAffinity, findPath, isPlausibleScore } from '@psv/game-core';
-import { MAPS, PLAYER_WALK_SPEED, createProgress, type Vec2 } from '@psv/shared';
+import { MAPS, createProgress, type Vec2 } from '@psv/shared';
 import { Group, Scene, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActionStream, type ActionStream } from '@/input/actions';
@@ -29,6 +29,7 @@ import {
   pickHideSpot,
   pushRecent,
   seekSeconds,
+  FIND_WALK_SPEED,
 } from './rules';
 
 vi.mock('@/render/assets', () => ({
@@ -306,7 +307,7 @@ describe('2초 하한: 정직하게 2초 안에 찾을 수 없어야 한다', ()
         len += dist(prev, p);
         prev = p;
       }
-      expect((len - FIND_RADIUS) / PLAYER_WALK_SPEED).toBeGreaterThanOrEqual(MARGIN_SEC);
+      expect((len - FIND_RADIUS) / FIND_WALK_SPEED).toBeGreaterThanOrEqual(MARGIN_SEC);
     },
   );
 });

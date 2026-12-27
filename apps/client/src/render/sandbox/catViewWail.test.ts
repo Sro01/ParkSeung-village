@@ -45,7 +45,7 @@ it('추격 중 다리는 이동 속도에 맞춰 빨라져도 우는 입은 원�
   };
   expect(cycles(samples.Jaw!)).toBeGreaterThanOrEqual(5);
   expect(cycles(samples.Jaw!)).toBeLessThanOrEqual(7);
-  expect(cycles(samples.FrontUpperL!)).toBeGreaterThanOrEqual(11);
+  expect(cycles(samples.FrontUpperL!)).toBeGreaterThanOrEqual(9);
 
   // 추격이 끝나면 머리도 다음 동작으로 넘어간다(입을 다문다)
   cat.setState('idle');

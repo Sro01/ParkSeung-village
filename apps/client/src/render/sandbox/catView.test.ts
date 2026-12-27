@@ -60,7 +60,7 @@ describe('catClipFor', () => {
   });
 
   it('속도 추정이 ±30% 흔들려도 걷는 속도·추격 속도에서는 클립이 바뀌지 않는다', () => {
-    const steady = (state: 'wander' | 'chase', base: number) => {
+    const steady = (state: 'wander' | 'chase' | 'follow', base: number) => {
       let clip = catClipFor(state, base).clip;
       const seen = new Set([clip]);
       for (let i = 0; i < 200; i++) {
@@ -73,6 +73,7 @@ describe('catClipFor', () => {
     expect(steady('wander', CAT_TUNING.walkSpeed)).toEqual(['walk']);
     expect(steady('chase', CAT_TUNING.chaseSpeed)).toEqual(['wailFollow']);
     expect(steady('chase', CAT_TUNING.runSpeed)).toEqual(['run']);
+    expect(steady('follow', CAT_TUNING.followSpeed)).toEqual(['run']);
   });
 
   it('기준 근처에서는 지금 걸음을 유지한다', () => {

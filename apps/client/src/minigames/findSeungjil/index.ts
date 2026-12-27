@@ -1,5 +1,5 @@
 import { applyAffinity } from '@psv/game-core';
-import { DEFAULT_OUTFIT, MAPS, PLAYER_WALK_SPEED, type Vec2 } from '@psv/shared';
+import { DEFAULT_OUTFIT, MAPS, type Vec2 } from '@psv/shared';
 import {
   AnimationMixer,
   Group,
@@ -42,6 +42,7 @@ import {
   type FindEvent,
   type FindPhase,
   type FindRules,
+  FIND_WALK_SPEED,
 } from './rules';
 
 const map = MAPS.parkseung;
@@ -174,7 +175,7 @@ export function createFindSeungjil(opts: FindSeungjilOptions = {}): FindSeungjil
   };
 
   const moveMe = (dtMs: number, dir: Vec2) => {
-    stepPlayer(map, pos, dir, PLAYER_WALK_SPEED, dtMs, next);
+    stepPlayer(map, pos, dir, FIND_WALK_SPEED, dtMs, next);
     const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
     if (moved > 1e-4) {
       const target = Math.atan2(dir.x, dir.z);

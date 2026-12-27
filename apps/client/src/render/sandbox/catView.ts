@@ -90,6 +90,8 @@ const MOVING_SPEED = 0.15;
 const RUN_FROM = (CAT_TUNING.walkSpeed + CAT_TUNING.runSpeed) / 2;
 // 추격은 우다다일 때만 run, 그 아래(추격 기본 속도)는 울며 따라오기
 const CHASE_RUN_FROM = (CAT_TUNING.chaseSpeed + CAT_TUNING.runSpeed) / 2;
+// 주민을 따라올 때는 기본 속도에서 이미 run(followWalk는 이 속도에서 발이 미끄러진다)
+const FOLLOW_RUN_FROM = CAT_TUNING.followSpeed * 0.7;
 // 한 번 바뀐 걸음은 기준의 이 비율을 넘게 벗어나야 되돌아간다(기준 근처에서 왔다 갔다 하지 않게)
 const GAIT_HOLD = 0.2;
 const MOVING_CLIPS: ReadonlySet<CatClip> = new Set(['walk', 'followWalk', 'wailFollow', 'run']);
@@ -148,7 +150,7 @@ export function catClipFor(
       return moving ? gait('wailFollow', speed) : { clip: 'meow', loop: true, timeScale: 1 };
     case 'follow':
       if (!moving) return { clip: 'idle', loop: true, timeScale: 1 };
-      return runs(RUN_FROM) ? gait('run', speed) : gait('followWalk', speed);
+      return runs(FOLLOW_RUN_FROM) ? gait('run', speed) : gait('followWalk', speed);
     case 'demand':
       if (moving) return runs(RUN_FROM) ? gait('run', speed) : gait('walk', speed);
       return { clip: 'meow', loop: true, timeScale: 1 };

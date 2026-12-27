@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { coinReward } from '@psv/game-core';
-import { MAPS, PLAYER_WALK_SPEED } from '@psv/shared';
-import { FIND_START } from '../src/minigames/findSeungjil/rules';
+import { MAPS } from '@psv/shared';
+import { FIND_START, FIND_WALK_SPEED } from '../src/minigames/findSeungjil/rules';
 import { PREFS_KEY } from '../src/store/prefs';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -136,11 +136,11 @@ test('씅질이 찾기: 카운트다운 → 걷기 → 힌트 → 도착하면 "
   await shot(page, 'find-hint');
   await waitElapsed(eastFrom + 8);
   await shot(page, 'find-walk');
-  await waitElapsed(eastFrom + (hide.x + 4 - FIND_START.x) / PLAYER_WALK_SPEED);
+  await waitElapsed(eastFrom + (hide.x + 4 - FIND_START.x) / FIND_WALK_SPEED);
   await page.keyboard.up('KeyW');
   const southFrom = await elapsed();
   await page.keyboard.down('KeyD');
-  await waitElapsed(southFrom + (hide.z - FIND_START.z) / PLAYER_WALK_SPEED);
+  await waitElapsed(southFrom + (hide.z - FIND_START.z) / FIND_WALK_SPEED);
   await page.keyboard.up('KeyD');
 
   const found = page.getByRole('button', { name: '찾았다!' });

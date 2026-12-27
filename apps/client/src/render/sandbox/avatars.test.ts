@@ -115,7 +115,7 @@ describe('residentClipFor', () => {
     expect(residentClipFor({ speed: 0, activity: 'hold' }).clip).toBe('hold');
     expect(residentClipFor({ speed: 0.2, activity: 'hold' }).clip).toBe('hold');
     expect(residentClipFor({ speed: 3, activity: 'hold' }).clip).toBe('holdWalk');
-    const fast = residentClipFor({ speed: PLAYER_WALK_SPEED + 2, activity: 'hold' });
+    const fast = residentClipFor({ speed: PLAYER_WALK_SPEED + 3, activity: 'hold' });
     expect(fast.clip).toBe('holdWalk');
     expect(fast.timeScale).toBe(1.8);
     expect(residentClipFor({ speed: 1.1, activity: 'walk' }).clip).toBe('walkWithCat');

@@ -71,7 +71,7 @@ test('쫓기거나 눈을 굴리면 느려지고, 둘이 겹치면 배율이 곱
 
 test('달리면 빨라지지만 쫓기거나 눈덩이를 굴릴 때는 걷는 속도 그대로다', () => {
   expect(walkSpeed(false, false, false, true)).toBe(PLAYER_RUN_SPEED);
-  expect(PLAYER_RUN_SPEED / PLAYER_WALK_SPEED).toBeCloseTo(1.25);
+  expect(PLAYER_RUN_SPEED / PLAYER_WALK_SPEED).toBeCloseTo(1.3);
   // 빙판에서 달려도 배율이 겹치지 않는다
   expect(walkSpeed(false, false, true, true)).toBe(ICE_RUN_SPEED);
   expect(ICE_RUN_SPEED).toBeLessThan(PLAYER_RUN_SPEED * ICE_SPEED_FACTOR);

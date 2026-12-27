@@ -9,13 +9,13 @@ export const EXCLUSIVE_COOLDOWN_MS = 20_000;
 export const PUBLIC_SEATED_MAX_MS = 180_000;
 export const CHASE_SPEED_FACTOR = 0.6;
 /** 주민 기본 걷기 속도(m/s). 추격 중엔 × CHASE_SPEED_FACTOR */
-export const PLAYER_WALK_SPEED = 6;
+export const PLAYER_WALK_SPEED = 5;
 /** 달리는 속도(m/s) */
-export const PLAYER_RUN_SPEED = 7.5;
+export const PLAYER_RUN_SPEED = 6.5;
 /** 빙판에서 걸어서 낼 수 있는 가장 빠른 속도의 배율 */
 export const ICE_SPEED_FACTOR = 1.2;
-/** 빙판에서 달려서 낼 수 있는 가장 빠른 속도(m/s). 배율을 곱하면 9m/s라 다루기 어렵다 */
-export const ICE_RUN_SPEED = 8.4;
+/** 빙판에서 달려서 낼 수 있는 가장 빠른 속도(m/s). 달리기에 배율까지 곱하면 다루기 어렵다 */
+export const ICE_RUN_SPEED = 7.3;
 export const CHASE_GIVEUP_MS = 60_000;
 export const CHASE_GIVEUP_PENALTY = 5;
 export const APPEASE_PAT_TAPS = 10;

@@ -734,7 +734,7 @@ describe('눈사람', () => {
     await send(a, clock, 'move', { ...south(FIELD, 3), ry: 0 });
     const grown = ROLL_MIN_RADIUS + 3 * ROLL_GROWTH_PER_M;
     expect(a.me.roll).toBeCloseTo(grown, 5);
-    // 걷기 속도(6 × 1.25)로는 되지만 굴리기 속도(× 0.7)로는 안 되는 거리
+    // 보통 속도로는 되지만 굴리기 속도(× 0.7)로는 안 되는 거리
     place(a.me, south(FIELD, -3));
     await send(a, clock, 'move', { ...south(FIELD, 3), ry: 0 });
     expect(a.me.z).toBeCloseTo(FIELD.z - 3, 3);

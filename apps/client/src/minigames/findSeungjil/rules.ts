@@ -1,13 +1,9 @@
-import {
-  PLAYER_WALK_SPEED,
-  PROP_FOOTPRINTS,
-  type MapDef,
-  type PropKind,
-  type Vec2,
-} from '@psv/shared';
+import { PROP_FOOTPRINTS, type MapDef, type PropKind, type Vec2 } from '@psv/shared';
 
 /** 이 거리 안에서 행동 버튼을 누르면 찾은 것으로 친다 */
 export const FIND_RADIUS = 3;
+/** 이 게임의 걷기 속도(m/s). 마을 걷기 속도가 바뀌어도 랭킹 기록끼리 비교되게 따로 둔다 */
+export const FIND_WALK_SPEED = 6;
 export const FIND_TIME_LIMIT_MS = 180_000;
 export const FIND_COUNTDOWN_MS = 3000;
 /** 입구 아치에서 길을 들어온 자리. 가까운 숨는 곳도 정직하게 2초 안에 찾을 수 없게(걷기 속도 기준) 옮겼다 */
@@ -76,7 +72,7 @@ export function seekSeconds(elapsedMs: number): number {
  */
 export function minReachSeconds(start: Vec2, hide: Vec2): number {
   return (
-    Math.max(0, Math.hypot(hide.x - start.x, hide.z - start.z) - FIND_RADIUS) / PLAYER_WALK_SPEED
+    Math.max(0, Math.hypot(hide.x - start.x, hide.z - start.z) - FIND_RADIUS) / FIND_WALK_SPEED
   );
 }
 
