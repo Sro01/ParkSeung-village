@@ -86,10 +86,10 @@ const NATURAL_SPEED = { walk: 3.9, run: 6.2, walkWithCat: 1.1 } as const;
 // 달릴 때 상체를 앞으로 기울이는 각도(라디안)
 const RUN_LEAN = 0.22;
 const MOVE_MIN_SPEED = 0.3;
-// 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다. 빙판에서 막 나온 속도(×1.28)보다도 위다
-const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 1.8;
+// 걷기 속도로 가는 주민은 walk 클립이어야 하므로 그보다 위에 둔다. 빙판에서 막 나온 속도(× ICE_SPEED_FACTOR)보다도 위다
+const RUN_MIN_SPEED = PLAYER_WALK_SPEED + 1.3;
 // 남의 속도는 어림값이라 흔들린다. 한 번 달리면 이보다 느려져야 걷는다
-const RUN_KEEP_SPEED = PLAYER_WALK_SPEED + 1;
+const RUN_KEEP_SPEED = PLAYER_WALK_SPEED + 0.5;
 // 빙판에서는 발을 이만큼만 놀리고 나머지는 미끄러져 간다. 느려질수록 발도 멎는다
 const SKATE_CADENCE = 0.3;
 // 빙판에서 균형을 잡는 팔: 옆으로 벌린 정도(라디안, 0 = 수평)와 번갈아 오르내리는 폭

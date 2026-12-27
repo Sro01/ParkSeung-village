@@ -1,6 +1,12 @@
 import { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_OUTFIT, OUTFIT_ITEMS, PLAYER_RUN_SPEED, PLAYER_WALK_SPEED } from '@psv/shared';
+import {
+  DEFAULT_OUTFIT,
+  ICE_SPEED_FACTOR,
+  OUTFIT_ITEMS,
+  PLAYER_RUN_SPEED,
+  PLAYER_WALK_SPEED,
+} from '@psv/shared';
 import {
   animationTier,
   composeHoldWalk,
@@ -100,8 +106,8 @@ describe('residentClipFor', () => {
     const at = (speed: number, running: boolean) =>
       residentClipFor({ speed, activity: '', running }).clip;
     expect(at(PLAYER_RUN_SPEED, false)).toBe('run');
-    expect(at(PLAYER_RUN_SPEED * 0.85, true)).toBe('run');
-    expect(at(PLAYER_RUN_SPEED * 0.85, false)).toBe('walk');
+    expect(at(PLAYER_RUN_SPEED * 0.9, true)).toBe('run');
+    expect(at(PLAYER_RUN_SPEED * 0.9, false)).toBe('walk');
     expect(at(PLAYER_WALK_SPEED, true)).toBe('walk');
   });
 
@@ -139,8 +145,8 @@ describe('빙판', () => {
     const at = (speed: number, activity: '' | 'hold' = '') =>
       residentClipFor({ speed, activity, ice: true });
     const walking = residentClipFor({ speed: PLAYER_WALK_SPEED, activity: '' });
-    expect(at(PLAYER_WALK_SPEED * 1.28).clip).toBe('skate');
-    expect(at(PLAYER_WALK_SPEED * 1.28).timeScale).toBeLessThan(walking.timeScale / 2);
+    expect(at(PLAYER_WALK_SPEED * ICE_SPEED_FACTOR).clip).toBe('skate');
+    expect(at(PLAYER_WALK_SPEED * ICE_SPEED_FACTOR).timeScale).toBeLessThan(walking.timeScale / 2);
     expect(at(0.5).timeScale).toBeLessThan(0.05);
     expect(at(0).clip).toBe('idle');
     expect(at(4, 'hold').clip).toBe('holdWalk');
@@ -148,7 +154,9 @@ describe('빙판', () => {
   });
 
   it('빙판에서 막 나온 속도로는 뛰지 않는다', () => {
-    expect(residentClipFor({ speed: PLAYER_WALK_SPEED * 1.28, activity: '' }).clip).toBe('walk');
+    expect(
+      residentClipFor({ speed: PLAYER_WALK_SPEED * ICE_SPEED_FACTOR, activity: '' }).clip,
+    ).toBe('walk');
   });
 
   it('다리는 걷기 그대로, 팔은 벌린 채 처음과 끝이 이어진다', () => {
