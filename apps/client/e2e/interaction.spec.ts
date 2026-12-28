@@ -139,7 +139,7 @@ async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 
 const bugeoCount = async (page: Page) =>
   Number((await page.getByLabel(/^북어 \d+개$/).getAttribute('aria-label'))?.match(/\d+/)?.[0]);
 
-test('바닥에 앉기 → 씅질이 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
+test('채팅으로 앉고 점프로 일어나기 → 씅질이 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
   browser,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
@@ -155,14 +155,21 @@ test('바닥에 앉기 → 씅질이 버튼으로 메뉴 → 1단계 상호작�
   const gap = first?.cat ? Math.hypot(first.cat.x - first.x, first.cat.z - first.z) : 0;
   if (gap > CAT_BUTTON_RANGE + 2) await expect(catButton).toHaveCount(0);
 
-  // 아무 데서나 앉았다 일어난다
+  // 채팅창의 🪑로 아무 데서나 앉고, 이모티콘을 보내도 앉아 있다가, 점프로 일어난다
   const mySeat = () => probe(page).then((p) => p?.seat ?? null);
-  await page.getByRole('button', { name: '바닥에 앉기' }).tap();
+  await page.getByRole('button', { name: '이모티콘·채팅' }).tap();
+  await page.getByRole('button', { name: '이모티콘', exact: true }).tap();
+  const chair = page.getByRole('button', { name: '바닥에 앉기' });
+  await chair.tap();
   await expect.poll(mySeat).toBe('ground');
+  await expect(chair).toBeDisabled();
+  await page.getByRole('button', { name: '이모티콘 👋' }).tap();
   await page.waitForTimeout(600);
+  expect(await mySeat()).toBe('ground');
   await shot(page, 'sit-ground');
-  await page.getByRole('button', { name: '일어나기' }).tap();
+  await page.getByRole('button', { name: '점프' }).tap();
   await expect.poll(mySeat).toBeNull();
+  await page.getByRole('button', { name: '채팅 접기' }).tap();
 
   const demandButton = page.getByRole('button', { name: '북어 드리기', exact: true });
   const menu = page.getByRole('dialog', { name: '씅질이 메뉴' });

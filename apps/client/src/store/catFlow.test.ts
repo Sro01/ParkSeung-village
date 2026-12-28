@@ -198,7 +198,7 @@ const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   treatSpot: null,
   treat: '',
   canSit: true,
-  canJump: true,
+  jump: 'hop',
   ...patch,
 });
 

@@ -38,7 +38,6 @@ import { HouseList } from './home/HouseList';
 import { JumpButton } from './JumpButton';
 import { Minimap, type MinimapHandle } from './Minimap';
 import { RevealOverlay } from './RevealOverlay';
-import { SitButton } from './SitButton';
 import { SnowControls } from './snow/SnowControls';
 import { SnowmanEditor } from './snow/SnowmanEditor';
 import { TreatControls } from './TreatControls';
@@ -130,7 +129,6 @@ export function SandboxHud() {
       <SnowControls />
       <JumpButton />
       <CatButton />
-      <SitButton />
       <TreatControls />
       <SnowmanEditor />
       <CatHud />

@@ -8,7 +8,7 @@ import {
 import { MessageCircle, Send, Smile, Type, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useVisualViewportSize } from '@/platform/viewport';
-import { useCatStore } from '@/store/cat';
+import { sitOnGround, useCatStore } from '@/store/cat';
 import { hudBlockRef, hudChatRef, useSandboxHud } from '@/store/hud';
 import { sendChat, sendEmote, sendPhrase, useRoomStore } from '@/store/room';
 import { cn } from '@/ui/cn';
@@ -146,6 +146,7 @@ function ChatLog() {
 
 function Picker() {
   const [tab, setTab] = useState<'phrase' | 'emote'>('phrase');
+  const canSit = useCatStore((s) => s.status.canSit);
   return (
     <div className="flex items-center gap-1.5">
       <IconButton
@@ -157,19 +158,31 @@ function Picker() {
         {tab === 'phrase' ? <Smile aria-hidden /> : <Type aria-hidden />}
       </IconButton>
       <div className="flex min-w-0 touch-pan-x [scrollbar-width:none] gap-1.5 overflow-x-auto overscroll-contain mask-r-from-[calc(100%-20px)] py-1.5 pr-5">
-        {tab === 'phrase'
-          ? PRESET_PHRASES.map((p) => (
-              <GameButton
-                key={p.id}
-                variant="secondary"
-                size="sm"
-                className={cn(CHIP, 'px-3')}
-                onClick={() => sendPhrase(p.id)}
-              >
-                {p.text}
-              </GameButton>
-            ))
-          : EMOTES.map((e) => (
+        {tab === 'phrase' ? (
+          PRESET_PHRASES.map((p) => (
+            <GameButton
+              key={p.id}
+              variant="secondary"
+              size="sm"
+              className={cn(CHIP, 'px-3')}
+              onClick={() => sendPhrase(p.id)}
+            >
+              {p.text}
+            </GameButton>
+          ))
+        ) : (
+          <>
+            {/* 이모티콘 메시지가 아니라 앉기(seat)다. 앉아 있거나 못 앉는 때는 흐리다 */}
+            <GameButton
+              variant="secondary"
+              aria-label="바닥에 앉기"
+              disabled={!canSit}
+              className={cn(CHIP, 'px-2.5 text-title disabled:opacity-40')}
+              onClick={sitOnGround}
+            >
+              🪑
+            </GameButton>
+            {EMOTES.map((e) => (
               <GameButton
                 key={e.id}
                 variant="secondary"
@@ -180,6 +193,8 @@ function Picker() {
                 {e.glyph}
               </GameButton>
             ))}
+          </>
+        )}
       </div>
     </div>
   );

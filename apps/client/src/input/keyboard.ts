@@ -21,7 +21,6 @@ export const MINIMAP_KEY = 'KeyM';
 export const THROW_KEY = 'KeyF';
 export const ROLL_KEY = 'KeyR';
 export const VIEW_KEY = 'KeyV';
-export const SIT_KEY = 'KeyC';
 
 const any = (pressed: ReadonlySet<string>, codes: readonly string[]) =>
   codes.some((c) => pressed.has(c));

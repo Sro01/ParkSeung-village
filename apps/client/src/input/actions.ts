@@ -9,7 +9,6 @@ import {
   MOVE_KEYS,
   ROLL_KEY,
   RUN_KEYS,
-  SIT_KEY,
   THROW_KEY,
   USE_KEY,
   VIEW_KEY,
@@ -18,7 +17,7 @@ import {
 } from './keyboard';
 
 /** act = 미니게임의 행동 키(E·Space), use·jump = 마을에서 둘로 나뉜 E와 Space */
-export type ActionEvent = 'act' | 'use' | 'jump' | 'minimap' | 'throw' | 'roll' | 'view' | 'sit';
+export type ActionEvent = 'act' | 'use' | 'jump' | 'minimap' | 'throw' | 'roll' | 'view';
 
 const KEY_EVENTS: Readonly<Record<string, ActionEvent>> = {
   [USE_KEY]: 'use',
@@ -27,7 +26,6 @@ const KEY_EVENTS: Readonly<Record<string, ActionEvent>> = {
   [THROW_KEY]: 'throw',
   [ROLL_KEY]: 'roll',
   [VIEW_KEY]: 'view',
-  [SIT_KEY]: 'sit',
 };
 
 export interface ActionStream {
@@ -97,7 +95,6 @@ export function createActionStream(target: HTMLElement, surface: Element = targe
     throw: new Set(),
     roll: new Set(),
     view: new Set(),
-    sit: new Set(),
   };
   const view = createJoystickView(target);
   let joystick: Drag | null = null;

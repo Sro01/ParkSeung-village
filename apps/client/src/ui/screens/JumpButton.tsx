@@ -4,9 +4,9 @@ import { useCatStore, useFloatsCovered } from '@/store/cat';
 import { pressJump } from '@/store/room';
 import { FanButton } from './FanButton';
 
-/** 오른쪽 아래 부채꼴의 꼭짓점에 늘 있는 점프 버튼. 뛸 수 없는 때는 흐리고, 메뉴·시트가 덮으면 내린다 */
+/** 오른쪽 아래 부채꼴의 꼭짓점에 늘 있는 점프 버튼. 앉아 있으면 일어난다. 못 누르는 때는 흐리고, 메뉴·시트가 덮으면 내린다 */
 export function JumpButton() {
-  const canJump = useCatStore((s) => s.status.canJump);
+  const usable = useCatStore((s) => s.status.jump !== null);
   const covered = useFloatsCovered();
   const held = useRef(false);
   if (covered) return null;
@@ -18,7 +18,7 @@ export function JumpButton() {
       slot="jump"
       label="점프"
       keyHint="Space"
-      disabled={!canJump}
+      disabled={!usable}
       // 손을 뗄 때가 아니라 닿는 순간 뛴다
       onPointerDown={(e) => {
         if (e.button !== 0) return;

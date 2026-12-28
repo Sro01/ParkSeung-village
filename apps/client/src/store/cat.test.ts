@@ -7,9 +7,9 @@ import {
   finishPatMash,
   pressActKey,
   pressCatButton,
-  pressSit,
   setFloats,
   setSceneStatus,
+  sitOnGround,
   takeCatToasts,
   useCatStore,
 } from './cat';
@@ -143,17 +143,17 @@ describe('씅질이 흐름 저장소', () => {
     expect(useCatStore.getState().pending).toBeNull();
   });
 
-  test('앉기 버튼: 바닥에 앉고, 앉아 있으면 일어나고, 앉을 수 없는 때는 보내지 않는다', () => {
-    pressSit();
-    expect(net.sent).toEqual([]);
-    setSceneStatus({ ...EMPTY_STATUS, canSit: true });
-    pressSit();
+  test('채팅창의 🪑: 바닥에 앉는 seat을 보내고, 못 앉거나 앉아 있거나 화면이 덮였으면 안 보낸다', () => {
+    sitOnGround();
     setSceneStatus({ ...EMPTY_STATUS, seated: true });
-    pressSit();
-    expect(net.sent).toEqual([
-      ['seat', { seat: GROUND_SEAT }],
-      ['seat', { seat: null }],
-    ]);
+    sitOnGround();
+    setSceneStatus({ ...EMPTY_STATUS, canSit: true });
+    useSandboxHud.setState({ menuOpen: true });
+    sitOnGround();
+    expect(net.sent).toEqual([]);
+    useSandboxHud.setState({ menuOpen: false });
+    sitOnGround();
+    expect(net.sent).toEqual([['seat', { seat: GROUND_SEAT }]]);
   });
 
   test('입구 버튼은 미니게임을 시작한다', () => {

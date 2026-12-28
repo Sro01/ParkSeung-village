@@ -438,6 +438,9 @@ describe('벤치·그네에 앉기', () => {
     await send(a, 'seat', { seat: GROUND_SEAT });
     await send(b, 'seat', { seat: GROUND_SEAT });
     expect([pa.seat, pb.seat]).toEqual([GROUND_SEAT, GROUND_SEAT]);
+    // 이모티콘으로는 일어나지 않는다
+    await send(a, 'emote', { id: 'wave' });
+    expect([pa.emote, pa.seat]).toEqual(['wave', GROUND_SEAT]);
     await send(a, 'move', { x: pa.x, z: pa.z, ry: 0 });
     await send(b, 'seat', { seat: null });
     expect([pa.seat, pb.seat]).toEqual(['', '']);

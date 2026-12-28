@@ -94,6 +94,7 @@ import {
   entranceNear,
   floatsNear,
   houseNear,
+  jumpUse,
   openPortals,
   placesNear,
   portalNear,
@@ -129,8 +130,6 @@ export interface SandboxHooks extends HomeEditHooks {
   pressRoll(): void;
   /** 점프 키(Space) */
   pressJump(): void;
-  /** 앉기 키(C) */
-  pressSit(): void;
   /** 물건·장소 위에 띄울 버튼(앞의 것이 먼저). 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
@@ -735,9 +734,6 @@ export async function createSandbox(
     input.on('jump', () => {
       if (hooks.isActive()) hooks.pressJump();
     }),
-    input.on('sit', () => {
-      if (hooks.isActive()) hooks.pressSit();
-    }),
     input.on('throw', () => {
       if (hooks.isActive()) hooks.pressThrow();
     }),
@@ -1007,7 +1003,8 @@ export async function createSandbox(
     stand.z = pos.z;
     stand.ry = ry;
     myMotion.update(place, stand, dt, me.lying);
-    const landed = myJump.update(dt, sample.canJump);
+    // 누른 채 앉았으면 닿자마자 다시 뛰지 않는다
+    const landed = myJump.update(dt, !place && sample.jump === 'hop');
     if (landed === 'again') handle.send('jump', undefined);
     if (landed && !place) {
       land(stand);
@@ -1146,18 +1143,14 @@ export async function createSandbox(
       restOf(selfId) === null &&
       sample.exclusive === '' &&
       !chased &&
-      treat !== 'marshmallow';
-    sample.canJump =
-      self !== undefined &&
-      place === null &&
-      restOf(selfId) === null &&
-      sample.exclusive === '' &&
-      !sample.frozen &&
+      // 앉으면 굴리던 눈덩이가 사라진다
       !snow?.rolling &&
-      treat !== 'marshmallow' &&
-      !patting &&
-      !cutscene &&
-      !home?.editor.active;
+      treat !== 'marshmallow';
+    sample.jump = jumpUse({
+      still: self === undefined || !idle,
+      seated: sample.seated,
+      cannotHop: sample.exclusive !== '' || !!snow?.rolling || treat === 'marshmallow',
+    });
     reportStatus(sample);
     sampleFloats(
       dt,
@@ -1221,7 +1214,8 @@ export async function createSandbox(
   return {
     throwSnow: () => snow?.throwSnow(),
     jump() {
-      if (sample.canJump && myJump.press()) handle.send('jump', undefined);
+      if (sample.jump === 'stand') handle.send('seat', { seat: null });
+      else if (sample.jump === 'hop' && myJump.press()) handle.send('jump', undefined);
     },
     aimSnow: (drag) => snow?.aimSnow(drag),
     endAim: (fire) => snow?.endAim(fire),

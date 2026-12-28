@@ -241,12 +241,10 @@ function runFloat(float: FloatAction): void {
   }
 }
 
-/** 앉기 버튼·키(C): 서 있던 바닥에 앉고, 앉아 있으면 어디서든 일어난다 */
-export function pressSit(): void {
-  const { canSit, seated } = useCatStore.getState().status;
-  if (!handle || floatsCovered()) return;
-  if (seated) handle.send('seat', { seat: null });
-  else if (canSit) handle.send('seat', { seat: GROUND_SEAT });
+/** 채팅창의 🪑: 서 있던 바닥에 앉는다. 일어나기는 걷기·점프만 한다 */
+export function sitOnGround(): void {
+  if (!useCatStore.getState().status.canSit || floatsCovered()) return;
+  handle?.send('seat', { seat: GROUND_SEAT });
 }
 
 function handleMessage(msg: CatMessage): void {

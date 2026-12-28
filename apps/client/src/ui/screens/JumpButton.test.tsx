@@ -20,7 +20,7 @@ beforeEach(() => {
   document.elementFromPoint = () => button();
   useSandboxHud.setState({ scene: 'ready', menuOpen: false });
   useRoomStore.setState({ status: 'connected' });
-  useCatStore.setState({ status: { ...EMPTY_STATUS, canJump: true } });
+  useCatStore.setState({ status: { ...EMPTY_STATUS, jump: 'hop' } });
   render(<JumpButton />);
 });
 afterEach(() => {
@@ -42,9 +42,13 @@ test('닿는 순간 한 번만 뛴다. 조이스틱을 쥔 채 눌러 대신 난
   expect(pressJump).toHaveBeenCalledTimes(2);
 });
 
-test('뛸 수 없으면 흐리고, 메뉴가 덮으면 사라진다', () => {
-  act(() => useCatStore.setState({ status: { ...EMPTY_STATUS, canJump: false } }));
+test('못 누르면 흐리고, 앉아 있으면 눌러 일어날 수 있고, 메뉴가 덮으면 사라진다', () => {
+  act(() => useCatStore.setState({ status: { ...EMPTY_STATUS, jump: null } }));
   expect(button().disabled).toBe(true);
+  act(() => useCatStore.setState({ status: { ...EMPTY_STATUS, seated: true, jump: 'stand' } }));
+  expect(button().disabled).toBe(false);
+  fireEvent.click(button(), { detail: 0 });
+  expect(pressJump).toHaveBeenCalledTimes(1);
   act(() => useSandboxHud.setState({ menuOpen: true }));
   expect(screen.queryByRole('button', { name: '점프' })).toBeNull();
 });

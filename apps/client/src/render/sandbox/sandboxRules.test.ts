@@ -32,6 +32,7 @@ import {
   entranceNear,
   floatsNear,
   houseNear,
+  jumpUse,
   moveBody,
   openPortals,
   placesNear,
@@ -460,4 +461,13 @@ describe('floatsNear', () => {
       { key: a.owner, kind: 'swing', target: b.key },
     ]);
   });
+});
+
+it('점프 누름: 앉아 있으면 손에 든 것과 상관없이 일어나고, 아무것도 못 하는 때는 받지 않는다', () => {
+  const idle = { still: false, seated: false, cannotHop: false };
+  expect(jumpUse(idle)).toBe('hop');
+  expect(jumpUse({ ...idle, cannotHop: true })).toBeNull();
+  expect(jumpUse({ ...idle, seated: true })).toBe('stand');
+  expect(jumpUse({ ...idle, seated: true, cannotHop: true })).toBe('stand');
+  expect(jumpUse({ ...idle, seated: true, still: true })).toBeNull();
 });

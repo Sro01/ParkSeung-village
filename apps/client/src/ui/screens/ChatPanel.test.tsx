@@ -1,7 +1,10 @@
 import { CHAT_MAX_LENGTH, EMOTES, PRESET_PHRASES } from '@psv/shared';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { EMPTY_STATUS } from '@/render/sandbox/sandboxRules';
+import type * as CatStore from '@/store/cat';
+import { useCatStore } from '@/store/cat';
 import { useSandboxHud } from '@/store/hud';
 import type * as RoomStore from '@/store/room';
 import { useRoomStore, type ChatEntry } from '@/store/room';
@@ -11,6 +14,12 @@ const sends = vi.hoisted(() => ({
   sendPhrase: vi.fn(),
   sendEmote: vi.fn(),
   sendChat: vi.fn(() => true),
+}));
+
+const sitOnGround = vi.hoisted(() => vi.fn());
+vi.mock('@/store/cat', async (importOriginal) => ({
+  ...(await importOriginal<typeof CatStore>()),
+  sitOnGround,
 }));
 
 vi.mock('@/store/room', async (importOriginal) => ({
@@ -56,6 +65,20 @@ describe('채팅 패널', () => {
     if (!heart) throw new Error('이모티콘 없음');
     await user.click(screen.getByRole('button', { name: `이모티콘 ${heart.glyph}` }));
     expect(sends.sendEmote).toHaveBeenCalledWith('heart');
+  });
+
+  test('이모티콘 줄의 🪑는 이모티콘이 아니라 앉기다. 못 앉는 때는 흐리다', async () => {
+    room('public');
+    useCatStore.setState({ status: { ...EMPTY_STATUS } });
+    const user = userEvent.setup();
+    render(<ChatPanel />);
+    await user.click(screen.getByRole('button', { name: '이모티콘' }));
+    const chair = screen.getByRole<HTMLButtonElement>('button', { name: '바닥에 앉기' });
+    expect(chair.disabled).toBe(true);
+    act(() => useCatStore.setState({ status: { ...EMPTY_STATUS, canSit: true } }));
+    await user.click(chair);
+    expect(sitOnGround).toHaveBeenCalledTimes(1);
+    expect(sends.sendEmote).not.toHaveBeenCalled();
   });
 
   test('친구 마을: 입력창이 있고 보내면 잠깐 막힌다', async () => {

@@ -104,7 +104,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'seated',
-    text: '움직이면 일어나요',
+    text: '움직이거나 점프하면 일어나요',
     when: ({ status }) => status.seated,
     urgent: true,
   },

@@ -179,10 +179,26 @@ export interface SceneStatus {
   treatSpot: TreatKind | null;
   /** 손에 든 간식 */
   treat: '' | TreatKind;
-  /** 지금 바닥에 앉아도 된다 */
+  /** 지금 바닥에 앉아도 된다(채팅창의 🪑) */
   canSit: boolean;
-  /** 지금 뛰어도 된다(앉거나 얼거나 손에 든 것이 있거나 연출 중이면 아니다). 공중인지는 보지 않는다 */
-  canJump: boolean;
+  /** 지금 점프를 누르면 할 일(jumpUse) */
+  jump: JumpUse | null;
+}
+
+export type JumpUse = 'stand' | 'hop';
+
+/**
+ * 점프 누름의 뜻. 앉아 있으면 일어나기다. 손에 든 것·독점과 상관없이 받아 앉은 채 갇히지 않게 한다.
+ * still = 얼었거나 연타·연출·꾸미기 중이라 아무것도 못 한다. cannotHop = 서 있어도 못 뛴다. 공중인지는 보지 않는다
+ */
+export function jumpUse(s: {
+  still: boolean;
+  seated: boolean;
+  cannotHop: boolean;
+}): JumpUse | null {
+  if (s.still) return null;
+  if (s.seated) return 'stand';
+  return s.cannotHop ? null : 'hop';
 }
 
 export const EMPTY_STATUS: SceneStatus = {
@@ -202,7 +218,7 @@ export const EMPTY_STATUS: SceneStatus = {
   treatSpot: null,
   treat: '',
   canSit: false,
-  canJump: false,
+  jump: null,
 };
 
 /** 가구·소품 버튼. target: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
