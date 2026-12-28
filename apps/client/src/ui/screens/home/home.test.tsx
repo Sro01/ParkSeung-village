@@ -337,7 +337,7 @@ describe('마이룸 안의 HUD', () => {
   beforeEach(() => {
     useCatStore.setState({ chasedSince: null, patMash: null });
     useRoomStore.setState({ status: 'connected', kind: 'friend', mapId: 'myroom', selfId: 'me' });
-    useSandboxHud.setState({ scene: 'ready', action: null, travel: null, menuOpen: false });
+    useSandboxHud.setState({ scene: 'ready', floats: [], travel: null, menuOpen: false });
     useHomeStore.setState({ room: MY_ROOM });
   });
 

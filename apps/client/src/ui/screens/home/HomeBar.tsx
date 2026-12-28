@@ -8,6 +8,7 @@ import {
   toggleRoomLight,
   useHomeStore,
 } from '@/store/home';
+import { hudBlockRef } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
@@ -25,7 +26,10 @@ export function HomeBar({ className }: { className?: string }) {
   if (mine === undefined) return null;
   if (!mine) {
     return (
-      <div className={cn('flex max-w-[45%] flex-wrap items-center justify-end gap-2', className)}>
+      <div
+        ref={hudBlockRef}
+        className={cn('flex max-w-[45%] flex-wrap items-center justify-end gap-2', className)}
+      >
         {ownerName && (
           <HudChip className="min-w-0">
             <span className="truncate">{ownerName}네 집에 놀러 왔어요</span>
@@ -38,6 +42,7 @@ export function HomeBar({ className }: { className?: string }) {
   }
   return (
     <div
+      ref={hudBlockRef}
       role="group"
       aria-label="내 집"
       // 좁은 폰에서는 왼쪽 위 정보 칩을 덮는 대신 두 줄이 된다

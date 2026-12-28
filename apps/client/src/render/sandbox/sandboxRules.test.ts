@@ -17,6 +17,7 @@ import {
   INTERACT_RANGE,
   INTERACT_RANGE_SLACK,
   MAPS,
+  type MapDef,
   PLAYER_WALK_SPEED,
   STATUE_RADIUS,
   isWalkable,
@@ -33,6 +34,7 @@ import {
   houseNear,
   moveBody,
   openPortals,
+  placesNear,
   portalNear,
   sameStatus,
   statueNear,
@@ -40,7 +42,8 @@ import {
   turnToward,
   wailIntervalMs,
   yawToward,
-  type FloatSpot,
+  type SceneStatus,
+  type ThingSpot,
 } from './sandboxRules';
 
 const map = MAPS.parkseung;
@@ -274,6 +277,43 @@ describe('statueNear', () => {
   });
 });
 
+describe('placesNear', () => {
+  const top = { x: 1, y: 2, z: 3 };
+  const keys = (map: MapDef, patch: Partial<SceneStatus>) =>
+    placesNear(map, { ...EMPTY_STATUS, ...patch }, () => top).map((f) => f.kind);
+  const { xmas, parkseung } = MAPS;
+
+  it('곁의 장소를 모두, 포털 > 눈사람 > 간식 순으로 띄운다', () => {
+    expect(keys(xmas, {})).toEqual([]);
+    expect(keys(xmas, { treatSpot: 'cocoa', snowman: 's1', portal: 'parkseung' })).toEqual([
+      'portal',
+      'snowman',
+      'treat',
+    ]);
+    expect(keys(parkseung, { house: 3 })).toEqual(['house']);
+    expect(keys(parkseung, { statue: true })).toEqual(['statue']);
+    expect(keys(parkseung, { entrance: 'flee366' })).toEqual(['minigame']);
+  });
+
+  it('앉아 있으면 간식만 받을 수 있고 다른 곳은 일어나야 나온다', () => {
+    const near = { house: 3, portal: 'dong101', statue: true, entrance: 'flee366' } as const;
+    expect(keys(parkseung, { ...near, seated: true })).toEqual([]);
+    expect(keys(xmas, { treatSpot: 'marshmallow', seated: true })).toEqual(['treat']);
+  });
+
+  it('간식은 손이 비어 있을 때만 받는다', () => {
+    for (const patch of [{ treat: 'cocoa' }, { chased: true }, { exclusive: 'hold' }] as const)
+      expect(keys(xmas, { treatSpot: 'marshmallow', ...patch })).toEqual([]);
+  });
+
+  it('버튼은 그 장소 위에 선다', () => {
+    const [house] = placesNear(parkseung, { ...EMPTY_STATUS, house: 3 }, () => null);
+    const { sign } = parkseung.houses[3]!;
+    expect(house).toMatchObject({ target: 3, x: sign.x, z: sign.z });
+    expect(house?.y).toBeGreaterThan(sign.y);
+  });
+});
+
 describe('sameStatus', () => {
   it('모든 칸이 같으면 true, 한 칸이라도 다르면 false', () => {
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS })).toBe(true);
@@ -332,10 +372,10 @@ describe('floatsNear', () => {
   const at = (
     me: Vec2,
     taken: ReadonlySet<string> = none,
-    prev: readonly FloatSpot[] = [],
+    prev: readonly ThingSpot[] = [],
     off: ReadonlySet<string> = none,
   ) => floatsNear(seats, layout, me, taken, off, prev);
-  const targets = (floats: readonly FloatSpot[]) => floats.map((f) => f.target);
+  const targets = (floats: readonly ThingSpot[]) => floats.map((f) => f.target);
   const bed = (i: number) => {
     const seat = seats.find((s) => s.key === `furn_bed:${i}`);
     if (!seat) throw new Error('침대 자리가 없다');
@@ -370,7 +410,7 @@ describe('floatsNear', () => {
 
   it('손이 닿는 거리 끝에서는 조금 더 다가가야 뜨고, 떠 있던 것은 끝까지 남는다', () => {
     const chair = homeSeats([{ id: 'furn_chair', x: 4, z: 4, rot: 0 }]);
-    const near = (fromEdge: number, prev: readonly FloatSpot[]) =>
+    const near = (fromEdge: number, prev: readonly ThingSpot[]) =>
       floatsNear(chair, [], { x: 5 + fromEdge, z: 4.5 }, none, none, prev);
     expect(near(1.1, [])).toEqual([]);
     const shown = near(1, []);

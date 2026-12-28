@@ -1,6 +1,6 @@
 import { VILLAGE_DECORATIONS, VILLAGE_REVEAL_PLAYS } from '@psv/shared';
 import { useEffect } from 'react';
-import { useSandboxHud } from '@/store/hud';
+import { hudBlockRef, useSandboxHud } from '@/store/hud';
 import { useRoomStore, leaveRoom } from '@/store/room';
 import { cn } from '@/ui/cn';
 import { HUD_CHIP } from '@/ui/components/HudChip';
@@ -63,7 +63,13 @@ export function VillageChip() {
   useEffect(() => () => setOpen(false), [setOpen]);
   if (kind === 'public') {
     return (
-      <button type="button" data-ui className={CHIP_BUTTON} onClick={() => void leaveRoom()}>
+      <button
+        type="button"
+        data-ui
+        ref={hudBlockRef}
+        className={CHIP_BUTTON}
+        onClick={() => void leaveRoom()}
+      >
         친구 마을을 만들면 처음부터 직접 꾸밀 수 있어요
       </button>
     );
@@ -76,6 +82,7 @@ export function VillageChip() {
         <button
           type="button"
           data-ui
+          ref={hudBlockRef}
           aria-label={revealed ? '우리 마을 완성' : `우리 마을 발전도 ${shown}/${TOTAL}`}
           className={CHIP_BUTTON}
         >

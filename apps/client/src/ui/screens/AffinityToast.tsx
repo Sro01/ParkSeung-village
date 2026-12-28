@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { dismissLevelUp, useCatStore } from '@/store/cat';
+import { hudBlockRef } from '@/store/hud';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
 
@@ -17,6 +18,7 @@ export function AffinityToast({ className }: { className?: string }) {
   if (!levelUp) return null;
   return (
     <section
+      ref={hudBlockRef}
       data-ui
       role="alertdialog"
       aria-label="친밀도 단계 상승"

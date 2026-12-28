@@ -37,7 +37,7 @@ import {
 } from './home';
 import type { Destination } from './home';
 import { bindHouse, useHouseStore } from './house';
-import { chatEl, drawSandboxMinimap, floatEl, useSandboxHud } from './hud';
+import { drawSandboxMinimap, floatEl, hudLayout, useSandboxHud } from './hud';
 import { toggleView, usePrefsStore } from './prefs';
 import { useProgressStore } from './progress';
 import { EMPTY_ROOM, useRoomStore, type ChatEntry } from './roomState';
@@ -119,7 +119,7 @@ function openSandbox(h: RoomHandle): void {
   closeSandbox();
   const seq = ++sceneSeq;
   const progress = useProgressStore.getState().progress;
-  useSandboxHud.setState({ scene: 'loading', action: null, floats: [] });
+  useSandboxHud.setState({ scene: 'loading', floats: [] });
   const look = {
     gender: progress?.gender ?? 'female',
     outfit: progress?.outfit ?? DEFAULT_OUTFIT,
@@ -148,7 +148,7 @@ function openSandbox(h: RoomHandle): void {
         pressSit,
         setFloats,
         floatEl,
-        chatEl,
+        hudLayout,
         pressAction: pressActKey,
         isPatting: () => useCatStore.getState().patMash !== null,
         drawMinimap: drawSandboxMinimap,
@@ -238,7 +238,6 @@ function closeSandbox(): void {
   revealPlaying = false;
   useSandboxHud.setState({
     scene: 'idle',
-    action: null,
     floats: [],
     reveal: null,
     travel: null,
@@ -375,7 +374,7 @@ async function changeRoom(
   const old = handle;
   // 옮기는 동안에는 handle이 비어 있어 두 번 옮기지 않는다
   if (!old) return;
-  useSandboxHud.setState({ travel: map, action: null, floats: [] });
+  useSandboxHud.setState({ travel: map });
   const seq = ++joinSeq;
   void import('@/render/sandbox/sandboxScene').then(
     (m) => m.preloadSandbox(map),
@@ -451,9 +450,6 @@ async function leaveEvent(h: RoomHandle): Promise<void> {
     showToast('크리스마스 이벤트가 끝나서 박승마을로 돌아왔어요', EVENT_ENDED_TOAST_MS);
   }
 }
-
-/** 큰 행동 버튼(HUD). 버튼 내용·누름은 씅질이 흐름 저장소가 정한다 */
-export { pressSandboxAction } from './cat';
 
 const lookKey = (p: PlayerProgress) => `${p.outfit.top}|${p.outfit.bottom}|${p.outfit.hat ?? ''}`;
 

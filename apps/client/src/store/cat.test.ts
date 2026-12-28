@@ -7,7 +7,6 @@ import {
   finishPatMash,
   pressActKey,
   pressCatButton,
-  pressSandboxAction,
   pressSit,
   setFloats,
   setSceneStatus,
@@ -75,13 +74,19 @@ const hud = useSandboxHud.setState;
 const home = useHomeStore.setState;
 const house = useHouseStore.setState;
 const confirm = { house: 3, offer: { kind: 'settle', price: 0, missing: 0 } } as const;
+const AT = { x: 0, y: 0, z: 0 };
+const PORTAL = { key: 'place:portal', kind: 'portal', target: 'dong101', ...AT } as const;
+const STATUE = { key: 'place:statue', kind: 'statue', target: 'statue', ...AT } as const;
+const HOUSE = { key: 'place:house', kind: 'house', target: 3, ...AT } as const;
+const CHAIR = { key: 'prop:1', kind: 'sit', target: 'prop:1:0', ...AT } as const;
+const float = () => useSandboxHud.getState().floats[0];
 const settings = (settingsOpen: boolean) => useSessionStore.setState({ settingsOpen });
 
 beforeEach(() => {
   useProgressStore.setState({
     progress: { ...createProgress('p1', '고양이집사', 'female', 1), bugeo: 2 },
   });
-  useSandboxHud.setState({ action: null, scene: 'ready' });
+  useSandboxHud.setState({ floats: [], scene: 'ready' });
   useRoomStore.setState({ status: 'connected' });
   net = fakeHandle();
   useHouseStore.setState(EMPTY_HOUSE, true);
@@ -156,8 +161,8 @@ describe('씅질이 흐름 저장소', () => {
       .spyOn(useSessionStore.getState(), 'startMinigame')
       .mockImplementation(() => undefined);
     useSessionStore.setState({ startMinigame: start });
-    setSceneStatus({ ...EMPTY_STATUS, entrance: 'flee366' });
-    pressSandboxAction();
+    setFloats([{ key: 'place:entrance', kind: 'minigame', target: 'flee366', ...AT }]);
+    pressFloat('place:entrance');
     expect(start).toHaveBeenCalledWith('flee366');
   });
 
@@ -264,34 +269,36 @@ describe('씅질이 흐름 저장소', () => {
     expect(useProgressStore.getState().progress).toMatchObject({ biteMarks: ['neck'], bugeo: 2 });
   });
 
-  test('포털 앞 버튼은 그 맵으로 이동을 부르고, 연출 중에는 아무것도 안 한다', () => {
-    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
+  test('포털 버튼은 그 맵으로 이동을 부르고, 연출 중이거나 쫓기는 동안에는 아무것도 안 한다', () => {
+    setFloats([PORTAL]);
     useSandboxHud.setState({ reveal: { phase: 'title', canSkip: true } });
-    pressSandboxAction();
-    expect(travel).not.toHaveBeenCalled();
+    pressFloat(PORTAL.key);
     useSandboxHud.setState({ reveal: null });
-    pressSandboxAction();
+    setSceneStatus({ ...EMPTY_STATUS, chased: true });
+    expect(float()).toMatchObject({ disabled: true, hint: '이장님이 따라와서 못 가요' });
+    pressFloat(PORTAL.key);
+    expect(travel).not.toHaveBeenCalled();
+    setSceneStatus(EMPTY_STATUS);
+    pressFloat(PORTAL.key);
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('꾸미는 동안에는 행동 버튼도 씅질이 버튼도 없다', () => {
-    setSceneStatus({ ...CALL, portal: 'parkseung' });
+  test('꾸미는 동안에는 떠 있는 버튼도 씅질이 버튼도 없다', () => {
+    setSceneStatus(CALL);
+    setFloats([PORTAL]);
     useHomeStore.setState({ editing: true });
-    expect(useSandboxHud.getState().action).toBeNull();
+    expect(useSandboxHud.getState().floats).toEqual([]);
     expect(useCatStore.getState().catAction).toBeNull();
     useHomeStore.setState({ editing: false });
     expect(useCatStore.getState().catAction).toMatchObject({ kind: 'menu' });
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal' });
+    expect(float()).toMatchObject({ kind: 'portal' });
   });
 
   test('집 앞에 가만히 서 있어도 씅코인·가진 것·이웃이 바뀌면 버튼이 바뀐다', () => {
-    const label = () => {
-      const action = useSandboxHud.getState().action;
-      return action && `${action.label}|${action.hint ?? ''}`;
-    };
+    const label = () => `${float()?.label}|${float()?.hint ?? ''}`;
     const update = useProgressStore.getState().update;
     house({ homeId: 'me' });
-    setSceneStatus({ ...EMPTY_STATUS, house: 3 });
+    setFloats([HOUSE]);
     expect(label()).toBe('이 집 사기 · 100|씅코인 97개가 더 필요해요');
     update((p) => ({ ...p, coin: 100 }));
     expect(label()).toBe('이 집 사기 · 100|');
@@ -300,13 +307,14 @@ describe('씅질이 흐름 저장소', () => {
     house({ residents: [{ homeId: 'b', house: 3, nickname: '츄르셔틀', visitors: 0 }] });
     expect(label()).toBe('츄르셔틀네 놀러 가기|');
     house({ residents: [], claiming: 3 });
-    expect(useSandboxHud.getState().action?.disabled).toBe(true);
+    expect(float()?.disabled).toBe(true);
   });
 
   test('집 앞 버튼은 확인 창을 열고, 문 앞을 떠나거나 쫓기기 시작하면 창이 닫힌다', () => {
     house({ homeId: 'me' });
     useProgressStore.getState().update((p) => ({ ...p, coin: 100 }));
     const front = { ...EMPTY_STATUS, house: 3 };
+    setFloats([HOUSE]);
     for (const away of [
       { ...front, chased: true },
       { ...front, demandedMe: true },
@@ -314,7 +322,7 @@ describe('씅질이 흐름 저장소', () => {
       EMPTY_STATUS,
     ]) {
       setSceneStatus(front);
-      pressSandboxAction();
+      pressFloat(HOUSE.key);
       expect(useHouseStore.getState().confirm).toMatchObject({ house: 3, offer: { kind: 'buy' } });
       setSceneStatus(away);
       expect(useHouseStore.getState().confirm).toBeNull();
@@ -326,11 +334,7 @@ describe('씅질이 흐름 저장소', () => {
   });
 
   test('떠 있는 버튼: 누르면 앉기를 보내고, 방을 나가면 비운다', () => {
-    const at = { x: 0, y: 0, z: 0 };
-    setFloats([
-      { key: 'prop:1', kind: 'sit', target: 'prop:1:0', ...at },
-      { key: 'prop:2', kind: 'swing', target: 'prop:2:1', ...at },
-    ]);
+    setFloats([CHAIR, { key: 'prop:2', kind: 'swing', target: 'prop:2:1', ...AT }]);
     expect(useSandboxHud.getState().floats.map((f) => f.label)).toEqual(['앉기', '그네 타기']);
     pressFloat('prop:2');
     expect(net.sent).toEqual([['seat', { seat: 'prop:2:1' }]]);
@@ -345,65 +349,53 @@ describe('씅질이 흐름 저장소', () => {
     ['집 목록', () => house({ listed: 3 }), () => house({ listed: null })],
     ['집 확인 창', () => house({ confirm }), () => house({ confirm: null })],
     ['설정', () => settings(true), () => settings(false)],
-  ])('%s에 덮인 동안 E키는 떠 있는 버튼도 큰 버튼도 누르지 않는다', (_name, open, close) => {
-    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+  ])('%s에 덮인 동안 E키도 누름도 떠 있는 버튼에 닿지 않는다', (_name, open, close) => {
+    setFloats([PORTAL, CHAIR]);
     open();
     pressActKey();
-    pressFloat('prop:1');
-    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
-    pressActKey();
+    pressFloat(CHAIR.key);
     expect(net.sent).toEqual([]);
     expect(travel).not.toHaveBeenCalled();
     close();
     pressActKey();
     expect(travel).toHaveBeenCalledWith('dong101');
-    setSceneStatus(EMPTY_STATUS);
+    setFloats([CHAIR]);
     pressActKey();
     expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
   });
 
-  test('끊긴 동안은 떠 있는 버튼만 받지 않는다', () => {
-    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+  test('끊긴 동안은 받지 않고, 다시 이어지면 받는다', () => {
+    setFloats([PORTAL]);
     useRoomStore.setState({ status: 'reconnecting' });
     pressActKey();
+    expect(travel).not.toHaveBeenCalled();
     useRoomStore.setState({ status: 'connected' });
-    expect(net.sent).toEqual([]);
-    setSceneStatus({ ...EMPTY_STATUS, portal: 'dong101' });
     pressActKey();
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('E키: 북어, 큰 버튼, 곁의 씅질이, 가까운 물건, 떨어진 씅질이 순으로 누르고, 열린 메뉴는 닫는다', () => {
-    const sit = ['seat', { seat: 'prop:1:0' }];
-    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+  test('E키는 메뉴를 여닫고, 물건을 누르고, 북어를 드린다', () => {
+    setFloats([CHAIR]);
     setSceneStatus({ ...CALL, nearCat: true });
     pressActKey();
     expect(open()).toBe(true);
     pressActKey();
     expect(open()).toBe(false);
     expect(net.sent).toEqual([]);
-    // 3m 밖에서는 손 닿는 물건이 먼저다
     setSceneStatus(CALL);
     pressActKey();
-    expect(net.sent).toEqual([sit]);
-    setFloats([]);
+    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
+    setSceneStatus({ ...CALL, nearCat: true, demandedMe: true });
     pressActKey();
-    expect(open()).toBe(true);
+    // 답을 기다리는 동안 한 번 더 눌러도 의자로 새지 않는다
     pressActKey();
-    setSceneStatus({ ...CALL, nearCat: true, portal: 'dong101' });
-    pressActKey();
-    expect(travel).toHaveBeenCalledTimes(1);
-    setSceneStatus({ ...CALL, nearCat: true, portal: 'dong101', demandedMe: true });
-    pressActKey();
-    // 답을 기다리는 동안 한 번 더 눌러도 포털로 새지 않는다
-    pressActKey();
-    expect(travel).toHaveBeenCalledTimes(1);
-    expect(net.sent).toEqual([sit, ['interact', { interaction: 'giveBugeo' }]]);
+    expect(net.sent.slice(1)).toEqual([['interact', { interaction: 'giveBugeo' }]]);
   });
 
   test('북어도 씅코인도 없이 요구받으면 E키는 석상의 씅코인 받기로 넘어간다', () => {
     useProgressStore.getState().update((p) => ({ ...p, bugeo: 0, coin: 0 }));
-    setSceneStatus({ ...EMPTY_STATUS, nearCat: true, demandedMe: true, statue: true });
+    setSceneStatus({ ...EMPTY_STATUS, nearCat: true, demandedMe: true });
+    setFloats([STATUE]);
     expect(useCatStore.getState().catAction).toMatchObject({ disabled: true });
     pressActKey();
     expect(useProgressStore.getState().progress?.coin).toBe(5);
@@ -415,7 +407,8 @@ describe('씅질이 흐름 저장소', () => {
     useProgressStore.getState().update((p) => ({ ...p, coin: 100 }));
     const front = { ...EMPTY_STATUS, house: 3, demandedMe: true };
     setSceneStatus(front);
-    pressSandboxAction();
+    setFloats([HOUSE]);
+    pressFloat(HOUSE.key);
     setSceneStatus({ ...front, nearCat: true });
     expect(useHouseStore.getState().confirm).not.toBeNull();
   });
@@ -427,22 +420,23 @@ describe('씅질이 흐름 저장소', () => {
     unbind();
     unbind = bindCatFlow(net.handle, travel);
     setSceneStatus({ ...EMPTY_STATUS, statue: true });
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: false });
-    pressSandboxAction();
-    pressSandboxAction();
+    setFloats([STATUE]);
+    expect(float()).toMatchObject({ kind: 'statue', disabled: false });
+    pressFloat(STATUE.key);
+    pressFloat(STATUE.key);
     expect(useProgressStore.getState().progress).toMatchObject({
       coin: 8,
       statueDay: '2026-12-23',
     });
     expect(takeCatToasts().map((t) => t.text)).toEqual(['이장님 석상이 씅코인을 주셨다! (+5)']);
-    expect(useSandboxHud.getState().action).toMatchObject({
+    expect(float()).toMatchObject({
       disabled: true,
       hint: '내일 또 받을 수 있어요',
     });
 
     vi.advanceTimersByTime(31_000);
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: false });
-    pressSandboxAction();
+    expect(float()).toMatchObject({ kind: 'statue', disabled: false });
+    pressFloat(STATUE.key);
     expect(useProgressStore.getState().progress).toMatchObject({
       coin: 13,
       statueDay: '2026-12-24',
@@ -469,8 +463,9 @@ describe('씅질이 흐름 저장소', () => {
 
   test('석상: 다른 기기에서 받은 날이 들어오면 버튼이 막힌다', () => {
     setSceneStatus({ ...EMPTY_STATUS, statue: true });
+    setFloats([STATUE]);
     useProgressStore.getState().update((p) => ({ ...p, statueDay: '2999-01-01' }));
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'statue', disabled: true });
+    expect(float()).toMatchObject({ kind: 'statue', disabled: true });
   });
 
   test('코인 연출은 석상과 단계 상승 보너스에서만 부른다', () => {
@@ -483,9 +478,10 @@ describe('씅질이 흐름 저장소', () => {
     expect(flyCoins).not.toHaveBeenCalled();
 
     setSceneStatus({ ...EMPTY_STATUS, statue: true });
-    pressSandboxAction();
-    pressSandboxAction();
-    expect(flyCoins.mock.calls).toEqual([['action', 5]]);
+    setFloats([STATUE]);
+    pressFloat(STATUE.key);
+    pressFloat(STATUE.key);
+    expect(flyCoins.mock.calls).toEqual([['statue', 5]]);
 
     flyCoins.mockClear();
     useProgressStore.getState().update((p) => ({ ...p, affinityPoints: 38 }));

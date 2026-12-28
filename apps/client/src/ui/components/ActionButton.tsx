@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/ui/cn';
-import { KeyHint } from './KeyHint';
 
 export type ActionButtonProps = Omit<ComponentProps<'button'>, 'children'> & {
   /** 버튼 이름(접근성 이름도 이것) */
@@ -11,8 +10,6 @@ export type ActionButtonProps = Omit<ComponentProps<'button'>, 'children'> & {
   size?: 'md' | 'lg';
   /** 버튼 위 한 줄 안내(막힌 이유 등) */
   hint?: string | null;
-  /** 데스크톱(정밀 포인터)에서만 보이는 키 안내, 예: "E" */
-  keyHint?: string;
 };
 
 /**
@@ -24,7 +21,6 @@ export function ActionButton({
   icon,
   size = 'md',
   hint,
-  keyHint,
   className,
   type = 'button',
   ...props
@@ -55,7 +51,6 @@ export function ActionButton({
               {label}
             </span>
           )}
-          {keyHint && <KeyHint>{keyHint}</KeyHint>}
         </span>
         {icon && (
           <span className="max-w-32 rounded-ui bg-glass px-2 text-center text-body font-extrabold break-keep text-fg text-shadow-scene group-disabled:text-fg-dim">

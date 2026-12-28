@@ -14,6 +14,7 @@ import {
   type MapDef,
   SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
+  type Snowman,
   type SnowmanLook,
   type Vec2,
 } from '@psv/shared';
@@ -111,6 +112,8 @@ export interface SnowPlay {
   readonly rolling: boolean;
   /** 손이 닿는 꾸밀 수 있는 눈사람 */
   readonly snowman: string | null;
+  /** 그 눈사람의 만든 사람 이름표 위 자리. 없는 눈사람이면 null */
+  floatOf(id: string): (Vec2 & { y: number }) | null;
   /** 눈사람을 꾸미는 중 */
   readonly decorating: boolean;
   /** 끌어서 겨누거나 막 던져서 바라볼 방향. 없으면 null */
@@ -149,6 +152,9 @@ const SPEED_TAU_MS = 180;
 
 // 이름표를 읽을 만큼 가까운 거리
 const TAG_RANGE_M = 3.5;
+// 눈사람 머리 끝에서 이름표까지, 이름표를 넘어 꾸미기 버튼까지
+const TAG_LIFT_M = 0.12;
+const FLOAT_LIFT_M = 0.5;
 const ME = '';
 const anyone = () => true;
 
@@ -328,6 +334,8 @@ export function createSnowPlay(
     report();
   };
 
+  const topOf = (s: Snowman) => groundHeight(map, s) + snowmen.heightOf(s.id);
+
   const offs = [
     handle.onEvent('snowThrown', (m) => {
       const mine = m.from === me?.id;
@@ -350,6 +358,10 @@ export function createSnowPlay(
     },
     get snowman() {
       return status.snowman;
+    },
+    floatOf(id) {
+      const s = snowmen.list.find((x) => x.id === id);
+      return s ? { x: s.x, y: topOf(s) + FLOAT_LIFT_M, z: s.z } : null;
     },
     get decorating() {
       return held !== null;
@@ -446,7 +458,7 @@ export function createSnowPlay(
     },
     updateTag(size, shown) {
       const near = shown && me ? snowmanNear(me.pose, snowmen.list, anyone, TAG_RANGE_M) : null;
-      tag.update(near, near ? groundHeight(map, near) + snowmen.heightOf(near.id) + 0.12 : 0, size);
+      tag.update(near, near ? topOf(near) + TAG_LIFT_M : 0, size);
     },
     dispose() {
       for (const off of offs) off();

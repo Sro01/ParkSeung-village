@@ -9,7 +9,7 @@ import { MessageCircle, Send, Smile, Type, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useVisualViewportSize } from '@/platform/viewport';
 import { useCatStore } from '@/store/cat';
-import { registerChatEl, useSandboxHud } from '@/store/hud';
+import { hudBlockRef, hudChatRef, useSandboxHud } from '@/store/hud';
 import { sendChat, sendEmote, sendPhrase, useRoomStore } from '@/store/room';
 import { cn } from '@/ui/cn';
 import { GameButton } from '@/ui/components/GameButton';
@@ -44,6 +44,7 @@ export function ChatPanel() {
     <IconButton
       label="이모티콘·채팅"
       data-ui
+      ref={hudBlockRef}
       aria-expanded={false}
       className="pointer-events-auto"
       onClick={() => setOpen(true)}
@@ -59,7 +60,7 @@ function OpenChat({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    registerChatEl(ref.current);
+    const offChat = hudChatRef(ref.current);
     // 캔버스는 누름의 기본 동작을 막아 포커스가 저절로 빠지지 않는다. 그대로 두면 걷는 키가 입력창으로 간다
     const release = (e: PointerEvent) => {
       const { activeElement: el } = document;
@@ -68,7 +69,7 @@ function OpenChat({ onClose }: { onClose: () => void }) {
     };
     document.addEventListener('pointerdown', release, true);
     return () => {
-      registerChatEl(null);
+      offChat?.();
       document.removeEventListener('pointerdown', release, true);
     };
   }, []);

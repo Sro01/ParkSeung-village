@@ -312,7 +312,7 @@ const nearHouse = async (page: Page, house: number) => {
   );
 };
 
-/** 그 집 문 앞까지 걸어가 버튼이 나올 때까지. 씅질이가 곁에 와 버튼을 가져가면 떠나실 때까지 다시 한다 */
+/** 그 집 문 앞까지 걸어가 버튼이 나올 때까지. 걷다가 씅질이가 쫓아오면 달래고 다시 한다 */
 async function walkToHouse(page: Page, house: number, name: string) {
   const door = MAPS.parkseung.houses[house]?.door;
   if (!door) throw new Error(`${house}: 집이 없다`);
@@ -446,7 +446,7 @@ test('빈집을 사서 꾸미고 씅질이를 부르면 놀러 온 이웃도 같
   await expect(houseButton(b.page, buy)).toBeDisabled();
   await expect(b.page.getByText('씅코인 97개가 더 필요해요')).toBeVisible();
   await shot(b.page, 'not-enough-coin');
-  // 이웃을 따라온 씅질이가 문 앞에 머물면 집주인의 집 버튼을 가로챈다
+  // 이웃을 따라온 씅질이가 문 앞에 머물면 집주인까지 쫓을 수 있다
   await walkFar(b.page, 'parkseung', { x: 40, z: 20 });
 
   expect(await platesOf(b.page)).toBe(0);

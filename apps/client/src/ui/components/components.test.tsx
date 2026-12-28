@@ -19,10 +19,10 @@ describe('공용 부품', () => {
     expect(screen.getByRole('button', { name: '메뉴' })).toBeTruthy();
   });
 
-  test('ActionButton: 이름은 라벨(키 안내 제외), 막히면 누를 수 없고 이유를 보인다', async () => {
+  test('ActionButton: 이름은 라벨, 막히면 누를 수 없고 이유를 보인다', async () => {
     const onClick = vi.fn();
     const { rerender } = render(
-      <ActionButton label="씅질이" icon={<Cat aria-hidden />} keyHint="E" onClick={onClick} />,
+      <ActionButton label="씅질이" icon={<Cat aria-hidden />} onClick={onClick} />,
     );
     await userEvent.click(screen.getByRole('button', { name: '씅질이' }));
     expect(onClick).toHaveBeenCalledTimes(1);

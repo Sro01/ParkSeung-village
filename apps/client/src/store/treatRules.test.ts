@@ -1,51 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
-import { EMPTY_STATUS, type SceneStatus } from '@/render/sandbox/sandboxRules';
-import { decideAction } from './catFlow';
-import { treatLine, treatSideAction } from './treatRules';
-import { bindRoastGauge, bindTreats, drawRoast, pressTreat } from './treats';
-
-const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({ ...EMPTY_STATUS, ...patch });
-const ctx = {
-  statueReady: false,
-  house: null,
-  claiming: false,
-};
-/** [큰 버튼, 그 위 작은 간식 버튼]의 글자 */
-const buttons = (patch: Partial<SceneStatus>) => {
-  const s = status(patch);
-  const main = decideAction(s, ctx);
-  return [main?.label, treatSideAction(s, main?.kind)?.label];
-};
-
-describe('간식 버튼', () => {
-  it('자리에 따라 받고, 들고 있으면 어디서나 먹는다. 앉아 있어도 같다', () => {
-    for (const seated of [false, true]) {
-      expect(buttons({ treatSpot: 'marshmallow', seated })).toEqual(['마시멜로 굽기', undefined]);
-      expect(buttons({ treatSpot: 'cocoa', seated })).toEqual(['핫초코 받기', undefined]);
-      expect(buttons({ treat: 'marshmallow', seated })).toEqual(['먹기', undefined]);
-      expect(buttons({ treat: 'cocoa', treatSpot: 'marshmallow', seated })).toEqual([
-        '마시기',
-        undefined,
-      ]);
-    }
-  });
-
-  it('포털이 먼저이고, 밀려난 간식 버튼은 작게 남는다. 씅질이가 요구해도 간식은 그대로다', () => {
-    const cat = { nearCat: true, demandedMe: true } as const;
-    expect(buttons({ portal: 'parkseung', treat: 'cocoa' })).toEqual(['박승마을로', '마시기']);
-    expect(buttons({ ...cat, treat: 'marshmallow' })).toEqual(['먹기', undefined]);
-    expect(buttons({ ...cat, treatSpot: 'marshmallow' })).toEqual(['마시멜로 굽기', undefined]);
-  });
-
-  it('쫓기거나 씅질이를 데리고 있으면 받을 수 없다', () => {
-    expect(buttons({ treatSpot: 'marshmallow', chased: true })).toEqual([undefined, undefined]);
-    expect(buttons({ treatSpot: 'marshmallow', exclusive: 'hold' })).toEqual([
-      undefined,
-      undefined,
-    ]);
-  });
-});
+import { treatLine } from './treatRules';
+import { bindRoastGauge, bindTreats, drawRoast, eatTreat, takeTreat } from './treats';
 
 describe('간식 저장소', () => {
   let eaten: (m: unknown) => void;
@@ -74,13 +30,11 @@ describe('간식 저장소', () => {
   });
 
   it('받기를 연타해도 날것을 바로 먹지 않는다', () => {
-    const base = { kind: 'treat', treat: 'marshmallow', label: '', disabled: false, hint: null };
-    const press = (act: 'take' | 'eat') => pressTreat({ ...base, act } as never);
-    press('take');
-    press('eat');
+    takeTreat('marshmallow');
+    eatTreat();
     expect(send.mock.calls).toEqual([['takeTreat', { kind: 'marshmallow' }]]);
     vi.advanceTimersByTime(600);
-    press('eat');
+    eatTreat();
     expect(send).toHaveBeenLastCalledWith('eatTreat', {});
   });
 

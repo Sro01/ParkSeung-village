@@ -63,7 +63,7 @@ import { createCatSight } from './catSight';
 import { CAT_URL, createCatView } from './catView';
 import { createDecorationAppear, createDecorationTracker } from './decorations';
 import { createHomeEditor, type HomeEditHooks } from './homeEditor';
-import { createFloatLayer } from './floatLayer';
+import { createFloatLayer, type HudLayout } from './floatLayer';
 import { createLabelLayer } from './labels';
 import {
   buildApartment,
@@ -95,6 +95,7 @@ import {
   floatsNear,
   houseNear,
   openPortals,
+  placesNear,
   portalNear,
   sameFloats,
   sameStatus,
@@ -106,6 +107,7 @@ import {
   wailIntervalMs,
   type FloatSpot,
   type SceneStatus,
+  type ThingSpot,
 } from './sandboxRules';
 import { createTreatLayer } from './treats/treatLayer';
 
@@ -118,7 +120,7 @@ export interface SandboxLook {
 export interface SandboxHooks extends HomeEditHooks {
   /** 화면이 샌드박스이고 대화상자가 닫혀 있다 → 이동·행동 키를 받는다 */
   isActive(): boolean;
-  /** 내 주변 상태(입구·집·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 행동 버튼은 조립 쪽이 정한다 */
+  /** 내 주변 상태(입구·집·씅질이 거리·요구·추격·독점·기분)가 바뀔 때만 불린다. 버튼 내용은 조립 쪽이 정한다 */
   setStatus(status: SceneStatus): void;
   /** 내 눈 놀이 상태(눈 놀이 맵에서만). 바뀔 때만 불리고, 맵을 떠나면 null */
   setSnow(status: SnowStatus | null): void;
@@ -129,12 +131,12 @@ export interface SandboxHooks extends HomeEditHooks {
   pressJump(): void;
   /** 앉기 키(C) */
   pressSit(): void;
-  /** 가까운 물건(가까운 순) 위에 띄울 버튼. 내용이 바뀔 때만 불린다 */
+  /** 물건·장소 위에 띄울 버튼(앞의 것이 먼저). 내용이 바뀔 때만 불린다 */
   setFloats(floats: readonly FloatSpot[]): void;
   /** 화면이 그 버튼에 걸어 둔 요소. 씬이 매 프레임 위치를 쓴다 */
   floatEl(key: string): HTMLElement | undefined;
-  /** 펼친 채팅 패널(접었으면 null) */
-  chatEl(): HTMLElement | null;
+  /** 화면에서 잰 HUD 자리. 바뀌지 않았으면 같은 객체 */
+  hudLayout(): HudLayout | null;
   /** 행동 키(E) */
   pressAction(): void;
   /** 궁디팡팡 연타 중인지(매 프레임 읽는다) */
@@ -254,7 +256,7 @@ const toSnapshot = (p: PlayerView): ResidentSnapshot => ({
 });
 
 /**
- * 샌드박스 씬 하나(방 하나). 무대에 뷰로 올리고, 매 프레임 내 이동·원격 주민·씅질이·이름표·소리·행동 버튼을 갱신한다.
+ * 샌드박스 씬 하나(방 하나). 무대에 뷰로 올리고, 매 프레임 내 이동·원격 주민·씅질이·이름표·소리·떠 있는 버튼을 갱신한다.
  * 미니게임이 위에 뜨면 무대가 이 뷰의 프레임 콜백을 멈추므로 내 위치 송신도 멈췄다가 돌아오면 이어 간다.
  */
 export async function createSandbox(
@@ -321,10 +323,7 @@ export async function createSandbox(
   setMood(scene, mapView.mood);
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
-  const floatLayer = createFloatLayer(camera, hooks.floatEl, () => [
-    hooks.chatEl(),
-    selfId ? labels.tagEl(selfId) : null,
-  ]);
+  const floatLayer = createFloatLayer(camera, hooks.floatEl, hooks.hudLayout);
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAMERA_HEIGHT,
@@ -442,6 +441,8 @@ export async function createSandbox(
   const myJump = createJumpMotion();
   const stand = { x: 0, y: 0, z: 0, ry: 0, tilt: 0 };
   let floats = NO_FLOATS;
+  // 지금 떠 있는 가구·소품 버튼. 걷는 동안 붙들려고 다음 번에 넘긴다
+  let things: readonly ThingSpot[] = [];
   const catSight = createCatSight(camera);
   const catPresence = createCatPresence();
   let catClock = CAT_CHECK_MS;
@@ -827,12 +828,14 @@ export async function createSandbox(
     return catPresence.update(elapsed, mine, catGap(), seesCat);
   };
 
-  /** 가까운 자리·스위치를 찾아 버튼을 띄운다. idle = 버튼을 띄울 수 있는 때 */
-  const sampleFloats = (dt: number, idle: boolean, canSit: boolean) => {
+  const snowmanFloat = (id: string) => snow?.floatOf(id) ?? null;
+  /** 가까운 장소·자리·스위치를 찾아 버튼을 띄운다. idle = 버튼을 띄울 수 있는 때, free = 가구를 쓸 수 있는 때 */
+  const sampleFloats = (dt: number, idle: boolean, free: boolean, canSit: boolean) => {
     floatClock += dt;
     let next = floats;
     if (!idle) {
       next = NO_FLOATS;
+      things = [];
       floatClock = FLOAT_CHECK_MS;
     } else if (floatClock >= FLOAT_CHECK_MS) {
       floatClock = 0;
@@ -842,7 +845,10 @@ export async function createSandbox(
       });
       if (home && catHere)
         for (const key of seatsBlockedByCat(homeLayout, catPos)) takenSeats.add(key);
-      next = floatsNear(canSit ? seats : [], homeLayout, pos, takenSeats, lightsOff, floats);
+      things = free
+        ? floatsNear(canSit ? seats : [], homeLayout, pos, takenSeats, lightsOff, things)
+        : [];
+      next = [...placesNear(map, sample, snowmanFloat), ...things];
     }
     if (next === floats) return;
     const same = sameFloats(floats, next);
@@ -1155,8 +1161,9 @@ export async function createSandbox(
     reportStatus(sample);
     sampleFloats(
       dt,
+      idle,
       // 의자의 "앉기"가 불 쪽으로 뻗은 마시멜로를 가린다
-      place === null && idle && treat !== 'marshmallow',
+      place === null && treat !== 'marshmallow',
       !chased && sample.exclusive === '',
     );
 

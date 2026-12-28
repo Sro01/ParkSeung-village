@@ -11,7 +11,8 @@ it('떠 있는 버튼: 지금 떠 있는 것만 처리기로 가고, 자리가 �
   setFloatHandler(press);
   pressFloat('furn_bed');
   expect(press).not.toHaveBeenCalled();
-  const bed = { key: 'furn_bed', kind: 'lie', label: '눕기' } as const;
+  const face = { label: '눕기', text: null, disabled: false, hint: null };
+  const bed = { key: 'furn_bed', kind: 'lie', ...face } as const;
   useSandboxHud.setState({ floats: [{ ...bed, target: 'furn_bed:0' }] });
   useSandboxHud.setState({ floats: [{ ...bed, target: 'furn_bed:1' }] });
   pressFloat('furn_bed');

@@ -72,7 +72,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'statue',
-    text: `광장의 이장님 석상에서 ‘씅코인 받기’를 누르면 매일 씅코인 ${STATUE_DAILY_COIN}개를 받아요`,
+    text: `광장의 이장님 석상 위에 뜨는 선물 버튼을 누르면 매일 씅코인 ${STATUE_DAILY_COIN}개를 받아요`,
     when: ({ status }) => status.statue,
   },
   {

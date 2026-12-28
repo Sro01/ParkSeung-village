@@ -1,4 +1,5 @@
 import { SwitchCamera } from 'lucide-react';
+import { hudBlockRef } from '@/store/hud';
 import { toggleView, usePrefsStore } from '@/store/prefs';
 import { IconButton } from '@/ui/components/IconButton';
 import { KeyHint } from '@/ui/components/KeyHint';
@@ -9,6 +10,7 @@ export function ViewToggle() {
   return (
     <IconButton
       label={first ? '3인칭으로 보기' : '1인칭으로 보기'}
+      ref={hudBlockRef}
       data-ui
       onClick={toggleView}
       className="pointer-events-auto absolute top-[calc(var(--edge)+var(--view-top))] right-[calc(var(--edge)+var(--touch)+var(--view-gap))] flex-col gap-0.5 bg-glass-strong [&_svg]:size-4.5"

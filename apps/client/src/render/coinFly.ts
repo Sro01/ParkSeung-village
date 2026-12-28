@@ -1,7 +1,7 @@
 import { coinChime } from '@/audio/audio';
 
-/** 씅코인을 준 곳: 오른쪽 아래 행동 버튼(석상)·친밀도 단계 상승 카드. 화면의 `data-coin-source`와 같은 값 */
-export type CoinSource = 'action' | 'card';
+/** 씅코인을 준 곳: 석상 위의 버튼·친밀도 단계 상승 카드. 화면의 `data-coin-source`와 같은 값 */
+export type CoinSource = 'statue' | 'card';
 
 const FLY_MS = 600;
 const STAGGER_MS = 80;

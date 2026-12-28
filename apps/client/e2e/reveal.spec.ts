@@ -120,7 +120,7 @@ async function fillPlays(page: Page, request: APIRequestContext, code: string) {
  */
 const catBanner = (page: Page) => page.getByText(/이장님에게 쫓기는 중…|이장님이 북어를 달라신다/);
 
-/** 달랜 뒤에도 배너가 남으면 그 상태(배너 문구·행동 버튼)를 문자열로 돌려준다 */
+/** 달랜 뒤에도 배너가 남으면 그 상태(배너 문구·버튼)를 문자열로 돌려준다 */
 async function settleCat(page: Page): Promise<string | null> {
   const banner = catBanner(page);
   for (let i = 0; i < 6 && (await banner.isVisible()); i++) {
@@ -167,7 +167,7 @@ function walkTo(page: Page, map: 'parkseung' | 'dong101', target: { x: number; z
   });
 }
 
-/** 포털 앞까지 걸어가 행동 버튼으로 옮겨 간다(씅질이 때문에 막히면 달랜 뒤 다시) */
+/** 포털 앞까지 걸어가 그 위의 버튼으로 옮겨 간다(씅질이 때문에 막히면 달랜 뒤 다시) */
 async function takePortal(
   page: Page,
   map: 'parkseung' | 'dong101',

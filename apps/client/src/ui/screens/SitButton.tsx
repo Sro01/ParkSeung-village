@@ -1,8 +1,9 @@
 import { PersonStanding, Sofa } from 'lucide-react';
 import { pressSit, useCatStore, useFloatsCovered } from '@/store/cat';
+import { hudBlockRef } from '@/store/hud';
 import { KeyHint } from '@/ui/components/KeyHint';
 
-/** 행동 버튼 위에 늘 있는 앉기 버튼. 서 있던 바닥에 앉고, 앉아 있으면 일어난다. 메뉴·시트가 덮으면 내린다 */
+/** 부채꼴 왼쪽 위에 늘 있는 앉기 버튼. 서 있던 바닥에 앉고, 앉아 있으면 일어난다. 메뉴·시트가 덮으면 내린다 */
 export function SitButton() {
   const seated = useCatStore((s) => s.status.seated);
   const canSit = useCatStore((s) => s.status.canSit);
@@ -11,6 +12,7 @@ export function SitButton() {
   return (
     <button
       type="button"
+      ref={hudBlockRef}
       data-ui
       aria-label={seated ? '일어나기' : '바닥에 앉기'}
       disabled={!seated && !canSit}

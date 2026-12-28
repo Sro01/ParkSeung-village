@@ -1,6 +1,7 @@
 import { roastOf, type Roast } from '@psv/game-core';
+import type { TreatKind } from '@psv/shared';
 import type { RoomHandle } from '@/net/room';
-import { treatLine, type TreatAction } from './treatRules';
+import { treatLine } from './treatRules';
 
 // 연타하면 받기의 답이 오자마자 날것을 먹어 버린다
 const EAT_GUARD_MS = 500;
@@ -21,12 +22,14 @@ export function bindTreats(h: RoomHandle, showToast: (text: string) => void): ()
   };
 }
 
-export function pressTreat({ act, treat }: TreatAction): void {
-  const now = performance.now();
-  if (act === 'take') {
-    takenAt = now;
-    handle?.send('takeTreat', { kind: treat });
-  } else if (now - takenAt >= EAT_GUARD_MS) handle?.send('eatTreat', {});
+export function takeTreat(kind: TreatKind): void {
+  takenAt = performance.now();
+  handle?.send('takeTreat', { kind });
+}
+
+/** 한 입(모금) */
+export function eatTreat(): void {
+  if (performance.now() - takenAt >= EAT_GUARD_MS) handle?.send('eatTreat', {});
 }
 
 export function stowTreat(): void {

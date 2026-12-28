@@ -6,8 +6,12 @@ import {
   levelForPoints,
   type HouseAction,
 } from '@psv/game-core';
-import { EMPTY_STATUS, type FloatSpot, type SceneStatus } from '@/render/sandbox/sandboxRules';
-import { heldTreatAction, takeTreatAction, type TreatAction } from './treatRules';
+import {
+  EMPTY_STATUS,
+  type FloatSpot,
+  type FloatUse,
+  type SceneStatus,
+} from '@/render/sandbox/sandboxRules';
 import { josaIGa } from '@/text/josa';
 import { shortName } from '@/text/shortName';
 import {
@@ -24,15 +28,15 @@ import {
   type InteractionId,
   type InteractRejectReason,
   type MapId,
-  type MinigameId,
   type PlayerProgress,
   type PortalMap,
+  type TreatKind,
   type RoomKind,
   type ToastMessage,
 } from '@psv/shared';
 
 /**
- * 씅질이 상호작용의 순수 규칙: 메뉴 항목, 씅질이 버튼, 큰 행동 버튼, 서버 메시지 → 내 진행·알림.
+ * 씅질이 상호작용의 순수 규칙: 메뉴 항목, 씅질이 버튼, 물건·장소 버튼, E키 순서, 서버 메시지 → 내 진행·알림.
  * 저장소(`@/store/cat`)가 이 함수들을 부르고, 화면은 저장소만 읽는다.
  */
 
@@ -155,34 +159,31 @@ export function decideCatAction(
   return s.canCallCat ? { kind: 'menu', label: '씅질이', disabled: false, hint: null } : null;
 }
 
-// ---- 큰 행동 버튼 ----
+// ---- 물건·장소 버튼 ----
 
-export type SandboxAction =
-  | {
-      kind: 'minigame';
-      minigame: MinigameId;
-      label: string;
-      disabled: boolean;
-      hint: string | null;
-    }
-  | { kind: 'portal'; map: PortalMap; label: string; disabled: boolean; hint: string | null }
-  | { kind: 'snowman'; snowman: string; label: string; disabled: boolean; hint: string | null }
-  | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
-  | TreatAction
-  | {
-      kind: 'statue';
-      label: string;
-      disabled: boolean;
-      hint: string | null;
-    };
+export type FloatAction = FloatUse & {
+  /** 자리가 아니라 물건마다 하나다. 가까운 자리가 바뀌어도 누르던 버튼이 새로 그려지지 않게 */
+  key: string;
+  /** 접근성 이름 */
+  label: string;
+  /** 화면에 쓰는 이름. null이면 아이콘만 */
+  text: string | null;
+  disabled: boolean;
+  /** 누를 수 없는 까닭 */
+  hint: string | null;
+};
 
-/** 물건 위에 떠 있는 버튼의 글자 */
-export const FLOAT_LABELS: Readonly<Record<FloatSpot['kind'], string>> = {
+const THING_LABELS = {
   sit: '앉기',
   lie: '눕기',
   swing: '그네 타기',
   switchOn: '켜기',
   switchOff: '끄기',
+} as const;
+
+const TREAT_LABELS: Readonly<Record<TreatKind, string>> = {
+  marshmallow: '마시멜로 굽기',
+  cocoa: '핫초코 받기',
 };
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
@@ -220,17 +221,13 @@ function houseLabel(action: HouseAction): string {
 
 export const missingCoinHint = (missing: number) => `씅코인 ${missing}개가 더 필요해요`;
 
-function houseButton(
-  house: number,
-  action: HouseAction,
-  { chased, claiming }: { chased: boolean; claiming: boolean },
-): SandboxAction {
+/** 집 앞 버튼. 누를 수 없으면 hint가 까닭이다 */
+function houseButton(action: HouseAction, { chased, claiming }: FloatContext) {
   const missing = action.kind === 'buy' ? action.missing : 0;
+  const label = houseLabel(action);
   return {
-    kind: 'house',
-    house,
-    label: houseLabel(action),
-    disabled: chased || claiming || missing > 0,
+    label,
+    text: label,
     hint: chased
       ? CHASED_ENTRANCE_HINT
       : claiming
@@ -264,72 +261,100 @@ function giveBugeoAction(
   };
 }
 
-const statueAction = (ready: boolean): SandboxAction => ({
-  kind: 'statue',
-  label: '씅코인 받기',
-  disabled: !ready,
-  hint: ready ? null : '내일 또 받을 수 있어요',
-});
+export interface FloatContext {
+  chased: boolean;
+  /** 지금 맵의 석상에서 오늘 씅코인을 받을 수 있다 */
+  statueReady: boolean;
+  /** 그 문 앞에서 할 수 있는 일. 집이 장식인 공개 채널은 null */
+  houseAt(house: number): HouseAction | null;
+  /** 자리 신청의 답을 기다린다 */
+  claiming: boolean;
+}
 
-/**
- * 버튼 하나의 우선순위: 포털 > 손에 든 간식 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
- * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
- * 씅질이 것은 `decideCatAction`이 따로 정한다. 밀려난 간식 버튼은 `treatSideAction`이 작게 띄운다.
- * 앉아 있는 동안에는 간식 것만 남긴다(다른 것은 일어나서 한다).
- */
-export function decideAction(
-  now: SceneStatus,
-  ctx: {
-    statueReady: boolean;
-    /** 내가 선 문 앞(`now.house`)에서 할 수 있는 일. 집이 장식인 공개 채널은 null */
-    house: HouseAction | null;
-    /** 자리 신청의 답을 기다린다 */
-    claiming: boolean;
-  },
-): SandboxAction | null {
-  if (now.frozen) return null;
-  const s = now.seated ? { ...now, portal: null, house: null, statue: false, entrance: null } : now;
-  if (s.portal) {
-    return {
-      kind: 'portal',
-      map: s.portal,
-      label: PORTAL_LABELS[s.portal],
-      disabled: s.chased,
-      hint: s.chased ? CHASED_PORTAL_HINT : null,
-    };
+const icon = (label: string, hint: string | null = null) => ({ label, text: null, hint });
+
+function floatFace(spot: FloatUse, ctx: FloatContext) {
+  switch (spot.kind) {
+    case 'portal': {
+      const label = PORTAL_LABELS[spot.target];
+      return { label, text: label, hint: ctx.chased ? CHASED_PORTAL_HINT : null };
+    }
+    case 'house': {
+      const action = ctx.houseAt(spot.target);
+      return action && houseButton(action, ctx);
+    }
+    case 'minigame': {
+      const { name } = MINIGAMES[spot.target];
+      return {
+        label: `${name} 시작`,
+        text: name,
+        hint: ctx.chased ? CHASED_ENTRANCE_HINT : null,
+      };
+    }
+    case 'statue':
+      return icon('씅코인 받기', ctx.statueReady ? null : '내일 또 받을 수 있어요');
+    case 'snowman':
+      return icon('눈사람 꾸미기');
+    case 'treat':
+      return icon(TREAT_LABELS[spot.target]);
+    default:
+      return icon(THING_LABELS[spot.kind]);
   }
-  const held = heldTreatAction(s);
-  if (held) return held;
-  if (s.snowman !== null)
-    return { kind: 'snowman', snowman: s.snowman, label: '꾸미기', disabled: false, hint: null };
-  const take = takeTreatAction(s);
-  if (take) return take;
-  if (s.house !== null && ctx.house)
-    return houseButton(s.house, ctx.house, { chased: s.chased, claiming: ctx.claiming });
-  if (s.statue) return statueAction(ctx.statueReady);
-  if (!s.entrance) return null;
-  return {
-    kind: 'minigame',
-    minigame: s.entrance,
-    label: `${MINIGAMES[s.entrance].name} 시작`,
-    disabled: s.chased,
-    hint: s.chased ? CHASED_ENTRANCE_HINT : null,
-  };
+}
+
+/** 씬이 찾은 물건·장소에 붙일 버튼. 할 일이 없으면 null */
+export function floatAction(spot: FloatSpot, ctx: FloatContext): FloatAction | null {
+  const face = floatFace(spot, ctx);
+  return face && { ...spot, ...face, disabled: face.hint !== null };
 }
 
 /** 저장소에 바뀔 때만 쓰려고 내용으로 비교한다 */
-export function sameAction(a: SandboxAction | null, b: SandboxAction | null): boolean {
-  if (a === null || b === null) return a === b;
+export function sameFloatActions(a: readonly FloatAction[], b: readonly FloatAction[]): boolean {
   return (
-    a.kind === b.kind &&
-    a.label === b.label &&
-    a.disabled === b.disabled &&
-    a.hint === b.hint &&
-    (a.kind !== 'minigame' || (b.kind === 'minigame' && a.minigame === b.minigame)) &&
-    (a.kind !== 'portal' || (b.kind === 'portal' && a.map === b.map)) &&
-    (a.kind !== 'snowman' || (b.kind === 'snowman' && a.snowman === b.snowman)) &&
-    (a.kind !== 'house' || (b.kind === 'house' && a.house === b.house))
+    a.length === b.length &&
+    a.every((f, i) => {
+      const g = b[i];
+      return (
+        f.key === g?.key &&
+        f.kind === g.kind &&
+        f.target === g.target &&
+        f.label === g.label &&
+        f.hint === g.hint
+      );
+    })
   );
+}
+
+// ---- 행동 키(E) ----
+
+/**
+ * E키가 누를 것: 'menu'(열린 씅질이 메뉴 닫기), 'cat', 'treat'(손에 든 간식 먹기) 또는 떠 있는 버튼의 key.
+ * 순서는 열린 메뉴 닫기 > 북어·궁디팡팡 > 포털 > 손에 든 간식 > 다른 장소 > 곁의 씅질이 > 가구·소품 > 조금 떨어진 씅질이.
+ * 누를 수 없는 버튼은 건너뛴다. 화면의 "E" 표시도 이 답을 따른다
+ */
+export function actKeyTarget({
+  menuOpen,
+  catAction,
+  pending,
+  status,
+  floats,
+}: {
+  menuOpen: boolean;
+  catAction: CatAction | null;
+  /** 씅질이의 답을 기다리는 중 */
+  pending: boolean;
+  status: Pick<SceneStatus, 'nearCat' | 'treat'>;
+  floats: readonly FloatAction[];
+}): string | null {
+  if (menuOpen) return 'menu';
+  const cat = catAction !== null && !catAction.disabled;
+  // 북어를 드리고 답을 기다리는 동안 한 번 더 눌러도 다른 버튼으로 새지 않는다
+  if (cat && catAction.kind !== 'menu') return pending ? null : 'cat';
+  const [first] = floats.filter((f) => !f.disabled);
+  if (status.treat && first?.kind !== 'portal') return 'treat';
+  const callable = cat && !pending;
+  if (first && !(first.kind in THING_LABELS && callable && status.nearCat)) return first.key;
+  return callable ? 'cat' : null;
 }
 
 // ---- 마을 장식·반전 ----

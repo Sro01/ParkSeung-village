@@ -1,41 +1,40 @@
 import { ROAST_GOLDEN } from '@psv/shared';
-import { Coffee, Flame, X } from 'lucide-react';
+import { Coffee, Cookie, X } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
-import { useCatStore } from '@/store/cat';
-import { useSandboxHud } from '@/store/hud';
-import { treatSideAction } from '@/store/treatRules';
-import { bindRoastGauge, pressTreat, stowTreat } from '@/store/treats';
+import { useActTarget, useCatStore, useFloatsCovered } from '@/store/cat';
+import { hudBlockRef } from '@/store/hud';
+import { bindRoastGauge, eatTreat, stowTreat } from '@/store/treats';
 import { IconButton } from '@/ui/components/IconButton';
+import { KeyHint } from '@/ui/components/KeyHint';
 
-/** 큰 행동 버튼 바로 위 한 줄: 굽기 게이지, 포털에 밀려난 간식 버튼, 치우기 */
+/** 부채꼴 왼쪽 위 한 줄: 굽기 게이지, 먹기·마시기, 치우기 */
 export function TreatControls() {
-  const status = useCatStore((s) => s.status);
-  const mainKind = useSandboxHud((s) => s.action?.kind);
-  const side = treatSideAction(status, mainKind);
-  if (!status.treat && !side) return null;
+  const treat = useCatStore((s) => s.status.treat);
+  const onKey = useActTarget() === 'treat';
+  if (useFloatsCovered() || !treat) return null;
   return (
-    <div className="flex items-center gap-2">
-      {status.treat === 'marshmallow' && <RoastGauge />}
-      {side && (
-        <IconButton
-          label={side.label}
-          data-ui
-          className="pointer-events-auto"
-          onClick={() => pressTreat(side)}
-        >
-          {side.treat === 'cocoa' ? <Coffee /> : <Flame />}
-        </IconButton>
-      )}
-      {status.treat && (
-        <IconButton
-          label={status.treat === 'cocoa' ? '핫초코 치우기' : '마시멜로 치우기'}
-          data-ui
-          className="pointer-events-auto"
-          onClick={stowTreat}
-        >
-          <X />
-        </IconButton>
-      )}
+    <div
+      ref={hudBlockRef}
+      className="absolute right-[calc(var(--fan-extent)+12px)] bottom-[calc(var(--edge)+var(--sit-lift)+64px)] flex items-center gap-2"
+    >
+      {treat === 'marshmallow' && <RoastGauge />}
+      <IconButton
+        label={treat === 'cocoa' ? '마시기' : '먹기'}
+        data-ui
+        className="pointer-events-auto relative bg-glass-strong"
+        onClick={eatTreat}
+      >
+        {treat === 'cocoa' ? <Coffee /> : <Cookie />}
+        {onKey && <KeyHint>E</KeyHint>}
+      </IconButton>
+      <IconButton
+        label={treat === 'cocoa' ? '핫초코 치우기' : '마시멜로 치우기'}
+        data-ui
+        className="pointer-events-auto"
+        onClick={stowTreat}
+      >
+        <X />
+      </IconButton>
     </div>
   );
 }

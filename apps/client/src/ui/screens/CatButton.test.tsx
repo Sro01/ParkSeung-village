@@ -19,7 +19,7 @@ const button = () => screen.queryByRole<HTMLButtonElement>('button');
 
 beforeEach(() => {
   press.mockClear();
-  useSandboxHud.setState({ scene: 'ready', action: null });
+  useSandboxHud.setState({ scene: 'ready', floats: [] });
   useRoomStore.setState({ status: 'connected' });
   useCatStore.setState({
     catAction: null,

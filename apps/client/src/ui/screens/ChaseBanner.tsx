@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useCatStore } from '@/store/cat';
 import { BUGEO_PRICE } from '@psv/game-core';
 import { noBugeoHint } from '@/store/catFlow';
+import { hudBlockRef } from '@/store/hud';
 import { useProgressStore } from '@/store/progress';
 import { cn } from '@/ui/cn';
 
@@ -49,6 +50,7 @@ export function ChaseBanner({
   if (chasedSince !== null) {
     return (
       <div
+        ref={hudBlockRef}
         role="status"
         className={cn(
           'pointer-events-none flex flex-col items-center rounded-ui border border-line bg-glass-strong px-3 py-1 text-center text-shadow-scene',
@@ -72,6 +74,7 @@ export function ChaseBanner({
   if (!demanded) return null;
   return (
     <p
+      ref={hudBlockRef}
       role="status"
       className={cn(
         'pointer-events-none rounded-ui border border-line bg-glass-strong px-3 py-2 text-body font-extrabold whitespace-nowrap text-accent text-shadow-scene',

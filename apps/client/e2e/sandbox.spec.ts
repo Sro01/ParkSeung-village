@@ -172,7 +172,7 @@ test('샌드박스(친구 마을): 서로의 이름표가 보이고, 이모티�
   await b.page.context().close();
 });
 
-test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지 → 결과 → 마을로 돌아오면 같은 자리, GPU 자원 수도 같다', async ({
+test('미니게임 왕복: 입구 위의 버튼으로 궁디팡팡 챌린지 → 결과 → 마을로 돌아오면 같은 자리, GPU 자원 수도 같다', async ({
   browser,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
@@ -207,11 +207,13 @@ test('미니게임 왕복: 입구 앞 행동 버튼으로 궁디팡팡 챌린지
   await expect(a.page.locator('[data-label]:visible')).toHaveCount(0);
   // 카운트다운(3초) 뒤 몇 번 두드려 서버가 받는 점수로 끝낸다
   await a.page.waitForTimeout(3500);
-  for (let i = 0; i < 15; i++) {
-    await pat.tap();
+  // 기계가 바쁘면 다 두드리기 전에 판이 끝나 버튼이 사라진다
+  const ended = a.page.getByRole('button', { name: '마을로' });
+  for (let i = 0; i < 15 && !(await ended.isVisible()); i++) {
+    await pat.tap({ timeout: 2000 }).catch(() => undefined);
     await a.page.waitForTimeout(120);
   }
-  await a.page.getByRole('button', { name: '마을로' }).tap({ timeout: 30_000 });
+  await ended.tap({ timeout: 30_000 });
 
   await expect(a.page.getByTestId('channel-label')).toBeVisible();
   await expect(nameTag(a.page, '팡팡주민')).toBeVisible();

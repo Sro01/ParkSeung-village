@@ -1,6 +1,6 @@
 import type { MapDef, MapId, MinigameId, PortalMap, SurfaceKind, Vec2 } from '@psv/shared';
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
-import { useSandboxHud } from '@/store/hud';
+import { hudBlockRef, useSandboxHud } from '@/store/hud';
 import { cn } from '@/ui/cn';
 
 /** 씅질이는 이 거리(m) 안에 있을 때만 미니맵에 나온다(씅질이 찾기와 겹치지 않게) */
@@ -263,6 +263,7 @@ export function Minimap({ map, portals, className, ref }: MinimapProps) {
 
   return (
     <button
+      ref={hudBlockRef}
       type="button"
       data-ui
       aria-label={expanded ? '미니맵 작게 보기' : '미니맵 크게 보기'}

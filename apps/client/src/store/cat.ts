@@ -14,24 +14,25 @@ import { flyCoins } from '@/render/coinFly';
 import type { FloatSpot } from '@/render/sandbox/sandboxRules';
 import {
   EMPTY_STATUS,
-  FLOAT_LABELS,
-  decideAction,
+  actKeyTarget,
   decideCatAction,
+  floatAction,
   reduceCatMessage,
-  sameAction,
+  sameFloatActions,
   type CatAction,
   type CatMessage,
+  type FloatAction,
   type MenuItem,
   type SceneStatus,
 } from './catFlow';
 import { leaveHome, toggleLight, useHomeStore } from './home';
 import { closeHouseWindows, houseActionAt, pressHouse, useHouseStore } from './house';
-import { pressFloat, setFloatHandler, useSandboxHud, type FloatAction } from './hud';
+import { pressFloat, setFloatHandler, useSandboxHud } from './hud';
 import { useProgressStore } from './progress';
 import { useRoomStore } from './roomState';
 import { useSessionStore } from './session';
 import { openSnowman, useSnowStore } from './snow';
-import { pressTreat } from './treats';
+import { eatTreat, takeTreat } from './treats';
 
 interface CatToast {
   key: number;
@@ -90,6 +91,8 @@ const DAY_CHECK_MS = 1000;
 let handle: RoomHandle | null = null;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
 let travel: ((map: PortalMap) => void) | null = null;
+// 씬이 찾은 물건·장소. 버튼 글자는 씅코인·이웃 등이 바뀔 때마다 여기서 다시 정한다
+let spots: readonly FloatSpot[] = [];
 let key = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -112,26 +115,25 @@ export function takeCatToasts(): CatToast[] {
 /** 버튼 상태를 다시 정한다(씬 상태·씅코인·가진 것·석상 받은 날·추격 팡팡 준비·집 주민이 바뀔 때) */
 function refreshAction(): void {
   const { status, chasePatReady } = useCatStore.getState();
+  const { chased } = status;
   const p = useProgressStore.getState().progress;
   const statueReady =
     handle !== null &&
     MAPS[handle.map].statue !== null &&
     p !== null &&
     canClaimStatue(p, Date.now());
-  // 꾸미는 동안에는 버튼 자리에 꾸미기 화면이 온다
+  // 꾸미는 동안에는 꾸미기 화면이 온다
   const editing = useHomeStore.getState().editing;
   const items = { bugeo: p?.bugeo ?? 0, coin: p?.coin ?? 0 };
   useCatStore.setState({
     statueReady,
     catAction: editing ? null : decideCatAction(status, { ...items, chasePatReady, statueReady }),
   });
-  const action = decideAction(status, {
-    statueReady,
-    house: status.house === null ? null : houseActionAt(status.house),
-    claiming: useHouseStore.getState().claiming !== null,
-  });
-  const next = editing ? null : action;
-  if (!sameAction(next, useSandboxHud.getState().action)) useSandboxHud.setState({ action: next });
+  const claiming = useHouseStore.getState().claiming !== null;
+  const ctx = { chased, statueReady, houseAt: houseActionAt, claiming };
+  const floats = editing ? [] : spots.flatMap((spot) => floatAction(spot, ctx) ?? []);
+  if (!sameFloatActions(floats, useSandboxHud.getState().floats))
+    useSandboxHud.setState({ floats });
 }
 
 function setPending(id: InteractionId | null): void {
@@ -161,31 +163,24 @@ export function setSceneStatus(status: SceneStatus): void {
   refreshAction();
 }
 
-/** 큰 행동 버튼을 누를 수 없는 때(시트·대화상자가 덮었거나 연타·연출·이동 중) */
-function actionCovered(): boolean {
+/** 부채꼴과 물건·장소 버튼을 숨기고 누름도 받지 않는 때(시트·대화상자·씅질이 메뉴가 덮었거나 연타·연출·이동 중이거나 끊겼다) */
+export function floatsCovered(): boolean {
   const hud = useSandboxHud.getState();
+  const cat = useCatStore.getState();
   const { listed, confirm } = useHouseStore.getState();
   return (
+    hud.scene !== 'ready' ||
     hud.reveal !== null ||
     hud.travel !== null ||
     hud.menuOpen ||
     hud.villageOpen ||
+    cat.menuOpen ||
+    cat.patMash !== null ||
     useSnowStore.getState().editing !== null ||
     useHomeStore.getState().shopOpen ||
     listed !== null ||
     confirm !== null ||
     useSessionStore.getState().settingsOpen ||
-    useCatStore.getState().patMash !== null
-  );
-}
-
-/** 부채꼴과 떠 있는 버튼을 숨기고 누름도 받지 않는 때 */
-export function floatsCovered(): boolean {
-  const hud = useSandboxHud.getState();
-  return (
-    actionCovered() ||
-    hud.scene !== 'ready' ||
-    useCatStore.getState().menuOpen ||
     useRoomStore.getState().status !== 'connected'
   );
 }
@@ -209,19 +204,41 @@ function onCoverChange(cb: () => void): () => void {
 
 export const useFloatsCovered = (): boolean => useSyncExternalStore(onCoverChange, floatsCovered);
 
-/** 씬이 가까운 물건이 바뀔 때 부른다 */
-export function setFloats(floats: readonly FloatSpot[]): void {
-  useSandboxHud.setState({
-    floats: handle
-      ? floats.map(({ key, kind, target }) => ({ key, kind, label: FLOAT_LABELS[kind], target }))
-      : [],
-  });
+/** 씬이 곁의 물건·장소가 바뀔 때 부른다 */
+export function setFloats(next: readonly FloatSpot[]): void {
+  spots = handle ? next : [];
+  refreshAction();
 }
 
-function runFloat({ kind, target }: FloatAction): void {
-  if (!handle || floatsCovered()) return;
-  if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
-  else handle.send('seat', { seat: target });
+function runFloat(float: FloatAction): void {
+  if (!handle || float.disabled || floatsCovered()) return;
+  switch (float.kind) {
+    case 'portal':
+      if (handle.map === 'myroom') leaveHome();
+      else travel?.(float.target);
+      return;
+    case 'snowman':
+      openSnowman(float.target);
+      return;
+    case 'treat':
+      takeTreat(float.target);
+      return;
+    case 'house':
+      pressHouse(float.target);
+      return;
+    case 'statue':
+      takeStatueCoin();
+      return;
+    case 'minigame':
+      useSessionStore.getState().startMinigame(float.target);
+      return;
+    case 'switchOn':
+    case 'switchOff':
+      toggleLight(float.target);
+      return;
+    default:
+      handle.send('seat', { seat: float.target });
+  }
 }
 
 /** 앉기 버튼·키(C): 서 있던 바닥에 앉고, 앉아 있으면 어디서든 일어난다 */
@@ -383,43 +400,23 @@ export function pressCatButton(): void {
   else useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
 }
 
-/** 행동 키(E): 열린 씅질이 메뉴 닫기 > 북어·궁디팡팡 > 큰 행동 버튼 > 곁의 씅질이 > 가까운 물건 > 조금 떨어진 씅질이 */
-export function pressActKey(): void {
-  const { action, floats } = useSandboxHud.getState();
-  const { menuOpen, status, catAction } = useCatStore.getState();
-  const [float] = floats;
-  if (menuOpen) closeCatMenu();
-  else if (catAction && catAction.kind !== 'menu' && !catAction.disabled) pressCatButton();
-  else if (action) pressSandboxAction();
-  else if (float && !(catAction && status.nearCat)) pressFloat(float.key);
-  else pressCatButton();
-}
+const actTarget = (): string | null => {
+  const { menuOpen, catAction, pending, status } = useCatStore.getState();
+  const { floats } = useSandboxHud.getState();
+  return actKeyTarget({ menuOpen, catAction, pending: pending !== null, status, floats });
+};
 
-/** 큰 행동 버튼 */
-export function pressSandboxAction(): void {
-  const action = useSandboxHud.getState().action;
-  if (!action || action.disabled || actionCovered()) return;
-  switch (action.kind) {
-    case 'minigame':
-      useSessionStore.getState().startMinigame(action.minigame);
-      return;
-    case 'portal':
-      if (handle?.map === 'myroom') leaveHome();
-      else travel?.(action.map);
-      return;
-    case 'snowman':
-      openSnowman(action.snowman);
-      return;
-    case 'house':
-      pressHouse(action.house);
-      return;
-    case 'treat':
-      pressTreat(action);
-      return;
-    case 'statue':
-      takeStatueCoin();
-      return;
-  }
+/** 지금 E키가 누를 것(`actKeyTarget`). PC 키 안내를 그 버튼에만 붙인다 */
+export const useActTarget = (): string | null => useSyncExternalStore(onCoverChange, actTarget);
+
+/** 행동 키(E) */
+export function pressActKey(): void {
+  const target = actTarget();
+  if (target === 'menu') closeCatMenu();
+  else if (target === 'cat') pressCatButton();
+  else if (target === 'treat') {
+    if (!floatsCovered()) eatTreat();
+  } else if (target) pressFloat(target);
 }
 
 function takeStatueCoin(): void {
@@ -431,5 +428,5 @@ function takeStatueCoin(): void {
   });
   if (gained === 0) return;
   pushToast(`이장님 석상이 씅코인을 주셨다! (+${gained})`);
-  flyCoins('action', gained);
+  flyCoins('statue', gained);
 }

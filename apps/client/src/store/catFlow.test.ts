@@ -8,18 +8,22 @@ import {
 } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
 import {
-  decideAction,
+  actKeyTarget,
   decideCatAction,
   decorationToast,
+  floatAction,
   interactionMenu,
   revealDecision,
   reduceCatMessage,
-  sameAction,
+  sameFloatActions,
   type CatMessage,
+  type FloatAction,
+  type FloatContext,
   type FlowContext,
   type MenuContext,
   type SceneStatus,
 } from './catFlow';
+import type { FloatUse } from '@/render/sandbox/sandboxRules';
 
 const NOW = Date.UTC(2026, 11, 16, 3);
 const DEFS = Object.values(INTERACTIONS);
@@ -253,56 +257,65 @@ describe('decideCatAction', () => {
   });
 });
 
-describe('decideAction', () => {
-  const ctx = {
-    statueReady: true,
-    house: null,
-    claiming: false,
-  };
-
-  it('아무것도 없으면 버튼 없음, 입구 근처면 미니게임', () => {
-    expect(decideAction(status(), ctx)).toBeNull();
-    expect(decideAction(status({ entrance: 'patChallenge' }), ctx)).toMatchObject({
-      kind: 'minigame',
-      minigame: 'patChallenge',
-      label: '궁디팡팡 챌린지 시작',
-      disabled: false,
+describe('actKeyTarget', () => {
+  const menu = { kind: 'menu', label: '씅질이', disabled: false, hint: null } as const;
+  const give = { ...menu, kind: 'giveBugeo' } as const;
+  const float = (key: string, use: FloatUse, disabled = false): FloatAction => ({
+    ...use,
+    key,
+    label: key,
+    text: null,
+    disabled,
+    hint: null,
+  });
+  const chair = float('chair', { kind: 'sit', target: 'c:0' });
+  const portal = float('portal', { kind: 'portal', target: 'parkseung' });
+  const snowman = float('snowman', { kind: 'snowman', target: 's1' });
+  const statue = (disabled = false) =>
+    float('statue', { kind: 'statue', target: 'statue' }, disabled);
+  type Ctx = Parameters<typeof actKeyTarget>[0];
+  const at = ({ near = false, treat = '', ...patch }: Partial<Ctx> & AtStatus) =>
+    actKeyTarget({
+      menuOpen: false,
+      catAction: null,
+      pending: false,
+      floats: [],
+      ...patch,
+      status: { nearCat: near, treat },
     });
+  interface AtStatus {
+    near?: boolean;
+    treat?: SceneStatus['treat'];
+  }
+
+  it('열린 메뉴 > 북어·팡팡 > 장소 > 곁의 씅질이 > 가구 > 떨어진 씅질이', () => {
+    expect(at({ menuOpen: true, catAction: give, floats: [portal] })).toBe('menu');
+    expect(at({ near: true, catAction: give, floats: [portal] })).toBe('cat');
+    expect(at({ near: true, catAction: menu, floats: [portal, chair] })).toBe('portal');
+    expect(at({ near: true, catAction: menu, floats: [chair] })).toBe('cat');
+    expect(at({ catAction: menu, floats: [chair] })).toBe('chair');
+    expect(at({ catAction: menu })).toBe('cat');
+    expect(at({})).toBeNull();
   });
 
-  it('씅질이가 곁에 있거나 요구해도 이 버튼은 그대로다', () => {
-    const cat = { nearCat: true, canCallCat: true, demandedMe: true };
-    expect(decideAction(status(cat), ctx)).toBeNull();
-    expect(decideAction(status({ ...cat, portal: 'dong101' }), ctx)).toMatchObject({
-      kind: 'portal',
-      disabled: false,
-    });
+  it('손에 든 간식은 포털 다음, 다른 장소보다 먼저다', () => {
+    expect(at({ treat: 'cocoa', floats: [portal, snowman] })).toBe('portal');
+    expect(at({ treat: 'cocoa', floats: [snowman] })).toBe('treat');
+    expect(at({ treat: 'marshmallow', near: true, catAction: menu })).toBe('treat');
   });
 
-  it('얼어 있으면 무엇이 곁에 있어도 버튼이 없다', () => {
-    const near = { nearCat: true, portal: 'parkseung', treatSpot: 'cocoa' } as const;
-    expect(decideAction(status({ ...near, frozen: true }), ctx)).toBeNull();
+  it('누를 수 없는 버튼은 건너뛴다', () => {
+    const broke = { ...give, disabled: true };
+    expect(at({ near: true, catAction: broke, floats: [statue()] })).toBe('statue');
+    expect(at({ near: true, catAction: broke, floats: [chair] })).toBe('chair');
+    expect(at({ near: true, catAction: broke, floats: [statue(true)] })).toBeNull();
+    expect(at({ near: true, catAction: menu, floats: [statue(true), chair] })).toBe('cat');
+    expect(at({ near: true, catAction: menu, pending: true, floats: [chair] })).toBe('chair');
+    expect(at({ catAction: menu, pending: true })).toBeNull();
   });
 
-  it('눈사람 꾸미기는 손에 든 간식 다음, 간식 받기보다 먼저다', () => {
-    const near = { snowman: 's1', treatSpot: 'cocoa' } as const;
-    expect(decideAction(status(near), ctx)).toMatchObject({ kind: 'snowman', snowman: 's1' });
-    expect(decideAction(status({ ...near, treat: 'cocoa' }), ctx)?.kind).toBe('treat');
-  });
-
-  it('쫓기는 중이면 입구를 막는다', () => {
-    expect(decideAction(status({ chased: true, entrance: 'flee366' }), ctx)).toMatchObject({
-      kind: 'minigame',
-      disabled: true,
-      hint: '이장님이 따라와서 못 들어가요',
-    });
-  });
-
-  it('sameAction은 내용으로 비교한다', () => {
-    const a = decideAction(status({ statue: true }), ctx);
-    expect(sameAction(a, decideAction(status({ statue: true }), ctx))).toBe(true);
-    expect(sameAction(a, null)).toBe(false);
-    expect(sameAction(null, null)).toBe(true);
+  it('북어를 드리고 답을 기다리는 동안에는 다른 버튼으로 새지 않는다', () => {
+    expect(at({ near: true, catAction: give, pending: true, floats: [portal] })).toBeNull();
   });
 });
 
@@ -480,125 +493,106 @@ describe('reduceCatMessage', () => {
   });
 });
 
-describe('석상 버튼', () => {
-  const ctx = {
+describe('floatAction', () => {
+  const at = { key: 'k', x: 1, y: 2, z: 3 };
+  const ctx: FloatContext = {
+    chased: false,
     statueReady: true,
-    house: null,
+    houseAt: () => null,
     claiming: false,
   };
+  const open = { disabled: false, hint: null };
 
-  it('석상 곁이면 "씅코인 받기", 오늘 받았으면 막고 안내', () => {
-    expect(decideAction(status({ statue: true }), ctx)).toEqual({
-      kind: 'statue',
-      label: '씅코인 받기',
-      disabled: false,
-      hint: null,
-    });
-    expect(decideAction(status({ statue: true }), { ...ctx, statueReady: false })).toMatchObject({
-      kind: 'statue',
-      disabled: true,
-      hint: '내일 또 받을 수 있어요',
-    });
-    // 쫓기는 중이어도 씅질이가 떨어져 있으면 받을 수 있다
-    expect(decideAction(status({ statue: true, chased: true }), ctx)).toMatchObject({
-      kind: 'statue',
-      disabled: false,
-    });
+  it.each<[FloatUse, string, string | null]>([
+    [{ kind: 'portal', target: 'dong101' }, '101동 앞마당으로', '101동 앞마당으로'],
+    [{ kind: 'portal', target: 'parkseung' }, '박승마을로', '박승마을로'],
+    [{ kind: 'portal', target: 'xmas' }, '크리스마스 마을로', '크리스마스 마을로'],
+    [{ kind: 'minigame', target: 'flee366' }, '366일 도망 시작', '366일 도망'],
+    [{ kind: 'minigame', target: 'patChallenge' }, '궁디팡팡 챌린지 시작', '궁디팡팡 챌린지'],
+    [{ kind: 'statue', target: 'statue' }, '씅코인 받기', null],
+    [{ kind: 'treat', target: 'marshmallow' }, '마시멜로 굽기', null],
+    [{ kind: 'treat', target: 'cocoa' }, '핫초코 받기', null],
+    [{ kind: 'snowman', target: 's1' }, '눈사람 꾸미기', null],
+    [{ kind: 'sit', target: 'k:0' }, '앉기', null],
+    [{ kind: 'switchOff', target: 'k' }, '끄기', null],
+  ])('%j → %s', (use, label, text) => {
+    expect(floatAction({ ...use, ...at }, ctx)).toEqual({ ...use, ...at, label, text, ...open });
   });
 
-  it('우선순위: 포털 > 석상 > 입구', () => {
-    const at = (patch: Partial<SceneStatus>) =>
-      decideAction(status({ statue: true, ...patch }), ctx);
-    expect(at({ portal: 'dong101' })).toMatchObject({ kind: 'portal' });
-    expect(at({ entrance: 'flee366' })).toMatchObject({ kind: 'statue' });
-  });
-});
-
-describe('포털 버튼', () => {
-  const ctx = {
-    statueReady: true,
-    house: null,
-    claiming: false,
-  };
-
-  it('포털 앞이면 그 맵으로 가는 버튼', () => {
-    expect(decideAction(status({ portal: 'dong101' }), ctx)).toMatchObject({
-      kind: 'portal',
-      map: 'dong101',
-      label: '101동 앞마당으로',
-      disabled: false,
-    });
-    expect(decideAction(status({ portal: 'parkseung' }), ctx)).toMatchObject({
-      label: '박승마을로',
-    });
-  });
-
-  it('앉아 있으면 포털·석상·입구는 일어나야 나온다', () => {
-    const seated = { seated: true, portal: 'dong101', statue: true, entrance: 'flee366' } as const;
-    expect(decideAction(status(seated), ctx)).toBeNull();
-    expect(decideAction(status({ ...seated, seated: false }), ctx)).toMatchObject({
-      kind: 'portal',
-    });
-  });
-
-  it('쫓기는 중이면 포털을 막는다', () => {
-    expect(decideAction(status({ portal: 'dong101', chased: true }), ctx)).toMatchObject({
-      kind: 'portal',
-      disabled: true,
-      hint: '이장님이 따라와서 못 가요',
-    });
-  });
-
-  it('sameAction은 포털의 맵도 본다', () => {
-    const a = decideAction(status({ portal: 'dong101' }), ctx);
-    expect(sameAction(a, decideAction(status({ portal: 'dong101' }), ctx))).toBe(true);
-    expect(sameAction(a, decideAction(status({ portal: 'parkseung' }), ctx))).toBe(false);
-  });
-});
-
-describe('집 앞 버튼', () => {
-  const ctx = {
-    statueReady: true,
-    claiming: false,
-  };
-  const live = (nickname: string, visitors = 0) => ({ homeId: 'n', house: 3, nickname, visitors });
-  const at = (house: HouseAction | null, patch: Partial<SceneStatus> = {}, claiming = false) =>
-    decideAction(status({ house: 3, ...patch }), { ...ctx, house, claiming });
-
-  it.each<[HouseAction, string]>([
-    [{ kind: 'buy', missing: 0 }, '이 집 사기 · 100'],
-    [{ kind: 'settle' }, '이 집으로 정하기'],
-    [{ kind: 'move' }, '이 집으로 이사하기'],
-    [{ kind: 'enter' }, '내 집 들어가기'],
-    [{ kind: 'visit', resident: live('츄르') }, '츄르네 놀러 가기'],
-    [{ kind: 'visit', resident: live('츄르', 2) }, '츄르네 놀러 가기 · 2명'],
-    [{ kind: 'visit', resident: live('고양이집사님') }, '고양이집사님네 놀러 가기'],
-    [{ kind: 'visit', resident: live('고양이집사님들') }, '고양이집사님…네 놀러 가기'],
-    [{ kind: 'list', residents: [live('츄르')], join: null }, '집 들어가기'],
-  ])('%j → %s', (action, label) => {
-    expect(at(action)).toEqual({ kind: 'house', house: 3, label, disabled: false, hint: null });
-  });
-
-  it('씅코인이 모자라거나 답을 기다리거나 쫓기는 중이면 막고 까닭을 알린다', () => {
-    const buy = { kind: 'buy', missing: 70 } as const;
-    expect(at(buy)).toMatchObject({ disabled: true, hint: '씅코인 70개가 더 필요해요' });
-    expect(at({ kind: 'enter' }, {}, true)).toMatchObject({ disabled: true });
-    expect(at(buy, { chased: true })).toMatchObject({
+  it('쫓기는 중이면 입구와 포털을 막고 까닭을 알린다. 석상은 받을 수 있다', () => {
+    const chased = (use: FloatUse) => floatAction({ ...use, ...at }, { ...ctx, chased: true });
+    expect(chased({ kind: 'minigame', target: 'flee366' })).toMatchObject({
       disabled: true,
       hint: '이장님이 따라와서 못 들어가요',
     });
+    expect(chased({ kind: 'portal', target: 'dong101' })).toMatchObject({
+      disabled: true,
+      hint: '이장님이 따라와서 못 가요',
+    });
+    expect(chased({ kind: 'statue', target: 'statue' })).toMatchObject(open);
   });
 
-  it('앉아 있거나 집이 장식인 공개 채널이면 없다', () => {
-    const enter = { kind: 'enter' } as const;
-    expect(at(enter, { seated: true })).toBeNull();
-    expect(at(null)).toBeNull();
+  it('오늘 받은 석상은 막고 내일을 알린다', () => {
+    const statue = { kind: 'statue', target: 'statue', ...at } as const;
+    expect(floatAction(statue, { ...ctx, statueReady: false })).toMatchObject({
+      disabled: true,
+      hint: '내일 또 받을 수 있어요',
+    });
   });
 
-  it('sameAction은 어느 집인지도 본다', () => {
-    const a = at({ kind: 'settle' });
-    expect(sameAction(a, at({ kind: 'settle' }))).toBe(true);
-    expect(sameAction(a, at({ kind: 'settle' }, { house: 4 }))).toBe(false);
+  it('sameFloatActions는 글자와 까닭까지 본다', () => {
+    const make = (patch: Partial<FloatContext> = {}) => {
+      const f = floatAction({ kind: 'statue', target: 'statue', ...at }, { ...ctx, ...patch });
+      return f ? [f] : [];
+    };
+    expect(sameFloatActions(make(), make())).toBe(true);
+    expect(sameFloatActions(make(), make({ statueReady: false }))).toBe(false);
+    expect(sameFloatActions(make(), [])).toBe(false);
+  });
+
+  describe('집 앞', () => {
+    const live = (nickname: string, visitors = 0) => ({
+      homeId: 'n',
+      house: 3,
+      nickname,
+      visitors,
+    });
+    const house = (action: HouseAction | null, patch: Partial<FloatContext> = {}) =>
+      floatAction({ kind: 'house', target: 3, ...at }, { ...ctx, houseAt: () => action, ...patch });
+
+    it.each<[HouseAction, string]>([
+      [{ kind: 'buy', missing: 0 }, '이 집 사기 · 100'],
+      [{ kind: 'settle' }, '이 집으로 정하기'],
+      [{ kind: 'move' }, '이 집으로 이사하기'],
+      [{ kind: 'enter' }, '내 집 들어가기'],
+      [{ kind: 'visit', resident: live('츄르') }, '츄르네 놀러 가기'],
+      [{ kind: 'visit', resident: live('츄르', 2) }, '츄르네 놀러 가기 · 2명'],
+      [{ kind: 'visit', resident: live('고양이집사님') }, '고양이집사님네 놀러 가기'],
+      [{ kind: 'visit', resident: live('고양이집사님들') }, '고양이집사님…네 놀러 가기'],
+      [{ kind: 'list', residents: [live('츄르')], join: null }, '집 들어가기'],
+    ])('%j → %s', (action, label) => {
+      expect(house(action)).toMatchObject({
+        kind: 'house',
+        target: 3,
+        label,
+        text: label,
+        ...open,
+      });
+    });
+
+    it('씅코인이 모자라거나 답을 기다리거나 쫓기는 중이면 막고 까닭을 알린다', () => {
+      const buy = { kind: 'buy', missing: 70 } as const;
+      expect(house(buy)).toMatchObject({ disabled: true, hint: '씅코인 70개가 더 필요해요' });
+      expect(house({ kind: 'enter' }, { claiming: true })).toMatchObject({ disabled: true });
+      expect(house(buy, { chased: true })).toMatchObject({
+        disabled: true,
+        hint: '이장님이 따라와서 못 들어가요',
+      });
+    });
+
+    it('집이 장식인 공개 채널이면 없다', () => {
+      expect(house(null)).toBeNull();
+    });
   });
 });
 

@@ -238,6 +238,9 @@ describe('처음 안내 말풍선', () => {
       kind: 'sit',
       label: '앉기',
       target: 'furn_chair:0',
+      text: null,
+      disabled: false,
+      hint: null,
     } as const;
     act(() => useSandboxHud.setState({ floats: [chair] }));
     expect(shown()).toBe(textOf('homeSeat'));

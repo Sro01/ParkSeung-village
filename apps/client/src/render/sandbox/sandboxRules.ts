@@ -9,6 +9,7 @@ import {
 import {
   ENTRANCE_RADIUS,
   furnitureCenter,
+  groundHeight,
   HOUSE_RADIUS,
   INTERACT_RANGE,
   INTERACT_RANGE_SLACK,
@@ -149,7 +150,7 @@ export function statueNear(map: MapDef, me: Vec2): boolean {
   );
 }
 
-/** 씬이 바뀔 때만 알려 주는 내 주변 상태(행동 버튼·씅질이 메뉴가 이것으로 정해진다) */
+/** 씬이 바뀔 때만 알려 주는 내 주변 상태(물건·장소 버튼과 씅질이 버튼이 이것으로 정해진다) */
 export interface SceneStatus {
   /** 반경 안의 미니게임 입구 */
   entrance: MinigameId | null;
@@ -204,17 +205,36 @@ export const EMPTY_STATUS: SceneStatus = {
   canJump: false,
 };
 
-/** 물건 위에 떠 있는 버튼 하나와 그 자리(월드 좌표) */
-export interface FloatSpot {
-  /** 물건마다 하나(SeatSpot.owner 또는 가구 id) */
-  key: string;
+/** 가구·소품 버튼. target: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
+interface ThingUse {
   kind: SeatPose | 'switchOn' | 'switchOff';
-  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
   target: string;
+}
+
+/** 장소 버튼 */
+type PlaceUse =
+  | { kind: 'portal'; target: PortalMap }
+  | { kind: 'snowman'; target: string }
+  | { kind: 'treat'; target: TreatKind }
+  | { kind: 'house'; target: number }
+  | { kind: 'statue'; target: 'statue' }
+  | { kind: 'minigame'; target: MinigameId };
+
+/** 물건·장소 버튼 하나가 무엇을 하는지 */
+export type FloatUse = ThingUse | PlaceUse;
+
+interface FloatAt {
+  /** 물건마다 하나(SeatSpot.owner, 가구 id, 장소 이름) */
+  key: string;
   x: number;
+  /** 버튼 아래 끝의 높이 */
   y: number;
   z: number;
 }
+
+export type ThingSpot = ThingUse & FloatAt;
+/** 물건·장소 위에 떠 있는 버튼 하나와 그 자리(월드 좌표) */
+export type FloatSpot = FloatUse & FloatAt;
 
 // 경계에서 버튼이 바뀌며 떨리지 않게 조금 더 붙든다. 서버가 받아 주는 거리(+INTERACT_RANGE_SLACK)보다는 안쪽이다
 const REACH_KEEP = INTERACT_RANGE + INTERACT_RANGE_SLACK / 2;
@@ -249,7 +269,7 @@ export function createCatPresence(): CatPresence {
   };
 }
 
-/** 물건 위 버튼의 최대 수 */
+/** 가구·소품 버튼의 최대 수 */
 export const MAX_FLOATS = 2;
 // 걷는 동안 버튼이 깜빡이지 않게: 새 자리는 손이 닿는 거리보다 이만큼 안쪽에 와야 뜨고,
 // 떠 있던 것은 다른 것이 이만큼 더 가까워야 바뀐다
@@ -268,11 +288,11 @@ export function floatsNear(
   me: Vec2,
   taken: ReadonlySet<string>,
   off: ReadonlySet<string>,
-  prev: readonly FloatSpot[],
-): FloatSpot[] {
+  prev: readonly ThingSpot[],
+): ThingSpot[] {
   const dist = (p: Vec2) => Math.hypot(p.x - me.x, p.z - me.z);
-  const found: { float: FloatSpot; d: number; rank: number }[] = [];
-  const add = (float: FloatSpot, d: number, shown: boolean) =>
+  const found: { float: ThingSpot; d: number; rank: number }[] = [];
+  const add = (float: ThingSpot, d: number, shown: boolean) =>
     found.push({ float, d, rank: shown ? d - FLOAT_KEEP_M : d });
 
   for (const nearest of nearSeats(seats, me, taken)) {
@@ -305,6 +325,61 @@ export function floatsNear(
     .slice(0, MAX_FLOATS)
     .sort((a, b) => a.d - b.d)
     .map(({ float }) => float);
+}
+
+// 장소마다 버튼 아래 끝의 높이(m). 간판·불꽃·석상을 가리지 않는 만큼 띄운다
+const PORTAL_FLOAT_Y = 2.9;
+const GATE_FLOAT_Y = 3.3;
+const STATUE_FLOAT_Y = 2.7;
+const TREAT_FLOAT_Y: Readonly<Record<TreatKind, number>> = { marshmallow: 1.5, cocoa: 1.7 };
+// 문패 가운데에서 위로
+const HOUSE_FLOAT_LIFT = 0.35;
+
+/**
+ * 곁의 장소에서 지금 할 수 있는 일. 앞의 것이 자리를 먼저 잡고 E키도 먼저 받는다.
+ * 포털·집·석상·입구는 맵에서 반경이 겹치지 않고, 앉아 있으면 일어나서 한다.
+ * 쫓기거나 씅질이를 데리고 있으면 손이 비지 않아 간식을 못 받는다(서버도 거절한다)
+ */
+export function placesNear(
+  map: MapDef,
+  s: SceneStatus,
+  /** 그 눈사람 위에서 버튼을 띄울 자리 */
+  snowmanFloat: (id: string) => Readonly<Vec2 & { y: number }> | null,
+): FloatSpot[] {
+  const found: FloatSpot[] = [];
+  const over = (key: string, use: PlaceUse, at: Vec2 | null | undefined, lift: number) => {
+    if (at) found.push({ ...use, key, x: at.x, y: groundHeight(map, at) + lift, z: at.z });
+  };
+  const { portal, snowman, treatSpot, house, entrance } = s;
+  if (portal && !s.seated) {
+    const at = map.portals.find((p) => p.to === portal)?.at;
+    over('place:portal', { kind: 'portal', target: portal }, at, PORTAL_FLOAT_Y);
+  }
+  const top = snowman === null ? null : snowmanFloat(snowman);
+  if (snowman !== null && top)
+    found.push({
+      kind: 'snowman',
+      target: snowman,
+      key: 'place:snowman',
+      x: top.x,
+      y: top.y,
+      z: top.z,
+    });
+  if (treatSpot && !s.treat && !s.chased && !s.exclusive) {
+    const at = map.treats?.[treatSpot === 'cocoa' ? 'cocoa' : 'fire'];
+    over('place:treat', { kind: 'treat', target: treatSpot }, at, TREAT_FLOAT_Y[treatSpot]);
+  }
+  if (s.seated) return found;
+  const sign = house === null ? undefined : map.houses[house]?.sign;
+  if (house !== null && sign)
+    over('place:house', { kind: 'house', target: house }, sign, sign.y + HOUSE_FLOAT_LIFT);
+  if (s.statue)
+    over('place:statue', { kind: 'statue', target: 'statue' }, map.statue, STATUE_FLOAT_Y);
+  if (entrance) {
+    const at = map.minigameEntrances.find((e) => e.minigame === entrance)?.at;
+    over('place:entrance', { kind: 'minigame', target: entrance }, at, GATE_FLOAT_Y);
+  }
+  return found;
 }
 
 /** 버튼 내용이 같은지(자리는 보지 않는다) */

@@ -14,14 +14,12 @@ import { EMPTY_SNOW } from '@/render/sandbox/snow/snowPlay';
 import { useSnowStore } from '@/store/snow';
 import { SandboxHud } from './SandboxHud';
 
-const press = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
 const travel = vi.hoisted(() => vi.fn());
 const eventOpen = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/ui/components/Toast', () => ({ toast }));
 vi.mock('@/store/room', async (importOriginal) => ({
   ...(await importOriginal<typeof roomStore>()),
-  pressSandboxAction: press,
   travelToMap: travel,
 }));
 vi.mock('@/platform/xmasEvent', () => ({ useXmasOpen: eventOpen, xmasOpen: eventOpen }));
@@ -31,7 +29,6 @@ describe('SandboxHud', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   });
   beforeEach(() => {
-    press.mockClear();
     useCatStore.setState({ chasedSince: null, patMash: null });
     useProgressStore.setState({
       progress: {
@@ -52,7 +49,6 @@ describe('SandboxHud', () => {
     });
     useSandboxHud.setState({
       scene: 'ready',
-      action: null,
       chatOpen: false,
       menuOpen: false,
       floats: [],
@@ -168,40 +164,48 @@ describe('SandboxHud', () => {
     expect(screen.queryByRole('button', { name: '이모티콘·채팅' })).toBeNull();
   });
 
-  test('행동 버튼: 없으면 숨기고, 입구 근처면 게임 이름으로, 누르면 행동을 낸다', async () => {
+  test('장소 버튼: 맵 이동·집·미니게임은 이름을 보이고 나머지는 아이콘만, 막히면 까닭을 보인다', async () => {
     const user = userEvent.setup();
-    render(<SandboxHud />);
-    expect(screen.queryByRole('button', { name: /시작$/ })).toBeNull();
-    act(() =>
-      useSandboxHud.setState({
-        action: {
-          kind: 'minigame',
-          minigame: 'patChallenge',
-          label: '궁디팡팡 챌린지 시작',
-          disabled: false,
-          hint: null,
-        },
-      }),
-    );
-    await user.click(screen.getByRole('button', { name: '궁디팡팡 챌린지 시작' }));
-    expect(press).toHaveBeenCalledTimes(1);
-  });
-
-  test('쫓기는 중이면 버튼을 막고 이유를 보인다', () => {
+    const onFloat = vi.fn();
+    setFloatHandler(onFloat);
+    const statue = {
+      key: 'place:statue',
+      kind: 'statue',
+      target: 'statue',
+      label: '씅코인 받기',
+      text: null,
+      disabled: false,
+      hint: null,
+    } as const;
     useSandboxHud.setState({
-      action: {
-        kind: 'minigame',
-        minigame: 'flee366',
-        label: '366일 도망 시작',
-        disabled: true,
-        hint: '이장님이 따라와서 못 들어가요',
-      },
+      floats: [
+        statue,
+        {
+          key: 'place:entrance',
+          kind: 'minigame',
+          target: 'flee366',
+          label: '366일 도망 시작',
+          text: '366일 도망',
+          disabled: true,
+          hint: '이장님이 따라와서 못 들어가요',
+        },
+      ],
     });
     render(<SandboxHud />);
-    expect(
-      (screen.getByRole('button', { name: '366일 도망 시작' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    const claim = () => screen.getByRole<HTMLButtonElement>('button', { name: '씅코인 받기' });
+    expect(claim().textContent).toBe('E');
+    await user.click(claim());
+    expect(onFloat).toHaveBeenCalledWith(statue);
+    const game = screen.getByRole<HTMLButtonElement>('button', { name: '366일 도망 시작' });
+    expect(game.textContent).toBe('366일 도망');
+    expect(game.disabled).toBe(true);
     expect(screen.getByText('이장님이 따라와서 못 들어가요')).toBeTruthy();
+    // 받은 직후 막혀도 코인이 날아올 자리는 남는다
+    const hint = '내일 또 받을 수 있어요';
+    act(() => useSandboxHud.setState({ floats: [{ ...statue, disabled: true, hint }] }));
+    expect(document.querySelector('[data-coin-source="statue"]')).toBe(claim());
+    expect(screen.getByText(hint)).toBeTruthy();
+    setFloatHandler(null);
   });
 
   test('불러오는 중·다시 연결 중을 알린다', () => {
@@ -216,7 +220,8 @@ describe('SandboxHud', () => {
     const user = userEvent.setup();
     const onFloat = vi.fn();
     setFloatHandler(onFloat);
-    const bed = { key: 'furn_bed', kind: 'lie', label: '눕기', target: 'furn_bed:1' } as const;
+    const face = { label: '눕기', text: null, disabled: false, hint: null };
+    const bed = { key: 'furn_bed', kind: 'lie', target: 'furn_bed:1', ...face } as const;
     useSandboxHud.setState({ floats: [bed] });
     render(<SandboxHud />);
     await user.click(screen.getByRole('button', { name: '눕기' }));
@@ -237,9 +242,9 @@ describe('SandboxHud', () => {
     render(<SandboxHud />);
     const coins = () => document.querySelectorAll('[data-coin-fx]');
     const drop = () => {
-      flyCoins('action', 1);
+      flyCoins('statue', 1);
       vi.advanceTimersByTime(20);
-      // 받은 곳(행동 버튼)이 없으면 +N만 뜬다
+      // 받은 곳(석상 버튼)이 없으면 +N만 뜬다
       expect(coins()).toHaveLength(1);
     };
     drop();

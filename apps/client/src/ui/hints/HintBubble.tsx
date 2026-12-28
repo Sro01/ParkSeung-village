@@ -4,7 +4,7 @@ import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
 import { useCatStore } from '@/store/cat';
 import { useHomeStore } from '@/store/home';
 import { useHouseStore } from '@/store/house';
-import { useSandboxHud } from '@/store/hud';
+import { hudBlockRef, useSandboxHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useRoomStore } from '@/store/room';
 import { useSessionStore } from '@/store/session';
@@ -102,6 +102,7 @@ export function HintBubble() {
     >
       <button
         key={hint.id}
+        ref={hudBlockRef}
         type="button"
         data-ui
         onClick={() => markSeen(hint.id)}

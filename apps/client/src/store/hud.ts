@@ -1,8 +1,8 @@
 import type { MapId } from '@psv/shared';
 import { create } from 'zustand';
+import type { Box, HudLayout } from '@/render/sandbox/floatLayer';
 import type { RevealPhase } from '@/render/sandbox/revealCutscene';
-import type { FloatSpot } from '@/render/sandbox/sandboxRules';
-import type { SandboxAction } from './catFlow';
+import type { FloatAction } from './catFlow';
 
 /**
  * 미니게임 HUD 표시값. 미니게임이 값이 바뀔 때만 setHud로 쓰고 MinigameHud가 selector로 읽는다.
@@ -113,16 +113,7 @@ export function pressHudAction(): void {
 
 // ---- 샌드박스 HUD: 채팅 패널·메뉴 서랍·미니맵의 펼침 상태(방 데이터는 `@/store/room`) ----
 
-export type { SandboxAction } from './catFlow';
-
-export interface FloatAction {
-  /** 자리가 아니라 물건마다 하나다. 가까운 자리가 바뀌어도 누르던 버튼이 새로 그려지지 않게 */
-  key: string;
-  kind: FloatSpot['kind'];
-  label: string;
-  /** 누르면 쓰는 것: 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
-  target: string;
-}
+export type { FloatAction } from './catFlow';
 
 export interface SandboxHudState {
   chatOpen: boolean;
@@ -133,9 +124,7 @@ export interface SandboxHudState {
   minimapExpanded: boolean;
   /** 3D 씬 준비 상태(방 입장과 함께 만들고 방을 나가면 해제) */
   scene: 'idle' | 'loading' | 'ready' | 'error';
-  /** 큰 행동 버튼 내용. null이면 숨김. 바뀔 때만 쓴다(씅질이 버튼은 `@/store/cat`의 catAction) */
-  action: SandboxAction | null;
-  /** 떠 있는 버튼. 가까운 순으로 MAX_FLOATS개까지. 바뀔 때만 쓴다(화면 위치는 registerFloatEl) */
+  /** 물건·장소 위에 떠 있는 버튼(앞의 것이 먼저). 바뀔 때만 쓴다(화면 위치는 registerFloatEl, 씅질이 버튼은 `@/store/cat`의 catAction) */
   floats: readonly FloatAction[];
   /** 반전 연출 중: 자막 단계·건너뛰기 가능 여부(단계가 바뀔 때만 쓴다). 그동안 HUD를 숨기고 조작을 잠근다 */
   reveal: { phase: RevealPhase; canSkip: boolean } | null;
@@ -153,7 +142,6 @@ export const useSandboxHud = create<SandboxHudState>()((set) => ({
   villageOpen: false,
   minimapExpanded: false,
   scene: 'idle',
-  action: null,
   floats: [],
   reveal: null,
   travel: null,
@@ -203,15 +191,49 @@ export function floatEl(key: string): HTMLElement | undefined {
   return floatEls.get(key);
 }
 
-let chatPanel: HTMLElement | null = null;
+type HudPart = 'root' | 'chat' | 'block';
 
-/** 펼친 채팅 패널. 떠 있는 버튼이 그 밑에 깔리지 않게 비켜 간다 */
-export function registerChatEl(el: HTMLElement | null): void {
-  chatPanel = el;
-}
+const hudParts = new Map<HTMLElement, HudPart>();
+let layout: HudLayout | null = null;
+const forgetLayout = () => {
+  layout = null;
+};
+const partResize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(forgetLayout);
 
-export function chatEl(): HTMLElement | null {
-  return chatPanel;
+const partRef = (part: HudPart) => (el: HTMLElement | null) => {
+  if (!el) return;
+  hudParts.set(el, part);
+  partResize?.observe(el);
+  forgetLayout();
+  return () => {
+    hudParts.delete(el);
+    partResize?.unobserve(el);
+    forgetLayout();
+  };
+};
+
+/** HUD 전체(safe-area 안쪽)의 ref */
+export const hudRootRef = partRef('root');
+/** 펼친 채팅의 ref. 떠 있는 버튼은 그 오른쪽에만 놓인다 */
+export const hudChatRef = partRef('chat');
+/** 떠 있는 버튼이 비켜 가야 하는 HUD 요소의 ref */
+export const hudBlockRef = partRef('block');
+
+/** 걸어 둔 HUD 요소의 자리. 들고 나거나 크기가 바뀐 뒤에만 다시 잰다 */
+export function hudLayout(): HudLayout | null {
+  if (layout) return layout;
+  let root: Box | null = null;
+  let chat: Box | null = null;
+  const blocks: Box[] = [];
+  for (const [el, part] of hudParts) {
+    const r = el.getBoundingClientRect();
+    const box = { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+    if (part === 'root') root = box;
+    else if (part === 'chat') chat = box;
+    else blocks.push(box);
+  }
+  if (root) layout = { root, chat, blocks };
+  return layout;
 }
 
 export function setFloatHandler(fn: ((float: FloatAction) => void) | null): void {

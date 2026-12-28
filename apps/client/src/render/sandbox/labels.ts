@@ -13,8 +13,6 @@ export interface LabelInfo {
 }
 
 export interface LabelLayer {
-  /** 그 주민의 이름표 요소(말풍선 빼고) */
-  tagEl(id: string): HTMLElement | null;
   upsert(id: string, info: LabelInfo): void;
   remove(id: string): void;
   /** 머리 위 말풍선(이모티콘·문구·채팅). 글자는 textContent로만 넣는다 */
@@ -190,7 +188,6 @@ export function createLabelLayer(container: HTMLElement, camera: Camera): LabelL
   };
 
   return {
-    tagEl: (id) => labels.get(id)?.tag ?? null,
     upsert(id, info) {
       let l = labels.get(id);
       if (!l) {

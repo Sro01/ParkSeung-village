@@ -78,7 +78,7 @@ function offerOf(action: HouseAction | null): ClaimOffer | null {
   }
 }
 
-/** 집 앞 행동 버튼: 내 집·이웃집은 바로 들어가고, 여럿이 살면 목록을, 문패를 거는 일은 확인 창을 연다 */
+/** 집 앞 버튼: 내 집·이웃집은 바로 들어가고, 여럿이 살면 목록을, 문패를 거는 일은 확인 창을 연다 */
 export function pressHouse(house: number): void {
   const action = houseActionAt(house);
   if (action?.kind === 'enter') enterHome();

@@ -4,13 +4,13 @@ import { flyCoins } from './coinFly';
 const coinChime = vi.hoisted(() => vi.fn());
 vi.mock('@/audio/audio', () => ({ coinChime }));
 
-const hud = `<span data-coin-chip></span><div data-coin-source="action"></div><div data-coin-layer></div>`;
+const hud = `<span data-coin-chip></span><div data-coin-source="statue"></div><div data-coin-layer></div>`;
 const fx = (kind: 'coin' | 'plus') =>
   Array.from(document.querySelectorAll<HTMLElement>(`[data-coin-fx="${kind}"]`));
 let running: { onfinish: (() => void) | null; oncancel: (() => void) | null }[];
 
 const fly = (amount: number) => {
-  flyCoins('action', amount);
+  flyCoins('statue', amount);
   vi.advanceTimersByTime(20);
 };
 
