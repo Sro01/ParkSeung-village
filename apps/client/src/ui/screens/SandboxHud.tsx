@@ -57,8 +57,8 @@ import { VillageChip } from './VillagePanel';
 /**
  * 샌드박스 화면의 겹쳐 놓는 글자·버튼. 3D는 뒤의 캔버스가 그린다.
  * 상시 요소는 넷: 왼쪽 위 메뉴 버튼 + 정보 칩과 그 아래 채팅(펴면 닫을 때까지 남는다), 오른쪽 위 미니맵.
- * 오른쪽 아래 행동 버튼은 해당될 때만 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
- * 가구·벤치의 앉기·눕기·그네·켜고 끄기와 씅질이 메뉴는 그 위에 떠 있는 버튼(FloatActions)이, 바닥에 앉기는 점프 옆 버튼이 맡는다.
+ * 오른쪽 아래는 점프를 꼭짓점으로 한 부채꼴(FanButton)이고, 행동 버튼은 해당될 때만 그 왼쪽에 나온다. 왼쪽 아래(조이스틱)와 가운데(캐릭터·씅질이)는 비워 둔다.
+ * 가구·벤치의 앉기·눕기·그네·켜고 끄기와 씅질이 메뉴는 그 위에 떠 있는 버튼(FloatActions)이, 바닥에 앉기는 행동 버튼 위의 버튼이 맡는다.
  * 마이룸에서는 미니맵 자리에 집 버튼이 오고, 꾸미는 동안에는 아래 스트립만 남긴다.
  * 처음 안내 말풍선은 왼쪽 위 칩 아래에 잠깐 뜬다.
  * 프레임 값(위치)은 받지 않는다: 미니맵은 씬이 ref로 직접 그리고, 행동 버튼은 저장소 `action`이 바뀔 때만 다시 그린다.
@@ -281,7 +281,7 @@ const ACTION_ICONS: Record<SandboxAction['kind'], typeof Gift> = {
   treat: Flame,
 };
 
-/** 오른쪽 아래: 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 연타 버튼이 그 자리를 쓴다) */
+/** 부채꼴 왼쪽: 상황에 따라 바뀌는 행동 버튼 하나(연타 중에는 내린다) */
 function ActionArea() {
   const action = useSandboxHud((s) => s.action);
   const mashing = useCatStore((s) => s.patMash !== null);
@@ -291,8 +291,8 @@ function ActionArea() {
     action.kind === 'treat' && action.treat === 'cocoa' ? Coffee : ACTION_ICONS[action.kind];
   return (
     <>
-      {/* 점프·앉기 버튼 줄 바로 위 */}
-      <div className="absolute right-[calc(var(--edge)+var(--action)+8px)] bottom-[calc(var(--edge)+var(--jump-lift)+var(--jump)+8px)] flex flex-col items-end gap-2">
+      {/* 앉기 버튼 바로 위 */}
+      <div className="absolute right-[calc(var(--fan-extent)+12px)] bottom-[calc(var(--edge)+var(--sit-lift)+64px)] flex flex-col items-end gap-2">
         {action.hint && (
           <p className="max-w-56 rounded-ui bg-glass-strong px-2 py-1 text-center text-caption font-semibold text-fg">
             {action.hint}
@@ -300,7 +300,10 @@ function ActionArea() {
         )}
         <TreatControls />
       </div>
-      <div data-coin-source="action" className="absolute right-(--edge) bottom-(--edge)">
+      <div
+        data-coin-source="action"
+        className="absolute right-[calc(var(--fan-extent)+12px)] bottom-(--edge)"
+      >
         <ActionButton
           data-ui
           className="pointer-events-auto"

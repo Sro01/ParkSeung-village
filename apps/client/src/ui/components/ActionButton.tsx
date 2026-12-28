@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/ui/cn';
+import { KeyHint } from './KeyHint';
 
 export type ActionButtonProps = Omit<ComponentProps<'button'>, 'children'> & {
   /** 버튼 이름(접근성 이름도 이것) */
@@ -54,14 +55,7 @@ export function ActionButton({
               {label}
             </span>
           )}
-          {keyHint && (
-            <kbd
-              aria-hidden
-              className="absolute -top-1 -left-1 hidden min-w-5 rounded-chip bg-panel px-1 text-center text-caption font-semibold text-fg [@media(pointer:fine)]:block"
-            >
-              {keyHint}
-            </kbd>
-          )}
+          {keyHint && <KeyHint>{keyHint}</KeyHint>}
         </span>
         {icon && (
           <span className="max-w-32 rounded-ui bg-glass px-2 text-center text-body font-extrabold break-keep text-fg text-shadow-scene group-disabled:text-fg-dim">

@@ -64,18 +64,19 @@ export function placeFloat(
 // 왼쪽 위 메뉴·칩 줄과 오른쪽 위 미니맵(집에서는 두 줄까지 되는 버튼)의 높이
 const TOP_ROW_PX = 44;
 const TOP_RIGHT = { w: 200, h: 100 };
-// 눈 놀이 맵의 던지기·굴리기 줄. 행동 버튼 왼쪽(--snow-gap)부터
-const SNOW_ROW_W = 160;
+// 앉기 버튼 지름
+const SIT = 56;
 // 이름표 아래로 이만큼은 그 주민의 머리다
 const HEAD_PX = 40;
 // 조이스틱을 잡는 엄지 자리
 const THUMB = { w: 180, h: 160 };
 
 /** 버튼을 둘 수 있는 곳. 크기는 theme.css의 변수를 따른다 */
-function readArea(width: number, height: number, snowy: boolean): { area: Box; blocks: Box[] } {
+function readArea(width: number, height: number): { area: Box; blocks: Box[] } {
   const css = getComputedStyle(document.documentElement);
   const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
   const edge = px('--edge');
+  const fan = px('--fan-extent');
   const x0 = px('--safe-left') + edge;
   const x1 = width - px('--safe-right') - edge;
   const y1 = height - px('--safe-bottom') - edge;
@@ -84,25 +85,20 @@ function readArea(width: number, height: number, snowy: boolean): { area: Box; b
     area: { x0, y0: top + TOP_ROW_PX + GAP, x1, y1 },
     blocks: [
       { x0: x1 - TOP_RIGHT.w, y0: 0, x1: width, y1: top + TOP_RIGHT.h },
-      { x0: x1 - px('--touch'), y0: 0, x1: width, y1: top + px('--view-top') + px('--touch') },
-      { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
-      // 점프·앉기 버튼 줄
       {
-        x0: x1 - px('--sit-right') - px('--jump'),
-        y0: y1 - px('--jump-lift') - px('--jump'),
+        x0: x1 - 2 * px('--touch') - px('--view-gap'),
+        y0: 0,
+        x1: width,
+        y1: top + px('--view-top') + px('--touch'),
+      },
+      { x0: x1 + edge - fan, y0: y1 + edge - fan, x1: width, y1: height },
+      { x0: x1 - px('--cluster-w'), y0: y1 - px('--cluster-h'), x1: width, y1: height },
+      {
+        x0: x1 - px('--sit-right') - SIT,
+        y0: y1 - px('--sit-lift') - SIT,
         x1: width,
         y1: height,
       },
-      ...(snowy
-        ? [
-            {
-              x0: x1 - px('--snow-gap') - SNOW_ROW_W,
-              y0: y1 - px('--cluster-h'),
-              x1: width,
-              y1: height,
-            },
-          ]
-        : []),
       { x0: 0, y0: y1 - THUMB.h, x1: x0 + THUMB.w, y1: height },
     ],
   };
@@ -130,7 +126,6 @@ export function createFloatLayer(
   elementOf: (key: string) => HTMLElement | undefined,
   /** 비켜 갈 요소(펼친 채팅, 내 이름표). 매 프레임 읽는다 */
   avoidEls: () => readonly (HTMLElement | null)[],
-  snowy = false,
 ): FloatLayer {
   const placed = new Map<string, Placed>();
   const viewProj = new Matrix4();
@@ -157,7 +152,7 @@ export function createFloatLayer(
     update({ width, height }) {
       if (floats.length === 0) return;
       if (!area || areaFor.width !== width || areaFor.height !== height) {
-        area = readArea(width, height, snowy);
+        area = readArea(width, height);
         areaFor = { width, height };
       }
       camera.updateMatrixWorld();

@@ -53,7 +53,7 @@ export interface SnowStatus {
   /** 다음 눈덩이가 채워지는 시각(performance.now). 다 찼으면 null */
   refillAt: number | null;
   canThrow: boolean;
-  /** 끌어서 겨눌 수 있다. 얼거나 앉거나 연출 중이면 겨누던 것도 취소된다 */
+  /** 끌어서 겨눌 수 있다. 얼거나 앉거나 굴리거나 연출 중이면 겨누던 것도 취소된다 */
   canAim: boolean;
   canRoll: boolean;
   /** 눈덩이를 굴리는 중 */
@@ -421,7 +421,7 @@ export function createSnowPlay(
       const free = p !== undefined && !self.busy && !mySnow.frozen;
       sample.rolling = roll > 0;
       sample.canThrow = free && roll === 0 && !isWarm(map, self.pose);
-      sample.canAim = free;
+      sample.canAim = free && roll === 0;
       sample.canRoll = free && !self.chased;
       sample.stackable = roll > 0 && stackTarget(map, snowmen.list, self.pose) !== null;
       sample.small = roll > 0 && roll < SNOWMAN_MIN_RADIUS;
@@ -431,7 +431,7 @@ export function createSnowPlay(
       report();
 
       balls.update(dt, now, targets, self.look?.eye);
-      if (!free) aiming.cancel();
+      if (!sample.canAim) aiming.cancel();
       aimScene.ahead = self.ahead;
       aimScene.snowmen = snowmen.bodies;
       aimScene.look = self.look;

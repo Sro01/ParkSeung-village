@@ -2,8 +2,9 @@ import { ChevronsUp } from 'lucide-react';
 import { useRef } from 'react';
 import { useCatStore, useFloatsCovered } from '@/store/cat';
 import { pressJump } from '@/store/room';
+import { FanButton } from './FanButton';
 
-/** 오른쪽 아래 행동 버튼 바로 위에 늘 있는 점프 버튼. 뛸 수 없는 때는 흐리고, 메뉴·시트가 덮으면 내린다 */
+/** 오른쪽 아래 부채꼴의 꼭짓점에 늘 있는 점프 버튼. 뛸 수 없는 때는 흐리고, 메뉴·시트가 덮으면 내린다 */
 export function JumpButton() {
   const canJump = useCatStore((s) => s.status.canJump);
   const covered = useFloatsCovered();
@@ -13,10 +14,10 @@ export function JumpButton() {
     held.current = false;
   };
   return (
-    <button
-      type="button"
-      data-ui
-      aria-label="점프"
+    <FanButton
+      slot="jump"
+      label="점프"
+      keyHint="Space"
       disabled={!canJump}
       // 손을 뗄 때가 아니라 닿는 순간 뛴다
       onPointerDown={(e) => {
@@ -31,18 +32,8 @@ export function JumpButton() {
       onClick={(e) => {
         if (e.detail === 0 && !held.current) pressJump();
       }}
-      className="press focus-ring pointer-events-auto absolute right-[calc(var(--edge)+(var(--action)-var(--jump))/2)] bottom-[calc(var(--edge)+var(--jump-lift))] flex size-(--jump) cursor-pointer flex-col items-center justify-center rounded-full border border-line-strong bg-glass-strong text-fg shadow-sheet disabled:cursor-not-allowed disabled:text-fg-mute"
     >
-      <ChevronsUp aria-hidden className="size-6" />
-      <span aria-hidden className="-mt-1 text-caption font-extrabold">
-        점프
-      </span>
-      <kbd
-        aria-hidden
-        className="absolute -top-1 -left-3 hidden rounded-chip bg-panel px-1 text-center text-caption font-semibold text-fg [@media(pointer:fine)]:block"
-      >
-        Space
-      </kbd>
-    </button>
+      <ChevronsUp aria-hidden />
+    </FanButton>
   );
 }

@@ -108,19 +108,26 @@
   --touch: 44px;
   --action: 72px;
   --action-lg: 88px;
-  /* 오른쪽 아래 행동 버튼과 이름·이유 줄이 차지하는 폭·높이: 씅질이 메뉴가 이만큼 비켜 앉는다 */
-  --cluster-w: 190px;
+  /* 오른쪽 아래 부채꼴: 점프를 꼭짓점으로 나머지가 점프 중심에서 같은 거리에 놓인다(사이 간격은 모두 8px) */
+  --jump: 64px;
+  --fan-size: 48px;
+  --fan-radius: 64px;
+  --fan-margin: 28px;
+  --fan-left: 0deg;
+  --fan-middle: 52deg;
+  --fan-top: 104deg;
+  /* 부채꼴이 오른쪽·아래 끝에서 차지하는 길이(여백 28 + 32 + 64 + 24) */
+  --fan-extent: 148px;
+  /* 부채꼴 왼쪽의 행동 버튼과 이름·이유 줄이 차지하는 폭(부채꼴 포함)·높이: 씅질이 메뉴가 이만큼 비켜 앉는다 */
+  --cluster-w: 284px;
   --cluster-h: 120px;
-  /* 눈 놀이 버튼이 행동 버튼(이름표 폭 128px까지)을 비켜 앉는 거리 */
-  --snow-gap: 140px;
-  /* 점프 버튼 지름과, 행동 버튼 이름 위로 띄우는 높이 */
-  --jump: 56px;
-  --jump-lift: 104px;
-  /* 앉기 버튼을 점프 버튼 왼쪽에 두는 거리(--action + 8px) */
-  --sit-right: 80px;
+  /* 앉기 버튼을 행동 버튼과 그 이름 위로 띄우는 높이와, 오른쪽에서의 거리 */
+  --sit-lift: 104px;
+  --sit-right: 200px;
 
-  /* 시점 버튼을 미니맵(테두리까지 98px) 아래로 내리는 거리 */
+  /* 시점 버튼을 미니맵(테두리까지 98px) 아래로 내리는 거리와, 그 줄 버튼 사이 간격 */
   --view-top: 106px;
+  --view-gap: 8px;
 
   /* 쌓임 층: 이름표 < HUD < 연출 덮개 < 서랍·시트 < 대화상자 < 가로 안내 < 토스트 */
   --z-labels: 0;
@@ -143,6 +150,13 @@
 }
 @utility safe-left {
   padding-left: var(--safe-left);
+}
+
+/* 부채꼴의 한 자리. 각도는 --fan-at으로 준다(0deg = 점프의 왼쪽, 90deg = 위) */
+@utility fan-slot {
+  --fan-inset: calc(var(--fan-margin) + (var(--jump) - var(--fan-size)) / 2);
+  right: calc(var(--fan-inset) + var(--fan-radius) * cos(var(--fan-at)));
+  bottom: calc(var(--fan-inset) + var(--fan-radius) * sin(var(--fan-at)));
 }
 
 /* 눌림: 0.95배 + 조금 밝게(120ms). 그림자를 옮기는 방식은 쓰지 않는다 */

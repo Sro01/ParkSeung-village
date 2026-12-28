@@ -16,9 +16,9 @@ interface Press {
 
 /**
  * 던지기 버튼: 톡 누르면(떼는 순간) 바로 던지고, 누른 채 끌면 겨누다 떼는 순간 던진다.
- * 손가락이 끊기거나 화면이 가려지거나 canAim이 꺼지면(얼음·앉기) 던지지 않고 취소한다
+ * 손가락이 끊기거나 화면이 가려지거나 버튼이 사라지면(얼음·앉기·굴리기) 던지지 않고 취소한다
  */
-export function useThrowPress(canAim: boolean) {
+export function useThrowPress() {
   const press = useRef<Press | null>(null);
   const [phase, setPhase] = useState<ThrowPhase>('idle');
 
@@ -28,10 +28,6 @@ export function useThrowPress(canAim: boolean) {
     press.current = null;
     setPhase('idle');
   };
-
-  useEffect(() => {
-    if (!canAim) cancel();
-  }, [canAim]);
 
   useEffect(() => {
     const hidden = () => {
@@ -49,7 +45,7 @@ export function useThrowPress(canAim: boolean) {
 
   const handlers = {
     onPointerDown(e: PointerEvent<HTMLButtonElement>) {
-      if (e.button !== 0 || press.current || !canAim) return;
+      if (e.button !== 0 || press.current) return;
       press.current = {
         id: e.pointerId,
         x: e.clientX,

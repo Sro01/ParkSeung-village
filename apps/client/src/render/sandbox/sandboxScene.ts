@@ -322,12 +322,10 @@ export async function createSandbox(
   setMood(scene, mapView.mood);
   const container = engine.renderer.domElement.parentElement ?? document.body;
   const labels = createLabelLayer(container, camera);
-  const floatLayer = createFloatLayer(
-    camera,
-    hooks.floatEl,
-    () => [hooks.chatEl(), ...[selfId, catHolder].map((id) => (id ? labels.tagEl(id) : null))],
-    map.snow !== undefined,
-  );
+  const floatLayer = createFloatLayer(camera, hooks.floatEl, () => [
+    hooks.chatEl(),
+    ...[selfId, catHolder].map((id) => (id ? labels.tagEl(id) : null)),
+  ]);
   const zoom = createCameraZoom(
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAMERA_HEIGHT,

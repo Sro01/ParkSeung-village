@@ -84,7 +84,6 @@ test('눈덩이가 없어도 겨눌 수 있고, 못 던진다고 알린다', () 
 
 test.each([
   ['pointercancel', () => fireEvent.pointerCancel(button(), at(0, 0))],
-  ['얼거나 앉음', () => status({ canAim: false })],
   ['창을 벗어남', () => act(() => void window.dispatchEvent(new Event('blur')))],
 ])('%s이면 던지지 않고 취소하고, 그 손가락은 더 겨누지 않는다', (_, interrupt) => {
   render(<SnowControls />);
@@ -98,6 +97,33 @@ test.each([
   expect(calls.aimSnow).not.toHaveBeenCalled();
   expect(calls.endAim).toHaveBeenCalledTimes(1);
   expect(calls.throwSnow).not.toHaveBeenCalled();
+});
+
+test('겨누던 중 얼거나 앉거나 굴려 버튼이 사라지면 취소하고, 다시 나오면 새로 던진다', () => {
+  render(<SnowControls />);
+  down();
+  move(600, 200);
+  status({ canAim: false });
+  expect(screen.queryByRole('button', { name: /눈 던지기/ })).toBeNull();
+  expect(calls.endAim.mock.calls).toEqual([[false]]);
+  status({});
+  expect(tip()).toBeNull();
+  down();
+  up();
+  expect(calls.throwSnow).toHaveBeenCalledTimes(1);
+  expect(calls.endAim).toHaveBeenCalledTimes(1);
+});
+
+test('굴릴 수 없으면 굴리기를 숨기되 굴리는 중에는 남긴다. 눈덩이가 없어도 던지기는 남는다', () => {
+  render(<SnowControls />);
+  const roll = () => screen.queryByRole('button', { name: /^눈덩이/ });
+  status({ canRoll: false, balls: 0 });
+  expect(roll()).toBeNull();
+  expect(button()).toBeTruthy();
+  status({ canRoll: true });
+  expect(roll()).not.toBeNull();
+  status({ canAim: false, canRoll: false, rolling: true });
+  expect(roll()).not.toBeNull();
 });
 
 test('시트가 화면을 덮으면 취소한다', () => {
