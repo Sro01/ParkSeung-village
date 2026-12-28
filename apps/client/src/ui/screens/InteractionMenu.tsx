@@ -123,7 +123,18 @@ function CellNote({ item }: { item: MenuItem }) {
   );
 }
 
-function MenuCell({ item, onBlocked }: { item: MenuItem; onBlocked: () => void }) {
+const hasNote = (item: MenuItem) => item.locked || item.gain > 0 || item.spent || item.buys;
+
+/** noted = 셋째 줄을 두는지. 마이룸처럼 어느 칸에도 쓸 말이 없으면 줄째 뺀다 */
+function MenuCell({
+  item,
+  noted,
+  onBlocked,
+}: {
+  item: MenuItem;
+  noted: boolean;
+  onBlocked: () => void;
+}) {
   const ending = item.kind === 'end';
   const Icon = ending ? ArrowDownToLine : ICONS[item.id];
   return (
@@ -134,7 +145,8 @@ function MenuCell({ item, onBlocked }: { item: MenuItem; onBlocked: () => void }
       aria-disabled={!item.enabled}
       onClick={() => (item.enabled ? chooseInteraction(item) : onBlocked())}
       className={cn(
-        'press focus-ring flex h-16 w-full cursor-pointer flex-col items-center justify-center rounded-ui text-caption whitespace-nowrap aria-disabled:text-fg-mute',
+        'press focus-ring flex w-full cursor-pointer flex-col items-center justify-center rounded-ui text-caption whitespace-nowrap aria-disabled:text-fg-mute',
+        noted ? 'h-16' : 'h-12',
         ending ? 'bg-fg/10 text-accent' : 'text-fg hover:bg-fg/10',
       )}
     >
@@ -143,15 +155,17 @@ function MenuCell({ item, onBlocked }: { item: MenuItem; onBlocked: () => void }
         {item.shortLabel}
         {item.needsItem && ` ${item.count ?? 0}`}
       </span>
-      <span
-        aria-hidden
-        className={cn(
-          'flex h-4 items-center gap-0.5 font-medium tabular-nums',
-          item.enabled && (item.gain > 0 ? 'text-accent' : 'text-fg-dim'),
-        )}
-      >
-        <CellNote item={item} />
-      </span>
+      {noted && (
+        <span
+          aria-hidden
+          className={cn(
+            'flex h-4 items-center gap-0.5 font-medium tabular-nums',
+            item.enabled && (item.gain > 0 ? 'text-accent' : 'text-fg-dim'),
+          )}
+        >
+          <CellNote item={item} />
+        </span>
+      )}
     </button>
   );
 }
@@ -208,6 +222,7 @@ function OpenMenu({
     pending,
     home,
   });
+  const noted = items.some(hasNote);
   return (
     <section
       data-ui
@@ -229,7 +244,8 @@ function OpenMenu({
           {blocked}
         </p>
       )}
-      <div className="flex items-center gap-1">
+      {/* 아래로 넓힌 누름 영역이 칸과 겹치지 않게 띄운다 */}
+      <div className="mb-1.5 flex items-center gap-1">
         <AffinityHead points={progress.affinityPoints} now={now} />
         {/* 눌림 영역은 44px로 두고 줄 높이는 한 줄로 */}
         <IconButton label="메뉴 닫기" variant="ghost" onClick={closeCatMenu} className="-my-2.5">
@@ -243,8 +259,8 @@ function OpenMenu({
       )}
       <ul className="flex touch-pan-x overflow-x-auto overscroll-contain">
         {items.map((item, i) => (
-          <li key={`${item.id}-${i}`} className="max-w-24 min-w-13 flex-1">
-            <MenuCell item={item} onBlocked={() => setBlocked(whyBlocked(item))} />
+          <li key={`${item.id}-${i}`} className="max-w-24 min-w-11 flex-1">
+            <MenuCell item={item} noted={noted} onBlocked={() => setBlocked(whyBlocked(item))} />
           </li>
         ))}
       </ul>

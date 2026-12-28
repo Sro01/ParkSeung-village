@@ -16,7 +16,7 @@ export type FanButtonProps = Omit<IconButtonProps, 'variant'> & {
   /** 노란 아이콘 */
   accent?: boolean;
   keyHint?: string;
-  /** 아래 끝에 걸치는 작은 표시(남은 개수 등). 뜻은 label에도 넣는다 */
+  /** 원 안 아이콘 아래의 작은 표시(남은 개수 등). 뜻은 label에도 넣는다 */
   badge?: ReactNode;
 };
 
@@ -36,6 +36,7 @@ export function FanButton({
       className={cn(
         'pointer-events-auto absolute size-(--fan-size) rounded-full border-transparent bg-glass-strong aria-disabled:text-fg-mute [&_svg]:size-5.5',
         accent && 'text-accent',
+        badge && '[&_svg]:-translate-y-[5px]',
         SLOTS[slot],
         className,
       )}
@@ -43,10 +44,7 @@ export function FanButton({
     >
       {children}
       {badge && (
-        <span
-          aria-hidden
-          className="absolute -bottom-1 left-1/2 flex -translate-x-1/2 gap-0.5 rounded-full bg-panel p-1"
-        >
+        <span aria-hidden className="absolute bottom-1.5 left-1/2 flex -translate-x-1/2 gap-0.5">
           {badge}
         </span>
       )}

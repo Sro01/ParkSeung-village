@@ -104,7 +104,7 @@ export function SandboxHud() {
       data-session-id={selfId ?? undefined}
       className="pointer-events-none relative h-full w-full select-none"
     >
-      <div className="absolute top-(--edge) bottom-(--edge) left-(--edge) flex flex-col items-start gap-0.5">
+      <div className="@container absolute inset-(--edge) flex flex-col items-start gap-0.5">
         <div className="flex items-center gap-2">
           <MenuDrawer />
           <InfoChip />

@@ -1,5 +1,6 @@
 import { VILLAGE_DECORATIONS, VILLAGE_REVEAL_PLAYS } from '@psv/shared';
 import { useEffect } from 'react';
+import { useCatStore } from '@/store/cat';
 import { hudBlockRef, useSandboxHud } from '@/store/hud';
 import { useRoomStore, leaveRoom } from '@/store/room';
 import { cn } from '@/ui/cn';
@@ -59,6 +60,11 @@ export function VillageChip() {
   const revealed = useRoomStore((s) => s.revealed);
   const open = useSandboxHud((s) => s.villageOpen);
   const setOpen = useSandboxHud((s) => s.setVillageOpen);
+  // 위 가운데 배너·카드(CatHud의 SECOND_ROW)가 같은 줄에 뜬다. 좁은 화면에서는 겹쳐서 그동안 칩을 내린다
+  const bannered = useCatStore(
+    (s) => s.levelUp !== null || s.chasedSince !== null || s.status.demandedMe,
+  );
+  const chip = cn(CHIP_BUTTON, bannered && '@max-[740px]:invisible');
   // 패널을 연 채 화면이 바뀌면 열림 값이 남아 처음 안내가 계속 막힌다
   useEffect(() => () => setOpen(false), [setOpen]);
   if (kind === 'public') {
@@ -67,7 +73,7 @@ export function VillageChip() {
         type="button"
         data-ui
         ref={hudBlockRef}
-        className={CHIP_BUTTON}
+        className={chip}
         onClick={() => void leaveRoom()}
       >
         친구 마을을 만들면 처음부터 직접 꾸밀 수 있어요
@@ -84,7 +90,7 @@ export function VillageChip() {
           data-ui
           ref={hudBlockRef}
           aria-label={revealed ? '우리 마을 완성' : `우리 마을 발전도 ${shown}/${TOTAL}`}
-          className={CHIP_BUTTON}
+          className={chip}
         >
           {revealed
             ? '🏘 우리 마을 완성'
