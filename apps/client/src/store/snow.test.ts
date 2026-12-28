@@ -51,7 +51,6 @@ test('놓지 못하면 서버가 알린 까닭을 안내하고, 방을 떠나면
   };
   expect(said('TOO_SMALL')).toBe('조금 더 굴려야 세울 수 있어요');
   expect(said('FULL')).toBe('눈사람이 가득 찼어요. 곁의 눈사람에 쌓아 보세요');
-  expect(said('MINE_FULL')).toBe('내 눈사람은 4개까지예요. 하나를 치워 보세요');
   expect(said('NO_SPOT')).toBe('여기에는 놓을 수 없어요. 조금 옮겨 보세요');
   unbind();
   expect(reject).toBeNull();

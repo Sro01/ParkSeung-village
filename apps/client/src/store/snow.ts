@@ -1,5 +1,4 @@
 import {
-  SNOWMEN_PER_PLAYER,
   type SnowDropRejectReason,
   type Snowman,
   type SnowmanLook,
@@ -29,7 +28,6 @@ const ECHO_MS = 1500;
 const DROP_REJECTED: Readonly<Record<SnowDropRejectReason, string>> = {
   TOO_SMALL: '조금 더 굴려야 세울 수 있어요',
   FULL: '눈사람이 가득 찼어요. 곁의 눈사람에 쌓아 보세요',
-  MINE_FULL: `내 눈사람은 ${SNOWMEN_PER_PLAYER}개까지예요. 하나를 치워 보세요`,
   NO_SPOT: '여기에는 놓을 수 없어요. 조금 옮겨 보세요',
 };
 

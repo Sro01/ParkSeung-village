@@ -36,7 +36,6 @@ import {
   SNOWMAN_MIN_RADIUS,
   SNOWMAN_REACH_M,
   SNOWMEN_MAX,
-  SNOWMEN_PER_PLAYER,
   snowRounded,
   type MapDef,
   type ServerMessages,
@@ -319,11 +318,8 @@ export class SnowController {
       const reject = (reason: SnowDropRejectReason) =>
         this.#port.send(publicId, 'dropRejected', { reason });
       if (rolled < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
-      const mine = [...snowmen.values()].filter((s) => this.founderOf(s) === maker.playerId);
-      const mineFull = mine.length >= SNOWMEN_PER_PLAYER;
-      const full = mineFull || snowmen.size >= SNOWMEN_MAX;
-      const melting = !full ? null : mineFull ? mine.find(isSingle) : this.meltable();
-      if (melting === undefined) return reject(mineFull ? 'MINE_FULL' : 'FULL');
+      const melting = snowmen.size >= SNOWMEN_MAX ? this.meltable() : null;
+      if (melting === undefined) return reject('FULL');
       const spot = dropSpot(this.#map, player, player.ry, rolled, snowmen.values());
       if (!spot) return reject('NO_SPOT');
       if (melting) this.melt(melting.id);
