@@ -50,13 +50,10 @@ it('물건 위에 놓고, 카메라 뒤로 가면 숨기고, 새로 걸린 요�
   el = make();
   layer.update(view);
   expect(el.style.transform).toBe('translate3d(382px, 151px, 0px)');
-  // 화면 옆으로 벗어나면 가구 버튼은 가장자리에 남고 씅질이 버튼은 숨는다
+  // 화면 옆으로 벗어나면 가장자리에 남는다
   layer.set([{ ...float, x: 50, z: -5 }]);
   layer.update(view);
   expect(el.style.transform).not.toContain('-200vw');
-  layer.set([{ ...float, kind: 'cat', x: 50, z: -5 }]);
-  layer.update(view);
-  expect(el.style.transform).toContain('-200vw');
   layer.set([{ ...float, z: 5 }]);
   layer.update(view);
   expect(el.style.transform).toContain('-200vw');

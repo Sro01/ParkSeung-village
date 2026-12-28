@@ -3,6 +3,10 @@ import type { CatStateName, InteractionId } from './ids';
 export interface InteractionDef {
   id: InteractionId;
   label: string;
+  /** 씅질이 메뉴 칸에 쓰는 짧은 이름 */
+  shortLabel: string;
+  /** 독점을 그만하는 칸의 이름. 없으면 "(짧은 이름) 그만" */
+  stopLabel?: string;
   minLevel: number;
   exclusive: boolean;
   durationMs: number;
@@ -20,6 +24,7 @@ const DEFS = {
   giveBugeo: {
     id: 'giveBugeo',
     label: '북어 드리기',
+    shortLabel: '북어',
     minLevel: 1,
     exclusive: false,
     durationMs: 1_200,
@@ -32,6 +37,7 @@ const DEFS = {
   pat: {
     id: 'pat',
     label: '궁디팡팡',
+    shortLabel: '궁디팡팡',
     minLevel: 1,
     exclusive: false,
     durationMs: 3_000,
@@ -44,6 +50,7 @@ const DEFS = {
   giveChuru: {
     id: 'giveChuru',
     label: '츄르 주기',
+    shortLabel: '츄르',
     minLevel: 2,
     exclusive: false,
     durationMs: 2_000,
@@ -56,6 +63,7 @@ const DEFS = {
   petHead: {
     id: 'petHead',
     label: '머리 쓰다듬기',
+    shortLabel: '머리',
     minLevel: 2,
     exclusive: false,
     durationMs: 1_600,
@@ -68,6 +76,7 @@ const DEFS = {
   scratchChin: {
     id: 'scratchChin',
     label: '턱 긁기',
+    shortLabel: '턱',
     minLevel: 3,
     exclusive: false,
     durationMs: 2_000,
@@ -80,6 +89,7 @@ const DEFS = {
   rubLegs: {
     id: 'rubLegs',
     label: '다리에 비비기',
+    shortLabel: '다리',
     minLevel: 4,
     exclusive: false,
     durationMs: 2_200,
@@ -92,6 +102,7 @@ const DEFS = {
   walk: {
     id: 'walk',
     label: '같이 산책하기',
+    shortLabel: '산책',
     minLevel: 4,
     exclusive: true,
     durationMs: 120_000,
@@ -104,6 +115,7 @@ const DEFS = {
   scratchBack: {
     id: 'scratchBack',
     label: '등 긁어 주기',
+    shortLabel: '등',
     minLevel: 5,
     exclusive: false,
     durationMs: 2_000,
@@ -116,6 +128,8 @@ const DEFS = {
   hold: {
     id: 'hold',
     label: '안기',
+    shortLabel: '안기',
+    stopLabel: '내려놓기',
     minLevel: 5,
     exclusive: true,
     durationMs: 90_000,
@@ -128,6 +142,7 @@ const DEFS = {
   scratchCrown: {
     id: 'scratchCrown',
     label: '정수리 긁기',
+    shortLabel: '정수리',
     minLevel: 6,
     exclusive: false,
     durationMs: 4_000,
@@ -140,6 +155,7 @@ const DEFS = {
   lapSit: {
     id: 'lapSit',
     label: '무릎에 앉히기',
+    shortLabel: '무릎',
     minLevel: 6,
     exclusive: false,
     // 앉은 주민이 움직일 때까지(공개 채널은 PUBLIC_SEATED_MAX_MS까지)
@@ -153,6 +169,7 @@ const DEFS = {
   napTogether: {
     id: 'napTogether',
     label: '같이 낮잠 자기',
+    shortLabel: '낮잠',
     minLevel: 6,
     exclusive: false,
     // 누운 주민이 움직일 때까지(공개 채널은 PUBLIC_SEATED_MAX_MS까지)

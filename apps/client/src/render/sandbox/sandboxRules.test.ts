@@ -14,6 +14,8 @@ import {
   ENTRANCE_RADIUS,
   HOUSE_RADIUS,
   INTERACTION_IDS,
+  INTERACT_RANGE,
+  INTERACT_RANGE_SLACK,
   MAPS,
   PLAYER_WALK_SPEED,
   STATUE_RADIUS,
@@ -24,6 +26,8 @@ import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   canStand,
+  catInReach,
+  createCatPresence,
   entranceNear,
   floatsNear,
   houseNear,
@@ -276,6 +280,44 @@ describe('sameStatus', () => {
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, chased: true })).toBe(false);
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, exclusive: 'hold' })).toBe(false);
     expect(sameStatus(EMPTY_STATUS, { ...EMPTY_STATUS, entrance: 'flee366' })).toBe(false);
+  });
+});
+
+describe('씅질이 버튼', () => {
+  const yes = () => true;
+  const no = () => false;
+
+  it('손이 닿는 거리의 경계에서 떨리지 않고, 서버가 받아 주는 거리 안에서만 닿는다', () => {
+    expect(catInReach(INTERACT_RANGE, false)).toBe(true);
+    expect(catInReach(INTERACT_RANGE + 0.1, false)).toBe(false);
+    expect(catInReach(INTERACT_RANGE + 0.1, true)).toBe(true);
+    expect(catInReach(INTERACT_RANGE + INTERACT_RANGE_SLACK, true)).toBe(false);
+  });
+
+  it('3m 안에서 보여야 뜨고, 4m를 넘으면 바로 사라진다', () => {
+    const cat = createCatPresence();
+    expect(cat.update(100, false, 3.1, yes)).toBe(false);
+    expect(cat.update(100, false, 2.9, no)).toBe(false);
+    expect(cat.update(100, false, 2.9, yes)).toBe(true);
+    expect(cat.update(100, false, 3.9, yes)).toBe(true);
+    expect(cat.update(100, false, 4.1, yes)).toBe(false);
+    expect(cat.update(100, false, 3.9, yes)).toBe(false);
+  });
+
+  it('잠깐 가리는 것은 넘기고, 이어서 안 보여야 사라진다', () => {
+    const cat = createCatPresence();
+    cat.update(100, false, 2, yes);
+    for (const sees of [no, no, no, yes, no, no, no])
+      expect(cat.update(100, false, 2, sees)).toBe(true);
+    expect(cat.update(100, false, 2, no)).toBe(false);
+    expect(cat.update(100, false, 2, no)).toBe(false);
+    expect(cat.update(100, false, 2, yes)).toBe(true);
+  });
+
+  it('데리고 있는 동안에는 멀고 가려도 떠 있고, 끝나면 보통 규칙으로 돌아간다', () => {
+    const cat = createCatPresence();
+    for (let i = 0; i < 10; i++) expect(cat.update(100, true, 20, no)).toBe(true);
+    expect(cat.update(100, false, 20, no)).toBe(false);
   });
 });
 

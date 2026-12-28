@@ -164,7 +164,7 @@ export function createFloatLayer(
         const below = avoid.hasAttribute('data-name-tag') ? HEAD_PX : 0;
         blocks.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom + below });
       }
-      for (const { key, kind, x, y, z } of floats) {
+      for (const { key, x, y, z } of floats) {
         const el = elementOf(key);
         if (!el) continue;
         let p = placed.get(key);
@@ -175,9 +175,7 @@ export function createFloatLayer(
         }
         if (p.size.w === 0) p.size = { w: el.offsetWidth, h: el.offsetHeight };
         clip.set(x, y, z, 1).applyMatrix4(viewProj);
-        // 멀리서도 뜨는 씅질이 버튼은 씅질이가 화면 밖이면 가장자리에 붙들지 않는다
-        const outside = Math.max(Math.abs(clip.x), Math.abs(clip.y)) > clip.w;
-        if (clip.w <= 1e-6 || (kind === 'cat' && outside)) {
+        if (clip.w <= 1e-6) {
           p.at = null;
           write(p, HIDDEN);
           continue;

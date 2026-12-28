@@ -37,7 +37,7 @@ const snowy = ({ map }: HintContext) => map !== null && MAPS[map].snow !== undef
 export const HINTS: readonly Hint[] = [
   {
     id: 'firstEnter',
-    text: '이장님 씅질이를 찾아가 보세요. 가까이 가면 머리 위에 버튼이 떠요. 조이스틱을 점선까지 밀면 달려요',
+    text: '이장님 씅질이를 찾아가 보세요. 가까이 가면 오른쪽 아래에 고양이 버튼이 떠요. 조이스틱을 점선까지 밀면 달려요',
     when: ({ home }) => home === null,
   },
   {

@@ -61,6 +61,7 @@ import {
 } from '../pipeline';
 import { createCampfire } from './campfire';
 import { createHousePlates } from './housePlates';
+import { createBlocker, type Blocker } from './occlusion';
 import { OVERHEAD, PROP_FADES, VANISH_NEAR } from './propFades';
 import { gateMinigame, groundPlan, planPropBatches, roadCenterLines } from './mapPlan';
 import {
@@ -95,6 +96,8 @@ export interface MapView {
   setResidents(residents: readonly HouseResident[]): void;
   /** 카메라를 가리는 소품·장식을 반투명하게 한다. 매 프레임 update를 부르고, 해제는 이 뷰의 dispose가 한다 */
   readonly fader: PropFader;
+  /** 지금 불투명하게 보이는 벽·소품·가구의 가리는 면. 부를 때마다 같은 배열을 다시 채운다 */
+  solids(): readonly Blocker[];
   /** 사람이 탄 그네 자리(SeatSpot.key) 전부. 바뀔 때만 부른다. 빠진 자리는 흔들림이 잦아든다 */
   setSwingRiders(keys: ReadonlySet<string>): void;
   /** 그네 자리의 지금 모습을 out에 쓴다(update 뒤에 부른다). 그네 자리가 아니면 false */
@@ -510,6 +513,21 @@ function instanceBodies(
   return out;
 }
 
+/** 반투명해지지 않는 소품 하나의 가리는 면(그리는 메시가 합쳐져 있어도 소품마다 잰다) */
+function propBlockers(gltf: GLTF, map: MapDef, prop: MapProp): Blocker[] {
+  const node = gltf.scene.getObjectByName(prop.kind);
+  if (!node) return [];
+  return childMeshes(node)
+    .filter(isBody)
+    .map((child) => {
+      child.updateMatrix();
+      return createBlocker(
+        child.geometry,
+        placement(map, prop.at, prop.rotY).multiply(child.matrix),
+      );
+    });
+}
+
 // ---------- 글자·사진 면 ----------
 
 interface FaceMaterials {
@@ -793,6 +811,10 @@ export async function buildMap(
   }
   root.add(decoGroup);
   const fader = createPropFader(fadeTargets);
+  const steadyBlockers = map.props
+    .filter((p) => !PROP_FADES[p.kind])
+    .flatMap((p) => propBlockers(gltf, map, p));
+  const solids: Blocker[] = [];
 
   const background = horizonColor(mood);
   const fog = moodFog(mood);
@@ -810,6 +832,12 @@ export async function buildMap(
     },
     decoration: (id) => decorations.get(id),
     fader,
+    solids() {
+      solids.length = 0;
+      solids.push(...steadyBlockers);
+      fader.addSolids(solids);
+      return solids;
+    },
     setOpenPortals(open) {
       portalGroup.visible = map.portals.some((p) => !p.event && open.includes(p.to));
       for (const [to, mark] of eventMarks) mark.visible = open.includes(to);

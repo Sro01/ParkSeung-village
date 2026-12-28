@@ -8,8 +8,8 @@ import { markHintsSeen } from './helpers';
 // 실제 서버에 붙어 씅질이에게 걸어가 메뉴 → 북어 드리기 → 궁디팡팡 연타까지 화면 조작으로 한다.
 // 씅질이가 돌아다니므로 개발 서버의 탐침(window.__psvSandbox)으로 위치를 읽어 키보드로 따라간다.
 const SHOTS = process.env.PSV_SHOTS_DIR ?? '/tmp/psv-t19';
-// sandboxRules의 CAT_FLOAT_RANGE
-const CAT_BUTTON_RANGE = 10;
+// sandboxRules의 CALL_KEEP
+const CAT_BUTTON_RANGE = 4;
 mkdirSync(SHOTS, { recursive: true });
 // 다른 3D spec과 함께 돌면 프레임이 느려 따라가기가 오래 걸린다
 test.describe.configure({ timeout: 240_000 });
@@ -139,7 +139,7 @@ async function followCat(page: Page, until: () => Promise<boolean>, timeoutMs = 
 const bugeoCount = async (page: Page) =>
   Number((await page.getByLabel(/^북어 \d+개$/).getAttribute('aria-label'))?.match(/\d+/)?.[0]);
 
-test('바닥에 앉기 → 씅질이 머리 위 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
+test('바닥에 앉기 → 씅질이 버튼으로 메뉴 → 1단계 상호작용만 열림 → 북어 드리기 → +4·북어 -1 → 궁디팡팡 10번 성공', async ({
   browser,
 }, info) => {
   test.skip(info.project.name !== 'chromium-phone', '3D 시험은 크로미움에서만');
@@ -149,7 +149,7 @@ test('바닥에 앉기 → 씅질이 머리 위 버튼으로 메뉴 → 1단계 
   await expect(page.getByTestId('channel-label')).toHaveText(/^박승마을 · /);
   await expect(page.getByText('마을을 불러오는 중…')).toBeHidden({ timeout: 30_000 });
   await expect.poll(() => probe(page).then((p) => p?.cat ?? null)).not.toBeNull();
-  // 씅질이가 멀면 머리 위 버튼이 없다(그날 자리가 스폰 곁이면 건너뛴다)
+  // 씅질이가 멀면 버튼이 없다(그날 자리가 스폰 곁이면 건너뛴다)
   const catButton = page.getByRole('button', { name: '씅질이', exact: true });
   const first = await probe(page);
   const gap = first?.cat ? Math.hypot(first.cat.x - first.x, first.cat.z - first.z) : 0;
@@ -189,17 +189,17 @@ test('바닥에 앉기 → 씅질이 머리 위 버튼으로 메뉴 → 1단계 
       await page.waitForTimeout(3000);
       await expect(menu).toBeVisible();
       await shot(page, 'menu');
-      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있고, 잠긴 것은 "더 보기"를 눌러야 필요 단계 이름과 함께 나온다
-      await expect(menu.locator('li button:not(:disabled)')).toHaveCount(2);
-      await expect(menu.getByRole('button', { name: /^같이 산책하기/ })).toHaveCount(0);
-      await menu.getByRole('button', { name: '더 보기' }).tap();
-      await expect(menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' })).toBeDisabled();
-      await shot(page, 'menu-more');
+      // 1단계: 북어 드리기·궁디팡팡만 누를 수 있고, 잠긴 것은 누르면 까닭을 알린다
+      await expect(menu.locator('li button[aria-disabled=false]')).toHaveCount(2);
+      // Playwright는 aria-disabled 버튼을 누를 수 없다고 보고 기다리므로 force로 누른다
+      await menu.getByRole('button', { name: '같이 산책하기 (캔따개부터)' }).tap({ force: true });
+      await expect(menu.getByRole('status')).toContainText('4단계 캔따개부터');
+      await shot(page, 'menu-locked');
       await menu.getByRole('button', { name: '북어 드리기' }).tap();
       await expect(menu).toBeHidden();
       await shot(page, 'cat-coming');
     } else {
-      // 마침 쫓기고 있으면 큰 버튼으로 드린다
+      // 마침 쫓기고 있으면 같은 자리의 북어 버튼으로 드린다
       await demandButton.tap(quick).catch(() => undefined);
     }
     // 가만히 있으면 씅질이가 와서 받는다

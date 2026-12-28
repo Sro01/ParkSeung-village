@@ -16,8 +16,10 @@ import {
   EMPTY_STATUS,
   FLOAT_LABELS,
   decideAction,
+  decideCatAction,
   reduceCatMessage,
   sameAction,
+  type CatAction,
   type CatMessage,
   type MenuItem,
   type SceneStatus,
@@ -46,6 +48,8 @@ export interface CatFlowState {
   /** 씬이 알려 준 내 주변(바뀔 때만) */
   status: SceneStatus;
   menuOpen: boolean;
+  /** 부채꼴 왼쪽 씅질이 버튼. null이면 숨김 */
+  catAction: CatAction | null;
   /** 답을 기다리는 상호작용 */
   pending: InteractionId | null;
   /** 연타 UI. chase = 쫓기는 중 북어를 드린 뒤(실패해도 다시 할 수 있다) */
@@ -65,6 +69,7 @@ export interface CatFlowState {
 const INITIAL: CatFlowState = {
   status: EMPTY_STATUS,
   menuOpen: false,
+  catAction: null,
   pending: null,
   patMash: null,
   statueReady: false,
@@ -113,13 +118,14 @@ function refreshAction(): void {
     MAPS[handle.map].statue !== null &&
     p !== null &&
     canClaimStatue(p, Date.now());
-  useCatStore.setState({ statueReady });
   // 꾸미는 동안에는 버튼 자리에 꾸미기 화면이 온다
   const editing = useHomeStore.getState().editing;
+  const items = { bugeo: p?.bugeo ?? 0, coin: p?.coin ?? 0 };
+  useCatStore.setState({
+    statueReady,
+    catAction: editing ? null : decideCatAction(status, { ...items, chasePatReady, statueReady }),
+  });
   const action = decideAction(status, {
-    bugeo: p?.bugeo ?? 0,
-    coin: p?.coin ?? 0,
-    chasePatReady,
     statueReady,
     house: status.house === null ? null : houseActionAt(status.house),
     claiming: useHouseStore.getState().claiming !== null,
@@ -144,8 +150,13 @@ export function setSceneStatus(status: SceneStatus): void {
     patch.chasePatReady = false;
     if (prev.patMash?.reason === 'chase') patch.patMash = null;
   }
-  // 문 앞을 떠났거나 씅질이부터 달래야 하면 집 목록·확인 창도 닫는다
-  if (status.house !== prev.status.house || status.demandedMe || status.chased) closeHouseWindows();
+  // 문 앞을 떠났거나 씅질이부터 달래야 하게 되면 집 목록·확인 창도 닫는다
+  if (
+    status.house !== prev.status.house ||
+    (status.demandedMe && !prev.status.demandedMe) ||
+    (status.chased && !prev.status.chased)
+  )
+    closeHouseWindows();
   useCatStore.setState(patch);
   refreshAction();
 }
@@ -168,7 +179,7 @@ function actionCovered(): boolean {
   );
 }
 
-/** 떠 있는 버튼을 숨기고 누름도 받지 않는 때 */
+/** 부채꼴과 떠 있는 버튼을 숨기고 누름도 받지 않는 때 */
 export function floatsCovered(): boolean {
   const hud = useSandboxHud.getState();
   return (
@@ -209,8 +220,7 @@ export function setFloats(floats: readonly FloatSpot[]): void {
 
 function runFloat({ kind, target }: FloatAction): void {
   if (!handle || floatsCovered()) return;
-  if (kind === 'cat') useCatStore.setState({ menuOpen: true });
-  else if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
+  if (kind === 'switchOn' || kind === 'switchOff') toggleLight(target);
   else handle.send('seat', { seat: target });
 }
 
@@ -364,17 +374,25 @@ export function dismissLevelUp(): void {
   useCatStore.setState({ levelUp: null });
 }
 
-/** 행동 키(E): 열린 씅질이 메뉴는 닫고, 큰 행동 버튼이 없으면 떠 있는 버튼을 누른다(곁의 씅질이, 가까운 물건 순) */
+/** 부채꼴의 씅질이 버튼. 부른 씅질이가 오는 동안에는 받지 않는다 */
+export function pressCatButton(): void {
+  const { catAction, pending } = useCatStore.getState();
+  if (!catAction || catAction.disabled || pending || floatsCovered()) return;
+  if (catAction.kind === 'menu') useCatStore.setState({ menuOpen: true });
+  else if (catAction.kind === 'giveBugeo') chooseInteraction({ id: 'giveBugeo', kind: 'interact' });
+  else useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
+}
+
+/** 행동 키(E): 열린 씅질이 메뉴 닫기 > 북어·궁디팡팡 > 큰 행동 버튼 > 곁의 씅질이 > 가까운 물건 > 조금 떨어진 씅질이 */
 export function pressActKey(): void {
   const { action, floats } = useSandboxHud.getState();
-  const { menuOpen, status } = useCatStore.getState();
-  if (menuOpen) {
-    closeCatMenu();
-    return;
-  }
-  const nearest = (status.nearCat && floats.find((f) => f.kind === 'cat')) || floats[0];
-  if (action || !nearest) pressSandboxAction();
-  else pressFloat(nearest.key);
+  const { menuOpen, status, catAction } = useCatStore.getState();
+  const [float] = floats;
+  if (menuOpen) closeCatMenu();
+  else if (catAction && catAction.kind !== 'menu' && !catAction.disabled) pressCatButton();
+  else if (action) pressSandboxAction();
+  else if (float && !(catAction && status.nearCat)) pressFloat(float.key);
+  else pressCatButton();
 }
 
 /** 큰 행동 버튼 */
@@ -384,12 +402,6 @@ export function pressSandboxAction(): void {
   switch (action.kind) {
     case 'minigame':
       useSessionStore.getState().startMinigame(action.minigame);
-      return;
-    case 'giveBugeo':
-      chooseInteraction({ id: 'giveBugeo', kind: 'interact' });
-      return;
-    case 'patMash':
-      useCatStore.setState({ patMash: { key: ++key, reason: 'chase' } });
       return;
     case 'portal':
       if (handle?.map === 'myroom') leaveHome();

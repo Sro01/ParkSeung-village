@@ -32,7 +32,7 @@ import {
 } from '@psv/shared';
 
 /**
- * 씅질이 상호작용의 순수 규칙: 메뉴 항목, 큰 행동 버튼, 서버 메시지 → 내 진행·알림.
+ * 씅질이 상호작용의 순수 규칙: 메뉴 항목, 씅질이 버튼, 큰 행동 버튼, 서버 메시지 → 내 진행·알림.
  * 저장소(`@/store/cat`)가 이 함수들을 부르고, 화면은 저장소만 읽는다.
  */
 
@@ -44,7 +44,7 @@ export const BITE_PART_NAMES: Readonly<Record<BodyPart, string>> = {
   neck: '목',
 };
 
-const ITEM_NAMES = { bugeo: '북어', churu: '츄르' } as const;
+export const ITEM_NAMES = { bugeo: '북어', churu: '츄르' } as const;
 
 const levelName = (level: number) => AFFINITY_LEVELS.find((l) => l.level === level)?.name ?? '';
 
@@ -65,11 +65,19 @@ export interface MenuContext {
 export interface MenuItem {
   id: InteractionId;
   label: string;
+  /** 칸에 쓰는 짧은 이름 */
+  shortLabel: string;
   /** interact = 짧은 상호작용, request = 독점 요청, end = 내 독점 그만하기 */
   kind: 'interact' | 'request' | 'end';
   enabled: boolean;
   /** 단계가 모자라 잠김(흐리게) */
   locked: boolean;
+  /** 열리는 단계 */
+  minLevel: number;
+  /** 오늘은 친밀도가 더 오르지 않는다 */
+  spent: boolean;
+  /** 가진 것이 없어 고르면 씅코인으로 사서 드린다 */
+  buys: boolean;
   /** 막힌 이유·상태 한 줄 */
   note: string | null;
   /** 지금 받으면 실제로 오르는 친밀도(오늘 횟수·상한 반영). 잠김·그만하기·오늘 더 못 받으면 0 */
@@ -90,7 +98,7 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     const ending = def.exclusive && myExclusive === def.id;
     const count = def.needsItem ? p[def.needsItem] : null;
     let block: string | null = null;
-    const locked = level < def.minLevel;
+    const locked = !ending && level < def.minLevel;
     if (locked) block = `${levelName(def.minLevel)}부터`;
     const buys = !locked && def.needsItem === 'bugeo' && count === 0 && p.coin >= BUGEO_PRICE;
     if (!locked && !ending && count === 0 && def.needsItem && !buys)
@@ -104,12 +112,14 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
     if (pending) note = pending === def.id ? '요청 중…' : note;
     items.push({
       id: def.id,
-      label: ending
-        ? `${def.label.replace(/^같이 /, '').replace(/하기$/, '')} 그만하기`
-        : def.label,
+      label: ending ? (def.stopLabel ?? `${def.shortLabel} 그만하기`) : def.label,
+      shortLabel: ending ? (def.stopLabel ?? `${def.shortLabel} 그만`) : def.shortLabel,
       kind: ending ? 'end' : def.exclusive ? 'request' : 'interact',
       enabled: pending === null && (ending || block === null),
       locked,
+      minLevel: def.minLevel,
+      spent,
+      buys,
       note,
       gain,
       count,
@@ -120,10 +130,32 @@ export function interactionMenu(defs: readonly InteractionDef[], ctx: MenuContex
   return items.sort((a, b) => Number(b.kind === 'end') - Number(a.kind === 'end'));
 }
 
-// ---- 큰 행동 버튼 ----
-
 export { EMPTY_STATUS };
 export type { SceneStatus };
+
+// ---- 씅질이 버튼 ----
+
+export interface CatAction {
+  /** menu = 씅질이 메뉴 열기 */
+  kind: 'menu' | 'giveBugeo' | 'patMash';
+  label: string;
+  disabled: boolean;
+  hint: string | null;
+}
+
+/** 씅질이 버튼 하나: 쫓기거나 요구받으면 곁에서 북어 드리기(드린 뒤에는 궁디팡팡), 아니면 메뉴 */
+export function decideCatAction(
+  s: SceneStatus,
+  ctx: { bugeo: number; coin: number; chasePatReady: boolean; statueReady: boolean },
+): CatAction | null {
+  if (s.frozen) return null;
+  if (s.nearCat && s.chased && ctx.chasePatReady)
+    return { kind: 'patMash', label: '궁디팡팡!', disabled: false, hint: null };
+  if (s.nearCat && (s.chased || s.demandedMe)) return giveBugeoAction(ctx, s.chased);
+  return s.canCallCat ? { kind: 'menu', label: '씅질이', disabled: false, hint: null } : null;
+}
+
+// ---- 큰 행동 버튼 ----
 
 export type SandboxAction =
   | {
@@ -138,20 +170,19 @@ export type SandboxAction =
   | { kind: 'house'; house: number; label: string; disabled: boolean; hint: string | null }
   | TreatAction
   | {
-      kind: 'giveBugeo' | 'patMash' | 'statue';
+      kind: 'statue';
       label: string;
       disabled: boolean;
       hint: string | null;
     };
 
-/** 물건과 씅질이 위에 떠 있는 버튼의 글자 */
+/** 물건 위에 떠 있는 버튼의 글자 */
 export const FLOAT_LABELS: Readonly<Record<FloatSpot['kind'], string>> = {
   sit: '앉기',
   lie: '눕기',
   swing: '그네 타기',
   switchOn: '켜기',
   switchOff: '끄기',
-  cat: '씅질이',
 };
 
 export const CHASED_ENTRANCE_HINT = '이장님이 따라와서 못 들어가요';
@@ -222,7 +253,7 @@ export function noBugeoHint(statueReady: boolean, chased = true): string {
 function giveBugeoAction(
   { bugeo, coin, statueReady }: { bugeo: number; coin: number; statueReady: boolean },
   chased: boolean,
-): SandboxAction {
+): CatAction {
   const canBuy = bugeo <= 0 && coin >= BUGEO_PRICE;
   const empty = bugeo <= 0 && !canBuy;
   return {
@@ -241,17 +272,14 @@ const statueAction = (ready: boolean): SandboxAction => ({
 });
 
 /**
- * 버튼 하나의 우선순위: 추격 해제 > 요구에 응하기 > 포털 > 손에 든 간식 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
+ * 버튼 하나의 우선순위: 포털 > 손에 든 간식 > 눈사람 꾸미기 > 간식 받기 > 집 > 석상 > 미니게임 입구
  * (포털·집·석상·입구는 맵에서 반경이 겹치지 않는다).
- * 씅질이 메뉴는 이 버튼이 아니라 씅질이 머리 위 버튼이 연다. 밀려난 간식 버튼은 `treatSideAction`이 작게 띄운다.
- * 앉아 있는 동안에는 씅질이와 간식 것만 남긴다(다른 것은 일어나서 한다).
+ * 씅질이 것은 `decideCatAction`이 따로 정한다. 밀려난 간식 버튼은 `treatSideAction`이 작게 띄운다.
+ * 앉아 있는 동안에는 간식 것만 남긴다(다른 것은 일어나서 한다).
  */
 export function decideAction(
   now: SceneStatus,
   ctx: {
-    bugeo: number;
-    coin: number;
-    chasePatReady: boolean;
     statueReady: boolean;
     /** 내가 선 문 앞(`now.house`)에서 할 수 있는 일. 집이 장식인 공개 채널은 null */
     house: HouseAction | null;
@@ -261,17 +289,6 @@ export function decideAction(
 ): SandboxAction | null {
   if (now.frozen) return null;
   const s = now.seated ? { ...now, portal: null, house: null, statue: false, entrance: null } : now;
-  // 북어도 씅코인도 없으면 "북어 드리기"는 누를 수 없으니, 석상 곁에서는 받기를 먼저 내준다
-  const giveOrClaim = () =>
-    ctx.bugeo <= 0 && ctx.coin < BUGEO_PRICE && s.statue && ctx.statueReady
-      ? statueAction(true)
-      : giveBugeoAction(ctx, s.chased);
-  if (s.chased && s.nearCat) {
-    return ctx.chasePatReady
-      ? { kind: 'patMash', label: '궁디팡팡!', disabled: false, hint: null }
-      : giveOrClaim();
-  }
-  if (!s.chased && s.nearCat && s.demandedMe) return giveOrClaim();
   if (s.portal) {
     return {
       kind: 'portal',

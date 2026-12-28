@@ -113,6 +113,25 @@ it.each([MAPS.parkseung, MAPS.dong101])(
   },
 );
 
+it('가리는 것에는 낮은 소품과 집이 들고, 비쳐 보이는 동안의 집과 숨긴 장식은 빠진다', async () => {
+  const map = MAPS.parkseung;
+  const view = await buildMap(engine, map);
+  view.setOpenPortals(map.portals.map((p) => p.to));
+  // 가짜 glb는 소품·장식마다 몸통이 하나다
+  expect(view.solids()).toHaveLength(map.props.length);
+  view.setDecorations(['deco_0']);
+  expect(view.solids()).toHaveLength(map.props.length + 1);
+  const { eye, feet } = across(
+    map,
+    map.props.findIndex((p) => p.kind === 'house_a'),
+  );
+  view.fader.update(200, eye, feet);
+  expect(view.solids()).toHaveLength(map.props.length + 1 - view.fader.ghostCount);
+  view.fader.update(200, null, feet);
+  expect(view.solids()).toHaveLength(map.props.length + 1);
+  view.dispose();
+});
+
 it('주인이 있는 집에만 문패와 문 앞 표시가 있고, 달라고 하지 않으면 아예 없다. 포털이 닫혀 있어도 보인다', async () => {
   const map = MAPS.parkseung;
   const plain = await buildMap(engine, map);

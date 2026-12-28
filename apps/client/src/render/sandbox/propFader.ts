@@ -59,6 +59,8 @@ export interface FadeTarget {
 export interface PropFader {
   /** 지금 반투명한(되돌아가는 중 포함) 소품 수 */
   readonly ghostCount: number;
+  /** 지금 불투명하게 서 있는 소품의 가리는 면을 out에 더한다 */
+  addSolids(out: Blocker[]): void;
   /** 매 프레임. eye = 카메라 위치(null이면 모두 되돌린다), feet = 가려지면 안 되는 캐릭터의 발밑 */
   update(
     dtMs: number,
@@ -249,6 +251,9 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
   return {
     get ghostCount() {
       return slots.filter((s) => s.target).length;
+    },
+    addSolids(out) {
+      for (const t of targets) if (t.parent.visible && !isFading(t)) out.push(...t.blockers);
     },
     update(dtMs, eye, feet) {
       sinceJudge += dtMs;

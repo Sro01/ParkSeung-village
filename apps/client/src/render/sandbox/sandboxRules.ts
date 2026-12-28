@@ -10,6 +10,8 @@ import {
   ENTRANCE_RADIUS,
   furnitureCenter,
   HOUSE_RADIUS,
+  INTERACT_RANGE,
+  INTERACT_RANGE_SLACK,
   PORTAL_RADIUS,
   STATUE_RADIUS,
   isWalkable,
@@ -157,8 +159,10 @@ export interface SceneStatus {
   portal: PortalMap | null;
   /** 문 앞에 선 집 번호(공개 채널에서도 채운다) */
   house: number | null;
-  /** 씅질이가 상호작용 거리(INTERACT_RANGE) 안 */
+  /** 씅질이가 상호작용 거리 안(catInReach) */
   nearCat: boolean;
+  /** 씅질이 메뉴를 열 수 있다(createCatPresence) */
+  canCallCat: boolean;
   /** 씅질이가 나에게 북어를 요구 중 */
   demandedMe: boolean;
   chased: boolean;
@@ -186,6 +190,7 @@ export const EMPTY_STATUS: SceneStatus = {
   portal: null,
   house: null,
   nearCat: false,
+  canCallCat: false,
   demandedMe: false,
   chased: false,
   exclusive: '',
@@ -199,26 +204,52 @@ export const EMPTY_STATUS: SceneStatus = {
   canJump: false,
 };
 
-/** 물건이나 씅질이 위에 떠 있는 버튼 하나와 그 자리(월드 좌표) */
+/** 물건 위에 떠 있는 버튼 하나와 그 자리(월드 좌표) */
 export interface FloatSpot {
   /** 물건마다 하나(SeatSpot.owner 또는 가구 id) */
   key: string;
-  kind: SeatPose | 'switchOn' | 'switchOff' | 'cat';
-  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id, 씅질이는 CAT_FLOAT */
+  kind: SeatPose | 'switchOn' | 'switchOff';
+  /** 자리는 SeatSpot.key, 켜고 끄기는 가구 id */
   target: string;
   x: number;
   y: number;
   z: number;
 }
 
-/** 씅질이 머리 위 버튼의 key */
-export const CAT_FLOAT = 'cat';
-// 부르면 걸어오므로 상호작용 거리보다 멀리서도 뜬다. 떠 있던 것은 조금 더 멀어질 때까지 둔다(m)
-const CAT_FLOAT_RANGE = 10;
-const CAT_FLOAT_KEEP = 11;
-export const catFloatRange = (shown: boolean) => (shown ? CAT_FLOAT_KEEP : CAT_FLOAT_RANGE);
+// 경계에서 버튼이 바뀌며 떨리지 않게 조금 더 붙든다. 서버가 받아 주는 거리(+INTERACT_RANGE_SLACK)보다는 안쪽이다
+const REACH_KEEP = INTERACT_RANGE + INTERACT_RANGE_SLACK / 2;
 
-/** 물건 위 버튼의 최대 수(씅질이 버튼은 따로) */
+/** 씅질이가 상호작용 거리 안인지. was = 지난번 답 */
+export const catInReach = (gap: number, was: boolean) => gap <= (was ? REACH_KEEP : INTERACT_RANGE);
+
+// 씅질이 버튼은 이보다 멀어져야 사라진다(m)
+const CALL_KEEP = 4;
+// 나무 사이나 화면 끝에서 깜빡이지 않게, 이만큼 이어서 안 보여야 사라진다
+const UNSEEN_KEEP_MS = 400;
+
+export interface CatPresence {
+  /**
+   * 씅질이 버튼을 띄울지. mine = 내가 데리고 있다(거리·가림과 상관없이 늘 띄운다), gap = 씅질이까지(m).
+   * sees는 비싸서 가까울 때만 부른다
+   */
+  update(dtMs: number, mine: boolean, gap: number, sees: () => boolean): boolean;
+}
+
+export function createCatPresence(): CatPresence {
+  let shown = false;
+  let unseenMs = 0;
+  return {
+    update(dtMs, mine, gap, sees) {
+      const near = gap <= (shown ? CALL_KEEP : INTERACT_RANGE);
+      const seen = mine || (near && sees());
+      unseenMs = seen ? 0 : unseenMs + dtMs;
+      shown = seen || (near && shown && unseenMs < UNSEEN_KEEP_MS);
+      return shown;
+    },
+  };
+}
+
+/** 물건 위 버튼의 최대 수 */
 export const MAX_FLOATS = 2;
 // 걷는 동안 버튼이 깜빡이지 않게: 새 자리는 손이 닿는 거리보다 이만큼 안쪽에 와야 뜨고,
 // 떠 있던 것은 다른 것이 이만큼 더 가까워야 바뀐다

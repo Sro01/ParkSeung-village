@@ -33,6 +33,7 @@ import { disposeObject } from '../dispose';
 import type { Engine } from '../engine';
 import type { MapView } from '../sandbox/mapBuilder';
 import { LIGHT_PARS, markStatic, moodOf, ROOM_DARK, type Mood } from '../pipeline';
+import { createBlocker, type Blocker } from '../sandbox/occlusion';
 import { createPropFader } from '../sandbox/propFader';
 import {
   BODY_NAME,
@@ -558,6 +559,17 @@ interface Piece {
   home: PlacedFurniture | null;
   /** 지금 보이는 자리 */
   shown: PlacedFurniture;
+  /** 지금 자리에서 가리는 면. 옮기면 비운다 */
+  blocker: Blocker | null;
+}
+
+function blockerOf(piece: Piece): Blocker | null {
+  if (piece.blocker) return piece.blocker;
+  const body = piece.model.children.find((c): c is Mesh => c.name === BODY_NAME);
+  if (!body) return null;
+  body.updateWorldMatrix(true, false);
+  piece.blocker = createBlocker(body.geometry, body.matrixWorld);
+  return piece.blocker;
 }
 
 function setMaterial(piece: Piece, material: MeshLambertMaterial): void {
@@ -568,6 +580,7 @@ function setMaterial(piece: Piece, material: MeshLambertMaterial): void {
 function show(piece: Piece, item: PlacedFurniture, lift = 0): void {
   const c = furnitureCenter(item);
   piece.shown = item;
+  piece.blocker = null;
   piece.model.position.set(c.x, lift, c.z);
   piece.model.rotation.y = (item.rot * Math.PI) / 2;
 }
@@ -655,6 +668,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
 
   const pieces = new Map<string, Piece>();
   const fader = createPropFader([]);
+  const solids: Blocker[] = [];
   let selected: string | null = null;
   let previewing: { id: string; ok: boolean } | null = null;
   let clock = 0;
@@ -666,7 +680,7 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     const model = createFurnitureModel(item.id, board);
     // 몸통만 잰다. 전광판에서 번지는 빛은 높이가 아니다
     const height = new Box3().setFromObject(model.children[0] ?? model).max.y;
-    const piece: Piece = { model, height, solid: def.solid, home, shown: item };
+    const piece: Piece = { model, height, solid: def.solid, home, shown: item, blocker: null };
     pieces.set(item.id, piece);
     furniture.add(model);
     show(piece, item);
@@ -755,6 +769,15 @@ export function buildHome(engine: Engine, map: MapDef): Promise<HomeView> {
     swingSeat: () => false,
     decoration: () => undefined,
     fader,
+    // 벽은 넣지 않는다: 방이 네모라 카메라와 씅질이 사이에 오는 벽은 shellMaterial이 접어 그리지 않는다
+    solids() {
+      solids.length = 0;
+      for (const piece of pieces.values()) {
+        const blocker = blockerOf(piece);
+        if (blocker) solids.push(blocker);
+      }
+      return solids;
+    },
     setOpenPortals(open) {
       portal.group.visible = open.length > 0;
     },

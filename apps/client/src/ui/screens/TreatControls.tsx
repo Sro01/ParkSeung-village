@@ -7,7 +7,7 @@ import { treatSideAction } from '@/store/treatRules';
 import { bindRoastGauge, pressTreat, stowTreat } from '@/store/treats';
 import { IconButton } from '@/ui/components/IconButton';
 
-/** 큰 행동 버튼 바로 위 한 줄: 굽기 게이지, 씅질이에게 밀려난 간식 버튼, 치우기 */
+/** 큰 행동 버튼 바로 위 한 줄: 굽기 게이지, 포털에 밀려난 간식 버튼, 치우기 */
 export function TreatControls() {
   const status = useCatStore((s) => s.status);
   const mainKind = useSandboxHud((s) => s.action?.kind);

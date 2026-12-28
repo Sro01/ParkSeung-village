@@ -1,8 +1,9 @@
 import type { Mesh, MeshLambertMaterial } from 'three';
-import { PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
+import { PerspectiveCamera, PointLight, Raycaster, Texture, TextureLoader, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_HOME_STYLE, MAPS, type PlacedFurniture } from '@psv/shared';
 import type { Engine } from '../engine';
+import { createCatSight } from '../sandbox/catSight';
 import { buildHome, roomMood, type HomeView } from './homeView';
 
 const bed: PlacedFurniture = { id: 'furn_bed', x: 1, z: 1, rot: 0 };
@@ -178,5 +179,22 @@ describe('buildHome', () => {
     expect(off.sun.power).toBeLessThan(on.sun.power * 0.3);
     expect(off.sky.power).toBeLessThan(on.sky.power * 0.5);
     expect(off.rim.power).toBeGreaterThan(on.rim.power * 0.5);
+  });
+
+  it('가구는 옮긴 자리에서 씅질이를 가리고, 카메라 쪽 벽은 접히니 가리지 않는다', async () => {
+    const v = await build();
+    const camera = new PerspectiveCamera(50, 844 / 390, 0.1, 300);
+    // 남쪽 벽 밖
+    camera.position.set(6, 3, 12);
+    camera.lookAt(6, 1, 4.5);
+    // 씅질이 몸 자리의 점들
+    const body = [0.2, 0.5, 0.8].map((y) => new Vector3(6, y, 4.5));
+    const sees = () => createCatSight(camera).sees(body, v.solids());
+    expect(sees()).toBe(true);
+    v.setLayout([{ id: 'furn_wardrobe', x: 5, z: 6, rot: 0 }]);
+    expect(sees()).toBe(false);
+    v.setLayout([{ id: 'furn_wardrobe', x: 1, z: 1, rot: 0 }]);
+    expect(sees()).toBe(true);
+    v.dispose();
   });
 });

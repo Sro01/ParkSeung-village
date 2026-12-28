@@ -6,6 +6,7 @@ import {
   chooseInteraction,
   finishPatMash,
   pressActKey,
+  pressCatButton,
   pressSandboxAction,
   pressSit,
   setFloats,
@@ -95,14 +96,14 @@ afterEach(() => {
 
 describe('씅질이 흐름 저장소', () => {
   const open = () => useCatStore.getState().menuOpen;
-  const CAT = { key: 'cat', kind: 'cat', target: 'cat', x: 0, y: 0, z: 0 } as const;
+  const CALL = { ...EMPTY_STATUS, canCallCat: true };
 
-  test('머리 위 버튼이 메뉴를 열고, 씅질이가 멀어지거나 요구하거나 쫓아와도 닫히지 않는다', () => {
-    setFloats([CAT]);
-    expect(useSandboxHud.getState().floats[0]?.label).toBe('씅질이');
-    pressFloat('cat');
+  test('씅질이 버튼이 메뉴를 열고, 씅질이가 멀어지거나 요구하거나 쫓아와도 닫히지 않는다', () => {
+    pressCatButton();
+    expect(open()).toBe(false);
+    setSceneStatus(CALL);
+    pressCatButton();
     expect(open()).toBe(true);
-    setFloats([]);
     for (const patch of [{ nearCat: true }, {}, { demandedMe: true }, { chased: true }]) {
       setSceneStatus({ ...EMPTY_STATUS, ...patch });
       expect(open()).toBe(true);
@@ -111,13 +112,17 @@ describe('씅질이 흐름 저장소', () => {
 
   test('메뉴는 고르거나 씅질이를 배웅하거나 방을 옮기면 닫힌다', () => {
     const reopen = () => {
-      setFloats([CAT]);
-      pressFloat('cat');
+      setSceneStatus(CALL);
+      pressCatButton();
       expect(open()).toBe(true);
     };
     reopen();
     chooseInteraction({ id: 'pat', kind: 'interact' });
     expect(open()).toBe(false);
+    // 씅질이가 오는 동안에는 다시 열리지 않는다
+    pressCatButton();
+    expect(open()).toBe(false);
+    net.emit('interactResult', { interaction: 'pat', ok: false, reason: 'busy' });
     reopen();
     net.fire('catHere', false);
     expect(open()).toBe(false);
@@ -198,8 +203,8 @@ describe('씅질이 흐름 저장소', () => {
   test('추격: 배너 시각 → 북어 → 팡팡 UI(chase), 실패하면 버튼이 "궁디팡팡!"으로 남고, 풀리면 정리', () => {
     setSceneStatus({ ...EMPTY_STATUS, nearCat: true, chased: true });
     expect(useCatStore.getState().chasedSince).not.toBeNull();
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'giveBugeo' });
-    pressSandboxAction();
+    expect(useCatStore.getState().catAction).toMatchObject({ kind: 'giveBugeo' });
+    pressCatButton();
     expect(net.sent.at(-1)).toEqual(['interact', { interaction: 'giveBugeo' }]);
     net.emit('interactResult', { interaction: 'giveBugeo', ok: true });
     expect(useCatStore.getState().patMash?.reason).toBe('chase');
@@ -208,8 +213,11 @@ describe('씅질이 흐름 저장소', () => {
     expect(useProgressStore.getState().progress?.affinityPoints).toBe(0);
 
     finishPatMash({ taps: 7, windowMs: 3000 }, false);
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'patMash', label: '궁디팡팡!' });
-    pressSandboxAction();
+    expect(useCatStore.getState().catAction).toMatchObject({
+      kind: 'patMash',
+      label: '궁디팡팡!',
+    });
+    pressCatButton();
     expect(useCatStore.getState().patMash?.reason).toBe('chase');
     finishPatMash({ taps: 10, windowMs: 2500 }, true);
 
@@ -224,9 +232,9 @@ describe('씅질이 흐름 저장소', () => {
   test('북어가 없으면 씅코인으로 하나 사서 드리고, 답을 기다리는 중에는 더 사지 않는다', () => {
     useProgressStore.getState().update((p) => ({ ...p, bugeo: 0, coin: 2 }));
     setSceneStatus({ ...EMPTY_STATUS, nearCat: true, demandedMe: true });
-    expect(useSandboxHud.getState().action).toMatchObject({ label: '북어 사서 드리기' });
-    pressSandboxAction();
-    pressSandboxAction();
+    expect(useCatStore.getState().catAction).toMatchObject({ label: '북어 사서 드리기' });
+    pressCatButton();
+    pressCatButton();
     expect(useProgressStore.getState().progress).toMatchObject({ bugeo: 1, coin: 1 });
     expect(net.sent).toEqual([['interact', { interaction: 'giveBugeo' }]]);
     net.emit('interactResult', { interaction: 'giveBugeo', ok: true });
@@ -266,11 +274,13 @@ describe('씅질이 흐름 저장소', () => {
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('꾸미는 동안에는 행동 버튼이 없다', () => {
-    setSceneStatus({ ...EMPTY_STATUS, portal: 'parkseung' });
+  test('꾸미는 동안에는 행동 버튼도 씅질이 버튼도 없다', () => {
+    setSceneStatus({ ...CALL, portal: 'parkseung' });
     useHomeStore.setState({ editing: true });
     expect(useSandboxHud.getState().action).toBeNull();
+    expect(useCatStore.getState().catAction).toBeNull();
     useHomeStore.setState({ editing: false });
+    expect(useCatStore.getState().catAction).toMatchObject({ kind: 'menu' });
     expect(useSandboxHud.getState().action).toMatchObject({ kind: 'portal' });
   });
 
@@ -363,17 +373,51 @@ describe('씅질이 흐름 저장소', () => {
     expect(travel).toHaveBeenCalledWith('dong101');
   });
 
-  test('E키: 큰 버튼, 곁의 씅질이, 가까운 물건 순으로 누르고, 열린 메뉴는 닫는다', () => {
-    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }, CAT]);
-    setSceneStatus({ ...EMPTY_STATUS, nearCat: true });
+  test('E키: 북어, 큰 버튼, 곁의 씅질이, 가까운 물건, 떨어진 씅질이 순으로 누르고, 열린 메뉴는 닫는다', () => {
+    const sit = ['seat', { seat: 'prop:1:0' }];
+    setFloats([{ key: 'prop:1', kind: 'sit', target: 'prop:1:0', x: 0, y: 0, z: 0 }]);
+    setSceneStatus({ ...CALL, nearCat: true });
     pressActKey();
     expect(open()).toBe(true);
     pressActKey();
     expect(open()).toBe(false);
     expect(net.sent).toEqual([]);
-    setSceneStatus(EMPTY_STATUS);
+    // 3m 밖에서는 손 닿는 물건이 먼저다
+    setSceneStatus(CALL);
     pressActKey();
-    expect(net.sent).toEqual([['seat', { seat: 'prop:1:0' }]]);
+    expect(net.sent).toEqual([sit]);
+    setFloats([]);
+    pressActKey();
+    expect(open()).toBe(true);
+    pressActKey();
+    setSceneStatus({ ...CALL, nearCat: true, portal: 'dong101' });
+    pressActKey();
+    expect(travel).toHaveBeenCalledTimes(1);
+    setSceneStatus({ ...CALL, nearCat: true, portal: 'dong101', demandedMe: true });
+    pressActKey();
+    // 답을 기다리는 동안 한 번 더 눌러도 포털로 새지 않는다
+    pressActKey();
+    expect(travel).toHaveBeenCalledTimes(1);
+    expect(net.sent).toEqual([sit, ['interact', { interaction: 'giveBugeo' }]]);
+  });
+
+  test('북어도 씅코인도 없이 요구받으면 E키는 석상의 씅코인 받기로 넘어간다', () => {
+    useProgressStore.getState().update((p) => ({ ...p, bugeo: 0, coin: 0 }));
+    setSceneStatus({ ...EMPTY_STATUS, nearCat: true, demandedMe: true, statue: true });
+    expect(useCatStore.getState().catAction).toMatchObject({ disabled: true });
+    pressActKey();
+    expect(useProgressStore.getState().progress?.coin).toBe(5);
+    expect(useCatStore.getState().catAction).toMatchObject({ disabled: false });
+  });
+
+  test('요구받는 중에 연 집 확인 창은 주변 상태가 바뀌어도 남는다', () => {
+    house({ homeId: 'me' });
+    useProgressStore.getState().update((p) => ({ ...p, coin: 100 }));
+    const front = { ...EMPTY_STATUS, house: 3, demandedMe: true };
+    setSceneStatus(front);
+    pressSandboxAction();
+    setSceneStatus({ ...front, nearCat: true });
+    expect(useHouseStore.getState().confirm).not.toBeNull();
   });
 
   test('석상: 연타해도 하루 한 번만 +5, 곁에 선 채 서울 자정이 지나면 다시 받는다', () => {
@@ -419,7 +463,7 @@ describe('씅질이 흐름 저장소', () => {
     unbind = bindCatFlow({ ...net.handle, map }, travel);
     useProgressStore.getState().update((p) => ({ ...p, bugeo: 0, coin: 0, statueDay }));
     setSceneStatus({ ...EMPTY_STATUS, nearCat: true, chased: true });
-    expect(useSandboxHud.getState().action).toMatchObject({ kind: 'giveBugeo', hint });
+    expect(useCatStore.getState().catAction).toMatchObject({ kind: 'giveBugeo', hint });
     expect(useCatStore.getState().statueReady).toBe(hint.includes('석상'));
   });
 

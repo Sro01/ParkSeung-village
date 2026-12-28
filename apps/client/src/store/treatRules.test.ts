@@ -7,9 +7,6 @@ import { bindRoastGauge, bindTreats, drawRoast, pressTreat } from './treats';
 
 const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({ ...EMPTY_STATUS, ...patch });
 const ctx = {
-  bugeo: 2,
-  coin: 2,
-  chasePatReady: false,
   statueReady: false,
   house: null,
   claiming: false,
@@ -34,12 +31,8 @@ describe('간식 버튼', () => {
     }
   });
 
-  it('추격·요구·포털이 먼저이고, 밀려난 간식 버튼은 작게 남는다', () => {
-    const cat = { nearCat: true } as const;
-    expect(buttons({ ...cat, demandedMe: true, treat: 'marshmallow' })).toEqual([
-      '북어 드리기',
-      '먹기',
-    ]);
+  it('포털이 먼저이고, 밀려난 간식 버튼은 작게 남는다. 씅질이가 요구해도 간식은 그대로다', () => {
+    const cat = { nearCat: true, demandedMe: true } as const;
     expect(buttons({ portal: 'parkseung', treat: 'cocoa' })).toEqual(['박승마을로', '마시기']);
     expect(buttons({ ...cat, treat: 'marshmallow' })).toEqual(['먹기', undefined]);
     expect(buttons({ ...cat, treatSpot: 'marshmallow' })).toEqual(['마시멜로 굽기', undefined]);
