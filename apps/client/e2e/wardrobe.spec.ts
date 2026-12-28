@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { markHintsSeen, pressMenuItem } from './helpers';
@@ -11,7 +12,6 @@ async function shot(page: Page, name: string) {
 
 const progress = {
   version: 1,
-  playerId: 'wd01aaaa-0000-4000-8000-000000000000',
   nickname: '옷쟁이',
   gender: 'female',
   outfit: { top: 'top_basic', bottom: 'bottom_basic', hat: null },
@@ -44,12 +44,16 @@ const canvasShown = (page: Page) =>
   page.evaluate(() => document.querySelector('canvas')?.style.visibility === 'visible');
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript((p) => {
-    localStorage.setItem('psv.pwaHintSeen', '1');
-    if (!localStorage.getItem('psv.progress.v1')) {
-      localStorage.setItem('psv.progress.v1', JSON.stringify(p));
-    }
-  }, progress);
+  // 서버는 프로젝트·재시도가 같이 쓴다. 같은 playerId면 앞 실행에서 산 옷과 쓴 씅코인이 백업 병합으로 따라온다
+  await page.addInitScript(
+    (p) => {
+      localStorage.setItem('psv.pwaHintSeen', '1');
+      if (!localStorage.getItem('psv.progress.v1')) {
+        localStorage.setItem('psv.progress.v1', JSON.stringify(p));
+      }
+    },
+    { ...progress, playerId: randomUUID() },
+  );
   await markHintsSeen(page);
   await page.goto('/?mute=1');
 });
