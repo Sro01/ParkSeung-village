@@ -3,6 +3,9 @@ import type { Snowman } from '@psv/shared';
 import { expect, test } from 'vitest';
 import {
   blockBySnowmen,
+  canAimSnow,
+  canRollSnow,
+  canThrowSnow,
   decorateYaw,
   FULL_POUCH,
   refillPouch,
@@ -24,6 +27,19 @@ const snowman = (x: number, z: number, balls = [0.5]): Snowman => ({
   arms: '',
 });
 const anywhere = () => true;
+
+test.each([
+  ['빈손', {}, [true, true, true]],
+  ['불 곁이면 겨누기만', { warm: true }, [true, false, true]],
+  ['굴리는 중이면 그만하기만', { roll: 0.3 }, [false, false, true]],
+  ['핫초코를 들면 굴리기만', { treat: 'cocoa' }, [false, false, true]],
+  ['마시멜로를 들면 아무것도', { treat: 'marshmallow' }, [false, false, false]],
+  ['쫓기면 던지기만', { chased: true }, [true, true, false]],
+  ['앉거나 얼면 아무것도', { free: false }, [false, false, false]],
+])('손의 사정 → [겨누기, 던지기, 굴리기]: %s', (_, patch, can) => {
+  const hands = { free: true, chased: false, roll: 0, treat: '', warm: false, ...patch };
+  expect([canAimSnow(hands), canThrowSnow(hands), canRollSnow(hands)]).toEqual(can);
+});
 
 test('눈덩이는 세 개까지 쥐고, 던진 뒤 하나씩 이어서 채워진다', () => {
   let p = FULL_POUCH;

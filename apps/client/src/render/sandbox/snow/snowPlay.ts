@@ -38,12 +38,16 @@ import { createSnowmanTag } from './snowmanTag';
 import { createSnowmenLayer } from './snowmenLayer';
 import {
   blockBySnowmen,
+  canAimSnow,
+  canRollSnow,
+  canThrowSnow,
   decorateYaw,
   FULL_POUCH,
   refillPouch,
   snowmanNear,
   takeSnowball,
   type SnowDrag,
+  type SnowHands,
   type SnowPouch,
 } from './snowRules';
 
@@ -54,7 +58,7 @@ export interface SnowStatus {
   /** 다음 눈덩이가 채워지는 시각(performance.now). 다 찼으면 null */
   refillAt: number | null;
   canThrow: boolean;
-  /** 끌어서 겨눌 수 있다. 얼거나 앉거나 굴리거나 연출 중이면 겨누던 것도 취소된다 */
+  /** 끌어서 겨눌 수 있다. 얼거나 앉거나 굴리거나 간식을 들었거나 연출 중이면 겨누던 것도 취소된다 */
   canAim: boolean;
   canRoll: boolean;
   /** 눈덩이를 굴리는 중 */
@@ -230,6 +234,7 @@ export function createSnowPlay(
   let viewUntil = 0;
   let status = EMPTY_SNOW;
   const sample = { ...EMPTY_SNOW };
+  const hands: SnowHands = { free: false, chased: false, roll: 0, treat: '', warm: false };
   let struck = 0;
   const feel = createHitFeel();
 
@@ -430,14 +435,18 @@ export function createSnowPlay(
       sample.balls = pouch.count;
       sample.refillAt = pouch.refillAt;
       sample.frozen = mySnow.frozen;
-      const free = p !== undefined && !self.busy && !mySnow.frozen;
+      hands.free = p !== undefined && !self.busy && !mySnow.frozen;
+      hands.chased = self.chased;
+      hands.roll = roll;
+      hands.treat = p?.treat ?? '';
+      hands.warm = isWarm(map, self.pose);
       sample.rolling = roll > 0;
-      sample.canThrow = free && roll === 0 && !isWarm(map, self.pose);
-      sample.canAim = free && roll === 0;
-      sample.canRoll = free && !self.chased;
+      sample.canThrow = canThrowSnow(hands);
+      sample.canAim = canAimSnow(hands);
+      sample.canRoll = canRollSnow(hands);
       sample.stackable = roll > 0 && stackTarget(map, snowmen.list, self.pose) !== null;
       sample.small = roll > 0 && roll < SNOWMAN_MIN_RADIUS;
-      sample.snowman = free && roll === 0 ? reachable(self.pose) : null;
+      sample.snowman = hands.free && roll === 0 ? reachable(self.pose) : null;
       sample.hits = p?.snowHits ?? 0;
       sample.struck = struck;
       report();

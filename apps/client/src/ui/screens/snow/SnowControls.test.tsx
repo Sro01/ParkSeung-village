@@ -11,6 +11,8 @@ const calls = vi.hoisted(() => ({
   turnAim: vi.fn(),
 }));
 const covered = vi.hoisted(() => vi.fn(() => false));
+const ate = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/store/treats', () => ({ justAte: ate }));
 vi.mock('@/store/cat', () => ({ useFloatsCovered: covered }));
 vi.mock('@/store/snow', async (load) => ({ ...(await load<object>()), ...calls }));
 
@@ -28,6 +30,7 @@ const tip = () => screen.queryByRole('status')?.textContent ?? null;
 beforeEach(() => {
   vi.clearAllMocks();
   covered.mockReturnValue(false);
+  ate.mockReturnValue(false);
   Element.prototype.setPointerCapture = vi.fn();
   status({});
 });
@@ -116,7 +119,7 @@ test('겨누던 중 얼거나 앉거나 굴려 버튼이 사라지면 취소하�
 
 test('굴릴 수 없으면 굴리기를 숨기되 굴리는 중에는 남긴다. 눈덩이가 없어도 던지기는 남는다', () => {
   render(<SnowControls />);
-  const roll = () => screen.queryByRole('button', { name: /^눈덩이/ });
+  const roll = () => screen.queryByRole('button', { name: /굴리기/ });
   status({ canRoll: false, balls: 0 });
   expect(roll()).toBeNull();
   expect(button()).toBeTruthy();
@@ -124,6 +127,37 @@ test('굴릴 수 없으면 굴리기를 숨기되 굴리는 중에는 남긴다.
   expect(roll()).not.toBeNull();
   status({ canAim: false, canRoll: false, rolling: true });
   expect(roll()).not.toBeNull();
+});
+
+test('간식을 막 먹은 뒤에 누른 것은 끌거나 늦게 떼어도 던지지 않고, 그 뒤에 누르면 던진다', () => {
+  render(<SnowControls />);
+  ate.mockReturnValue(true);
+  fireEvent.click(button(), { detail: 0 });
+  down();
+  move(600, 200);
+  ate.mockReturnValue(false);
+  fireEvent.click(button(), { detail: 0 });
+  up();
+  expect(calls.aimSnow).not.toHaveBeenCalled();
+  expect(calls.endAim).not.toHaveBeenCalled();
+  expect(calls.throwSnow).not.toHaveBeenCalled();
+  down();
+  up();
+  expect(calls.throwSnow).toHaveBeenCalledTimes(1);
+});
+
+test('굴리는 중의 버튼은 그만하면 덩이가 어떻게 되는지 알린다', () => {
+  render(<SnowControls />);
+  const name = () => screen.getByRole('button', { name: /굴리기/ }).getAttribute('aria-label');
+  status({ canRoll: true });
+  expect(name()).toBe('눈덩이 굴리기');
+  status({ canAim: false, canRoll: true, rolling: true, small: true });
+  expect(name()).toBe('굴리기 그만하기 (작아서 없애기)');
+  // 작아도 곁에 눈사람이 있으면 쌓인다
+  status({ canAim: false, canRoll: true, rolling: true, small: true, stackable: true });
+  expect(name()).toBe('굴리기 그만하기 (곁의 눈사람에 쌓기)');
+  status({ canAim: false, canRoll: true, rolling: true });
+  expect(name()).toBe('굴리기 그만하기 (앞에 놓기)');
 });
 
 test('시트가 화면을 덮으면 취소한다', () => {

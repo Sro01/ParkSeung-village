@@ -1,41 +1,36 @@
 import { ROAST_GOLDEN } from '@psv/shared';
-import { Coffee, Cookie, X } from 'lucide-react';
+import { Coffee, Cookie } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { useActTarget, useCatStore, useFloatsCovered } from '@/store/cat';
 import { hudBlockRef } from '@/store/hud';
-import { bindRoastGauge, eatTreat, stowTreat } from '@/store/treats';
-import { IconButton } from '@/ui/components/IconButton';
-import { KeyHint } from '@/ui/components/KeyHint';
+import { bindRoastGauge, eatTreat } from '@/store/treats';
+import { FanButton } from './FanButton';
 
-/** 부채꼴 왼쪽 위 한 줄: 굽기 게이지, 먹기·마시기, 치우기 */
+/** 간식을 든 동안 부채꼴 가운데 자리(던지기 대신)의 먹기·마시기 버튼과 그 왼쪽의 굽기 게이지 */
 export function TreatControls() {
   const treat = useCatStore((s) => s.status.treat);
   const onKey = useActTarget() === 'treat';
   if (useFloatsCovered() || !treat) return null;
+  const cocoa = treat === 'cocoa';
   return (
-    <div
-      ref={hudBlockRef}
-      className="absolute right-[calc(var(--fan-extent)+12px)] bottom-[calc(var(--edge)+var(--sit-lift)+64px)] flex items-center gap-2"
-    >
-      {treat === 'marshmallow' && <RoastGauge />}
-      <IconButton
-        label={treat === 'cocoa' ? '마시기' : '먹기'}
-        data-ui
-        className="pointer-events-auto relative bg-glass-strong"
+    <>
+      {!cocoa && (
+        <div className="fan-slot absolute size-(--fan-size) [--fan-at:var(--fan-middle)]">
+          {/* 부채꼴 칸(--fan-extent)을 막 벗어난 왼쪽 */}
+          <div ref={hudBlockRef} className="absolute top-1/2 right-full mr-8 -translate-y-1/2">
+            <RoastGauge />
+          </div>
+        </div>
+      )}
+      <FanButton
+        slot="middle"
+        label={cocoa ? '핫초코 마시기' : '마시멜로 먹기'}
+        keyHint={onKey ? 'E' : undefined}
         onClick={eatTreat}
       >
-        {treat === 'cocoa' ? <Coffee /> : <Cookie />}
-        {onKey && <KeyHint>E</KeyHint>}
-      </IconButton>
-      <IconButton
-        label={treat === 'cocoa' ? '핫초코 치우기' : '마시멜로 치우기'}
-        data-ui
-        className="pointer-events-auto"
-        onClick={stowTreat}
-      >
-        <X />
-      </IconButton>
-    </div>
+        {cocoa ? <Coffee aria-hidden /> : <Cookie aria-hidden />}
+      </FanButton>
+    </>
   );
 }
 

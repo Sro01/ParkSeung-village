@@ -56,6 +56,25 @@ export function snowDrag(dx: number, dy: number): SnowDrag | null {
   return { x: dx / px, y: dy / px, power };
 }
 
+/** 눈을 만질 내 손의 사정 */
+export interface SnowHands {
+  /** 앉거나 얼거나 씅질이를 데리고 있거나 연출 중이 아니다 */
+  free: boolean;
+  chased: boolean;
+  /** 굴리는 덩이의 반지름. 0이면 굴리지 않는다 */
+  roll: number;
+  /** 손에 든 간식(TreatKind). 빈손이면 '' */
+  treat: string;
+  /** 따뜻한 자리라 눈이 녹는다 */
+  warm: boolean;
+}
+
+export const canAimSnow = ({ free, roll, treat }: SnowHands) => free && roll === 0 && treat === '';
+export const canThrowSnow = (hands: SnowHands) => canAimSnow(hands) && !hands.warm;
+/** 핫초코는 굴리기 시작하면 서버가 치워 준다. 굽던 마시멜로는 버리지 않게 막는다 */
+export const canRollSnow = ({ free, chased, treat }: SnowHands) =>
+  free && !chased && treat !== 'marshmallow';
+
 // 60fps로 빙판을 달려도(0.16m) 한 번에 끝난다
 const BLOCK_STEP_M = 0.2;
 

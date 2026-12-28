@@ -856,8 +856,11 @@ describe('눈사람', () => {
     a.me.roll = 0.3;
     await send(a, clock, 'dropSnow');
     expect(a.me.roll).toBe(0.3);
+    // 작은 덩이를 없애 달라는 표시가 있어도 큰 덩이는 지우지 않는다
+    await send(a, clock, 'dropSnow', { discard: true });
+    expect(a.me.roll).toBe(0.3);
     expect(a.room.state.snowmen.size).toBe(0);
-    await vi.waitFor(() => expect(a.rejected).toEqual(['NO_SPOT']));
+    await vi.waitFor(() => expect(a.rejected).toEqual(['NO_SPOT', 'NO_SPOT']));
   });
 
   /** 서로 겹치지 않는 자리에 눈사람을 채운다 */
@@ -902,10 +905,12 @@ describe('눈사람', () => {
     await drop();
     expect(a.me.roll).toBe(0.5);
     expect([...snowmen.keys()]).toEqual(full);
-    await vi.waitFor(() => expect(a.rejected).toEqual(['FULL']));
+    await send(a, clock, 'dropSnow', { discard: true });
+    expect(a.me.roll).toBe(0.5);
+    await vi.waitFor(() => expect(a.rejected).toEqual(['FULL', 'FULL']));
     // 가득 차도 곁의 것에는 쌓는다
     place(a.me, south(snowmen.get('old0')!, 1));
-    await send(a, clock, 'dropSnow');
+    await send(a, clock, 'dropSnow', { discard: true });
     expect([a.me.roll, snowmen.get('old0')!.balls.length]).toEqual([0, 3]);
   });
 
@@ -996,7 +1001,45 @@ describe('눈사람', () => {
     expect(villageSnowmen(db, code).map((s) => s.id)).toEqual(saved.map((s) => s.id));
   });
 
-  test('너무 작은 덩이로는 새로 세우지 못하지만 쌓을 수는 있다', async () => {
+  test('없애 달라는 표시가 있으면 작은 덩이만 없애고, 손이 비어 바로 다른 일을 한다', async () => {
+    const a = await join();
+    const clock = handClock(a.room);
+    const { snowmen } = a.room.state;
+    place(a.me, FIELD);
+    const drop = () => send(a, clock, 'dropSnow', { discard: true });
+    await send(a, clock, 'rollSnow');
+    // 모양이 틀리면 버린다
+    await send(a, clock, 'dropSnow', { discard: 'yes' });
+    expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
+    // 연타로 이미 없앤 뒤에 온 것은 아무 일도 하지 않는다
+    for (let i = 0; i < 2; i++) await drop();
+    expect([a.me.roll, snowmen.size, a.rejected]).toEqual([0, 0, []]);
+
+    // 보통 걸음이 돌아오고(굴리는 중이면 못 가는 거리) 뛰고 던질 수 있다
+    place(a.me, south(FIELD, -3));
+    await send(a, clock, 'move', { ...south(FIELD, 3), ry: 0 });
+    expect(a.me.z).toBeCloseTo(FIELD.z + 3, 3);
+    await send(a, clock, 'jump');
+    expect(a.room.members.get(a.client.sessionId)!.jumpedAt).toBe(a.room.now());
+    await send(a, clock, 'throwSnow', { ry: 0, lift: 0 });
+    await vi.waitFor(() => expect(a.thrown).toHaveLength(1));
+
+    // 없앤 덩이의 걸음은 다시 굴리는 덩이로 넘어가지 않고, 세울 만큼 크면 놓는다
+    await send(a, clock, 'rollSnow');
+    expect(a.me.roll).toBe(ROLL_MIN_RADIUS);
+    a.me.roll = SNOWMAN_MIN_RADIUS;
+    await drop();
+    expect([a.me.roll, snowmen.size]).toEqual([0, 1]);
+    // 작아도 곁에 눈사람이 있으면 쌓는다
+    const [s] = [...snowmen.values()];
+    place(a.me, south(s!, 1));
+    await send(a, clock, 'rollSnow');
+    await drop();
+    expect([a.me.roll, s!.balls.length]).toEqual([0, 2]);
+    expect(a.rejected).toEqual([]);
+  });
+
+  test('너무 작은 덩이로는 새로 세우지 못하지만 쌓을 수는 있다(없애 달라는 표시가 없는 옛 클라이언트)', async () => {
     const a = await join();
     const clock = handClock(a.room);
     const { snowmen } = a.room.state;

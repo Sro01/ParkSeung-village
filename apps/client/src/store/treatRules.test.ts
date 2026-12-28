@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoomHandle } from '@/net/room';
 import { treatLine } from './treatRules';
-import { bindRoastGauge, bindTreats, drawRoast, eatTreat, takeTreat } from './treats';
+import { bindRoastGauge, bindTreats, drawRoast, eatTreat, justAte, takeTreat } from './treats';
 
 describe('간식 저장소', () => {
   let eaten: (m: unknown) => void;
@@ -47,6 +47,20 @@ describe('간식 저장소', () => {
     expect(treatLine({ from: 'me', kind: 'marshmallow', level: 100 })).toContain('탔다');
     expect(treatLine({ from: 'me', kind: 'cocoa', level: 5 })).toBeNull();
     expect(treatLine({ from: 'me', kind: 'cocoa', level: 1 })).not.toBeNull();
+  });
+
+  it('무엇이든 내가 먹은 때부터 1초만 막 먹은 것으로 친다. 더 눌러도 늘어나지 않는다', () => {
+    for (const kind of ['marshmallow', 'cocoa']) {
+      vi.advanceTimersByTime(5000);
+      eaten({ from: 'b', kind, level: 1 });
+      expect(justAte()).toBe(false);
+      eaten({ from: 'me', kind, level: 1 });
+      vi.advanceTimersByTime(900);
+      eatTreat();
+      expect(justAte()).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(justAte()).toBe(false);
+    }
   });
 
   it('게이지는 구운 정도만큼 바늘을 밀고 구간 이름을 바꾼다', () => {

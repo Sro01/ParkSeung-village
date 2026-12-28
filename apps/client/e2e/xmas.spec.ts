@@ -20,7 +20,9 @@ test.beforeEach(async ({ page }, info) => {
   await page.goto('/?mute=1');
 });
 
-test('로비에서 크리스마스 마을에 들어가 눈덩이를 던지고, 굴려서 놓고, 나온다', async ({ page }) => {
+test('로비에서 크리스마스 마을에 들어가 눈덩이를 던지고, 굴리다 그만두고, 굴려서 놓고, 나온다', async ({
+  page,
+}) => {
   await page.getByRole('button', { name: /크리스마스 마을/ }).tap();
   await ready(page, /^크리스마스 마을/);
 
@@ -39,14 +41,19 @@ test('로비에서 크리스마스 마을에 들어가 눈덩이를 던지고, �
     .poll(() => labels.jsonValue(), { timeout: 15_000 })
     .toEqual(['눈 던지기 (2개)', '눈 던지기 (3개)']);
 
-  await page.getByRole('button', { name: '눈덩이 굴리기' }).tap();
-  await expect(page.getByRole('button', { name: '눈덩이 더 굴리기' })).toBeVisible();
+  const roll = page.getByRole('button', { name: '눈덩이 굴리기' });
+  await roll.tap();
+  await expect(throwing).toBeHidden();
+  // 막 굴린 작은 덩이는 그만두면 없어지고, 바로 다시 굴릴 수 있다
+  await page.getByRole('button', { name: '굴리기 그만하기 (작아서 없애기)' }).tap();
+  await expect(throwing).toBeVisible();
+  await roll.tap();
   // 입장 자리가 매번 조금씩 다르므로 선 곳에서 재어, 눈사람을 세울 크기가 되는 3.2m보다 멀리 굴린다
   const from = await probe(page);
   if (!from) throw new Error('샌드박스 씬이 없다');
   await walkTo(page, { x: from.x + 6, z: from.z }, { map: 'xmas' });
-  await page.getByRole('button', { name: '눈덩이 내려놓기' }).tap();
-  await expect(page.getByRole('button', { name: '눈덩이 굴리기' })).toBeVisible();
+  await page.getByRole('button', { name: '굴리기 그만하기 (앞에 놓기)' }).tap();
+  await expect(roll).toBeVisible();
 
   await pressMenuItem(page, '나가기');
   await expect(page.getByRole('button', { name: '공개 채널 입장' })).toBeVisible();

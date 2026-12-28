@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Toaster } from '@/ui/shadcn/sonner';
 
 export { toast } from 'sonner';
@@ -19,7 +20,13 @@ export function GameToaster() {
       mobileOffset={safeOffset}
       visibleToasts={1}
       duration={2500}
-      style={{ zIndex: 'var(--z-toast)' }}
+      style={
+        {
+          zIndex: 'var(--z-toast)',
+          // 노치가 있는 낮은 폰에서도 아래 가운데 안내가 부채꼴에 닿지 않게 줄인다
+          '--width': 'min(356px, calc(100vw - 2 * (var(--safe-right) + var(--fan-extent) + 8px)))',
+        } as CSSProperties
+      }
     />
   );
 }

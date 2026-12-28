@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => unbind());
 
-test('굴리기 버튼은 굴리는 중이면 놓고, 아니면 굴리기 시작한다', () => {
+test('굴리기 버튼은 굴리는 중이면 그만하되 작은 덩이는 없애 달라고 하고, 아니면 굴리기 시작한다', () => {
   setSnow({ ...EMPTY_SNOW, canRoll: true });
   pressRollSnow();
   setSnow({ ...EMPTY_SNOW, canRoll: true, rolling: true });
@@ -40,7 +40,7 @@ test('굴리기 버튼은 굴리는 중이면 놓고, 아니면 굴리기 시작
   pressRollSnow();
   expect(send.mock.calls).toEqual([
     ['rollSnow', {}],
-    ['dropSnow', {}],
+    ['dropSnow', { discard: true }],
   ]);
 });
 

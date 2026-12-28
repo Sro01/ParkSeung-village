@@ -54,19 +54,19 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'snowFight',
-    text: '‘던지기’를 톡 누르면 발밑에 고리가 뜬 주민에게 날아가요. 여러 번 맞으면 잠깐 꽁꽁 얼어요',
+    text: '오른쪽 아래 눈송이 버튼을 톡 누르면 발밑에 고리가 뜬 주민에게 눈덩이가 날아가요. 여러 번 맞으면 잠깐 꽁꽁 얼어요',
     when: snowy,
     event: true,
   },
   {
     id: 'snowAim',
-    text: '‘던지기’를 누른 채 끌면 직접 겨눌 수 있어요',
+    text: '눈송이 버튼을 누른 채 끌면 직접 겨눌 수 있어요',
     when: snowy,
     event: true,
   },
   {
     id: 'snowman',
-    text: '‘굴리기’를 누르고 걸으면 눈덩이가 커져요. 다른 눈덩이 곁에서 ‘쌓기’를 누르면 눈사람이 돼요',
+    text: '점선 동그라미를 누르고 걸으면 눈덩이가 커져요. 노란 버튼으로 내려놔요. 작으면 사라지고, 다른 눈덩이 곁이면 눈사람이 돼요',
     when: snowy,
     event: true,
   },

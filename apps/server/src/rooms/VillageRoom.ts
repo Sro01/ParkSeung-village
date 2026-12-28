@@ -471,7 +471,9 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       this.snow?.throwSnow(player.id, player, msg.ry, msg.lift);
     });
     this.handle('rollSnow', (_client, _member, player) => this.snow?.startRolling(player));
-    this.handle('dropSnow', (_client, _member, player) => this.snow?.drop(player.id, player));
+    this.handle('dropSnow', (_client, _member, player, msg) => {
+      this.snow?.drop(player.id, player, msg?.discard === true);
+    });
     this.handle('decorateSnowman', (_client, _member, player, msg) => {
       this.snow?.decorate(player, msg.id, msg.look);
     });

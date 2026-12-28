@@ -181,15 +181,18 @@ export const clientMessageSchemas = {
   throwSnow: z.object({ ry: z.number().min(-TAU).max(TAU), lift: z.number().min(-1).max(1) }),
   /** 눈덩이를 굴리기 시작한다. 크기는 서버가 걸은 거리로 정한다(`PlayerState.roll`) */
   rollSnow: noBody,
-  /** 굴리던 눈덩이를 앞에 놓는다. 손 닿는 곳에 덜 쌓인 눈사람이 있으면 그 위에 쌓는다 */
-  dropSnow: noBody,
+  /**
+   * 굴리기를 그만한다: 손 닿는 곳에 덜 쌓인 눈사람이 있으면 그 위에 쌓고, 아니면 앞에 놓는다.
+   * discard면 세우기에 작은 덩이는 없앤다. 이 표시와 TOO_SMALL 거절은 표시를 모르는 옛 클라이언트 전용이라, 배포가 끝나면 지우고 늘 없앤다
+   */
+  dropSnow: z.object({ discard: z.boolean().optional() }).nullish(),
   /** 2단 이상인 곁의 눈사람을 꾸민다(누구나) */
   decorateSnowman: z.object({ id: z.string().max(32), look: snowmanLookSchema }),
   /** 간식이 있는 맵(`MapDef.treats`)에서만: 마시멜로를 불에 대거나 핫초코를 받는다 */
   takeTreat: z.object({ kind: z.enum(TREAT_KINDS) }),
   /** 마시멜로는 먹고, 핫초코는 한 모금 마신다 */
   eatTreat: noBody,
-  /** 들고 있는 간식을 치운다 */
+  /** 들고 있는 간식을 치운다. 치우기 버튼이 있는 옛 클라이언트 전용. 배포가 끝나면 지운다 */
   stowTreat: noBody,
   /** 처음 세운 사람만: 곁의 눈사람을 치운다 */
   removeSnowman: z.object({ id: z.string().max(32) }),

@@ -95,11 +95,12 @@ export function endAim(fire: boolean): void {
   room?.scene.endAim(fire);
 }
 
-/** 굴리기 버튼: 굴리기 시작하거나, 굴리던 것을 놓는다(곁에 눈사람이 있으면 서버가 쌓는다) */
+/** 굴리기 버튼: 굴리기 시작하거나 그만한다. 그만하면 서버가 곁의 눈사람에 쌓거나, 앞에 놓거나, 작으면 없앤다 */
 export function pressRollSnow(): void {
   const { status } = useSnowStore.getState();
   if (!room || !status?.canRoll) return;
-  room.handle.send(status.rolling ? 'dropSnow' : 'rollSnow', {});
+  if (status.rolling) room.handle.send('dropSnow', { discard: true });
+  else room.handle.send('rollSnow', {});
 }
 
 // ---- 꾸미기 ----

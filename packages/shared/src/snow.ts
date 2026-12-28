@@ -30,7 +30,7 @@ export const SNOWMEN_MAX = 16;
 /** 굴리던 덩이를 이 거리 안의 눈사람에 쌓고, 이 거리에서 꾸민다(m) */
 export const SNOWMAN_REACH_M = 2.2;
 
-/** 굴리던 덩이를 놓지 못한 까닭. FULL: 방이 녹일 한 단짜리도 없이 찼다, NO_SPOT: 둘레에 놓을 자리가 없다 */
+/** 굴리던 덩이를 놓지 못한 까닭. TOO_SMALL: 작은데 없애 달라는 표시도 없다, FULL: 방이 녹일 한 단짜리도 없이 찼다, NO_SPOT: 둘레에 놓을 자리가 없다 */
 export type SnowDropRejectReason = 'TOO_SMALL' | 'FULL' | 'NO_SPOT';
 
 interface SnowmanPart {

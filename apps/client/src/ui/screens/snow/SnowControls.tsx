@@ -87,15 +87,14 @@ function RollButton() {
   const stackable = useSnowStore((s) => s.status?.stackable ?? false);
   const small = useSnowStore((s) => s.status?.small ?? false);
   // 작은 덩이도 곁의 눈사람에는 쌓을 수 있다
-  const growing = rolling && small && !stackable;
-  const label = !rolling ? '굴리기' : stackable ? '쌓기' : growing ? '더 굴리기' : '내려놓기';
-  const Icon = !rolling || growing ? CircleDotDashed : stackable ? Layers2 : ArrowDownToLine;
+  const end = stackable ? '곁의 눈사람에 쌓기' : small ? '작아서 없애기' : '앞에 놓기';
+  const Icon = !rolling ? CircleDotDashed : stackable ? Layers2 : ArrowDownToLine;
   return (
     <FanButton
       slot="top"
-      label={`눈덩이 ${label}`}
+      label={rolling ? `굴리기 그만하기 (${end})` : '눈덩이 굴리기'}
       keyHint="R"
-      accent={rolling && !growing}
+      accent={rolling}
       disabled={!canRoll}
       onClick={pressRollSnow}
     >

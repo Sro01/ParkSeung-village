@@ -142,6 +142,8 @@ export interface HudLayout {
 
 // 메뉴·칩 줄과 그 아래 배너 줄(CatHud의 SECOND_ROW)의 높이. 배너가 뜰 때 버튼이 밀려나지 않게 늘 비워 둔다
 const TOP_ROWS_PX = 98;
+// 아래 가운데 안내 토스트(두 줄)의 높이. 같은 까닭으로 늘 비워 둔다
+const TOAST_ROW_PX = 64;
 
 /** 버튼을 둘 수 있는 곳과 비켜 갈 곳 */
 function readArea({ root, chat, blocks }: HudLayout): { area: Box; blocks: Box[] } {
@@ -155,7 +157,7 @@ function readArea({ root, chat, blocks }: HudLayout): { area: Box; blocks: Box[]
       x0: Math.max(root.x0 + edge, chat ? chat.x1 + HUD_GAP : 0),
       y0: root.y0 + edge + TOP_ROWS_PX + HUD_GAP,
       x1: root.x1 - edge,
-      y1: root.y1 - edge,
+      y1: root.y1 - edge - TOAST_ROW_PX - HUD_GAP,
     },
     blocks: [...blocks, { ...root, x0: root.x1 - fan, y0: root.y1 - fan }].map((b) =>
       grow(b, HUD_GAP),

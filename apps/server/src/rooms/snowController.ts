@@ -277,7 +277,7 @@ export class SnowController {
     this.#port.handsTaken(player.id);
   }
 
-  /** 앉거나 쫓기거나 씅질이를 데려가거나 얼면 굴리던 덩이는 사라진다 */
+  /** 굴리던 덩이를 없앤다(앉거나 쫓기거나 씅질이를 데려가거나 얼 때도) */
   stopRolling(player: PlayerState): void {
     if (player.roll !== 0) player.roll = 0;
   }
@@ -300,8 +300,8 @@ export class SnowController {
     if (body) this.setBody(publicId, dryBody(body), this.#port.now());
   }
 
-  /** 앞에 놓거나 곁의 눈사람에 쌓는다. 놓지 못하면 까닭을 알리고 계속 굴린다 */
-  drop(publicId: string, player: PlayerState): void {
+  /** 곁의 눈사람에 쌓거나 앞에 놓는다. discard면 세우기에 작은 덩이는 없앤다. 놓지 못하면 까닭을 알리고 계속 굴린다 */
+  drop(publicId: string, player: PlayerState, discard: boolean): void {
     const member = this.#port.members.get(publicId);
     if (!member || player.roll === 0) return;
     const rolled = rolledRadius(player.roll, this.#unrolled.get(publicId) ?? 0);
@@ -317,7 +317,11 @@ export class SnowController {
     } else {
       const reject = (reason: SnowDropRejectReason) =>
         this.#port.send(publicId, 'dropRejected', { reason });
-      if (rolled < SNOWMAN_MIN_RADIUS) return reject('TOO_SMALL');
+      if (rolled < SNOWMAN_MIN_RADIUS) {
+        if (!discard) return reject('TOO_SMALL');
+        this.stopRolling(player);
+        return;
+      }
       const melting = snowmen.size >= SNOWMEN_MAX ? this.meltable() : null;
       if (melting === undefined) return reject('FULL');
       const spot = dropSpot(this.#map, player, player.ry, rolled, snowmen.values());
