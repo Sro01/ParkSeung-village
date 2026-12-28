@@ -9,14 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/ui/shadcn/dialog';
+import { isIos } from './device';
 
 const SEEN_KEY = 'psv.pwaHintSeen';
 
 function isIosSafari(): boolean {
   const ua = navigator.userAgent;
-  // iPadOS 사파리는 맥 UA를 쓰므로 터치 지점 수로 구분한다
-  const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  return ios && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  return isIos() && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
 function isStandalone(): boolean {

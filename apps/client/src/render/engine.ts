@@ -36,6 +36,8 @@ export interface Engine {
   setView(scene: Scene, camera: PerspectiveCamera): void;
   /** 처음 그릴 때 끊기지 않게 장면의 셰이더를 미리 컴파일한다. setView 전에 기다린다 */
   prepare(scene: Scene, camera: PerspectiveCamera): Promise<void>;
+  /** 지금 장면을 한 프레임 다시 그려 PNG data URL로 읽는다(화면 픽셀 그대로) */
+  capture(): string;
   /** 루프·리스너를 모두 걷고 현재 씬과 렌더러를 해제한다. */
   dispose(): void;
 }
@@ -155,6 +157,13 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
       applyAspect();
     },
     prepare: (nextScene, nextCamera) => pipeline.prepare(nextScene, nextCamera),
+    capture() {
+      // 끊긴 컨텍스트의 캔버스는 오류 없이 투명한 PNG를 준다
+      if (renderer.getContext().isContextLost()) throw new Error('그래픽 연결이 끊겼다');
+      // preserveDrawingBuffer 없이는 그린 직후 같은 틱에서만 읽힌다. 시간은 흘리지 않는다
+      pipeline.render(scene, camera, 0);
+      return canvas.toDataURL('image/png');
+    },
     dispose() {
       if (disposed) return;
       wanted = false;

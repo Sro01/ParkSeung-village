@@ -233,6 +233,18 @@ describe('SandboxHud', () => {
     setFloatHandler(null);
   });
 
+  test('시점 버튼과 캡처 버튼은 같이 뜨고 서랍·씅질이 메뉴가 열리면 같이 숨는다', () => {
+    render(<SandboxHud />);
+    const row = () =>
+      ['1인칭으로 보기', '사진 찍기'].map((name) => !!screen.queryByRole('button', { name }));
+    expect(row()).toEqual([true, true]);
+    act(() => useCatStore.setState({ menuOpen: true }));
+    expect(row()).toEqual([false, false]);
+    act(() => useCatStore.setState({ menuOpen: false }));
+    act(() => useSandboxHud.setState({ menuOpen: true }));
+    expect(row()).toEqual([false, false]);
+  });
+
   test('날아가던 코인은 연출·꾸미기로 화면이 바뀌면 함께 사라진다', () => {
     vi.useFakeTimers();
     // jsdom에는 animate가 없다

@@ -14,6 +14,7 @@ import { api, type ApiResult } from '@/net/api';
 import type * as netRoom from '@/net/room';
 import type { CloseReason, JoinFailure, RoomHandle } from '@/net/room';
 import { resumableRoom } from '@/net/roomToken';
+import { savePhoto } from '@/platform/savePhoto';
 import type { SandboxScene } from '@/render/sandbox/sandboxScene';
 import {
   bindCatFlow,
@@ -245,6 +246,13 @@ function closeSandbox(): void {
 /** 점프 버튼·키 */
 export function pressJump(): void {
   if (!floatsCovered()) scene?.jump();
+}
+
+/** 캡처 버튼. 누름 처리 안에서 바로 불러야 iOS 공유 창이 뜬다 */
+export function takePhoto(): void {
+  const s = scene;
+  if (!s) return;
+  savePhoto(() => s.capture()).catch(() => showToast('사진을 저장하지 못했어요'));
 }
 
 /** 반전 연출 건너뛰기(3초 뒤부터 버튼이 보인다) */

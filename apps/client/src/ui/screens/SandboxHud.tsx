@@ -26,6 +26,7 @@ import { HintBubble } from '@/ui/hints/HintBubble';
 import { ListRow } from '@/ui/components/ListRow';
 import { Sheet, SheetContent, SheetTrigger } from '@/ui/components/Sheet';
 import { AffinityBar } from './AffinityBar';
+import { CaptureButton } from './CaptureButton';
 import { CatButton } from './CatButton';
 import { CatHud } from './CatHud';
 import { ChatPanel } from './ChatPanel';
@@ -125,7 +126,12 @@ export function SandboxHud() {
         />
       )}
       {!menuOpen && !shopOpen && <HomeBar className="absolute top-(--edge) right-(--edge)" />}
-      {!menuOpen && !shopOpen && !catMenuOpen && <ViewToggle />}
+      {!menuOpen && !shopOpen && !catMenuOpen && (
+        <>
+          <ViewToggle />
+          <CaptureButton />
+        </>
+      )}
       <SnowControls />
       <JumpButton />
       <CatButton />

@@ -168,6 +168,8 @@ export interface SandboxScene {
   throwSnow(): void;
   /** 뛴다. 뛸 수 없는 때면 아무 일도 하지 않는다 */
   jump(): void;
+  /** 지금 화면의 3D만 PNG data URL로(HUD·이름표는 DOM이라 빠진다) */
+  capture(): string;
   aimSnow: SnowPlay['aimSnow'];
   endAim: SnowPlay['endAim'];
   /** 1인칭에서 던지기 버튼을 끄는 만큼(px) 화면을 돌린다. 3인칭이면 아무 일도 하지 않는다 */
@@ -1217,6 +1219,7 @@ export async function createSandbox(
       if (sample.jump === 'stand') handle.send('seat', { seat: null });
       else if (sample.jump === 'hop' && myJump.press()) handle.send('jump', undefined);
     },
+    capture: () => engine.capture(),
     aimSnow: (drag) => snow?.aimSnow(drag),
     endAim: (fire) => snow?.endAim(fire),
     turnAim(dx, dy) {
