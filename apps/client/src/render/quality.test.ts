@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Engine } from './engine';
 import {
   autoQuality,
+  CAPTURE_MAX_SIDE,
+  captureRatioFor,
   controlQuality,
   DEFAULT_RATIO,
   createQualityGovernor,
@@ -139,6 +141,7 @@ function fakeEngine(gpu: string) {
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const gl = { getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => gpu };
   const engine = {
+    stalled: false,
     renderer: { getContext: () => gl },
     setQuality: (tier: string) => tiers.push(tier),
     onFrame: (cb: (dtMs: number) => void) => {
@@ -154,6 +157,13 @@ function fakeEngine(gpu: string) {
     engine,
     tiers,
     listeners: () => listeners,
+    /** 사진 찍기가 낀 프레임: 실제 간격은 gap이고 엔진은 직전 dtMs를 준다 */
+    stall(gap: number, dtMs: number) {
+      (engine as { stalled: boolean }).stalled = true;
+      now += gap;
+      frame(dtMs);
+      (engine as { stalled: boolean }).stalled = false;
+    },
     run(ms: number, interval: number) {
       frame(0);
       for (let t = 0; t < ms; t += interval) {
@@ -185,7 +195,31 @@ describe('autoQuality', () => {
   });
 });
 
+describe('captureRatioFor', () => {
+  it('화면 화질과 상관없이 2~3배고, 긴 변은 3840과 GPU 한계를 넘지 않는다', () => {
+    const phone = (dpr: number) => captureRatioFor(dpr, 844, 390, 16384);
+    expect([1, 2, 2.625, 3, 4].map(phone)).toEqual([2, 2, 2.625, 3, 3]);
+    expect(captureRatioFor(2, 2560, 1440, 16384) * 2560).toBe(CAPTURE_MAX_SIDE);
+    expect(captureRatioFor(2, 1440, 2560, 16384) * 2560).toBe(CAPTURE_MAX_SIDE);
+    expect(captureRatioFor(3, 844, 390, 2048) * 844).toBeCloseTo(2048);
+  });
+});
+
 describe('controlQuality', () => {
+  it('사진을 연달아 찍어 벌어진 간격은 느린 것으로 치지 않는다', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { engine, tiers, run, stall } = fakeEngine('Mali-G31');
+    autoQuality(engine);
+    run(1000, 16);
+    for (let i = 0; i < 100; i++) {
+      stall(600, 16);
+      run(48, 16);
+    }
+    expect(tiers).toEqual(['mid']);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it('고정하면 아무리 느려도 그대로고, 자동으로 돌아오면 처음 칸부터 새로 잰다', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const { engine, tiers, listeners, run } = fakeEngine('Mali-G31');

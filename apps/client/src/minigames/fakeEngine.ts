@@ -20,6 +20,7 @@ export function createFakeEngine(): Engine & { canvas: HTMLCanvasElement } {
     quality: 'high',
     size: { width: 844, height: 390 },
     scriptMs: 0,
+    stalled: false,
     start() {},
     stop() {},
     onFrame: () => () => {},

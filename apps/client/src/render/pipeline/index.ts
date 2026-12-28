@@ -22,3 +22,4 @@ export {
 export { glowSpots, islandCenters } from './glowSpots';
 export { createPipeline, markMoving, markStatic, type RenderPipeline } from './pipeline';
 export { createSkyDome } from './sky';
+export { captureZoom } from './uniforms';

@@ -227,13 +227,17 @@ export function createPipeline(renderer: WebGLRenderer): RenderPipeline {
     }
     shell.children = scene.children;
     const before = renderer.getRenderTarget();
-    renderer.setRenderTarget(target);
-    renderer.render(shell, camera);
-    renderer.setRenderTarget(before);
-    shell.children = noChildren;
-    casters.forEach((o, i) => {
-      o.material = worn[i] ?? o.material;
-    });
+    try {
+      renderer.setRenderTarget(target);
+      renderer.render(shell, camera);
+    } finally {
+      // 그리다 던지면 타깃이 묶인 채 남아 화면도 그림자 지도에 그려진다
+      renderer.setRenderTarget(before);
+      shell.children = noChildren;
+      casters.forEach((o, i) => {
+        o.material = worn[i] ?? o.material;
+      });
+    }
   };
 
   // 텍스처와 지오메트리는 three가 다시 올리지만, GPU에서 구운 그림자 지도는 우리가 다시 구워야 한다

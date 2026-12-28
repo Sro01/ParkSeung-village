@@ -113,6 +113,9 @@ export const psvUniforms = {
   psvDisc: { value: values.disc },
 };
 
+/** 사진을 찍는 동안의 (사진 화소 / 화면 화소). 화소 수로 크기를 정하는 셰이더가 쓴다 */
+export const captureZoom = { value: 1 };
+
 const m = new Matrix4();
 export function writeMatrix(out: Float32Array, matrix: Matrix4): void {
   out.set(m.copy(matrix).elements);

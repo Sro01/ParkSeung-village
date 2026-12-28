@@ -1,10 +1,25 @@
-import { Box3, Matrix4, OrthographicCamera, ShaderChunk, ShaderLib, Vector3, Vector4 } from 'three';
+import {
+  Box3,
+  BoxGeometry,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Scene,
+  ShaderChunk,
+  ShaderLib,
+  Vector3,
+  Vector4,
+  type WebGLRenderer,
+} from 'three';
 import { MAP_IDS, MAPS } from '@psv/shared';
 import { describe, expect, it } from 'vitest';
 import { applyMood } from './applyMood';
 import { installChunks } from './chunks';
 import { glowSpots, islandCenters } from './glowSpots';
 import { flickerAt, MAX_LAMPS, moodOf } from './mood';
+import { createPipeline } from './pipeline';
 import { fitAround, fitToBox, groundFocus, shadowMatrix, mapShape } from './shadowMath';
 import {
   bakeGroundGlow,
@@ -198,4 +213,28 @@ it('긴 맵의 그림자 지도는 칸 수를 그대로 두고 긴 쪽에 더 �
   expect(mapShape(103, 37, 2048)).toEqual([4096, 1024]);
   expect(mapShape(37, 103, 2048)).toEqual([1024, 4096]);
   expect(mapShape(60, 50, 2048)).toEqual([2048, 2048]);
+});
+
+it('그림자를 그리다 던져도 렌더 타깃과 재질을 되돌린다', () => {
+  let bound: unknown = null;
+  const renderer = {
+    info: { reset() {} },
+    domElement: document.createElement('canvas'),
+    initRenderTarget() {},
+    initTexture() {},
+    getRenderTarget: () => bound,
+    setRenderTarget: (target: unknown) => (bound = target),
+    render() {
+      if (bound) throw new Error('그림자 실패');
+    },
+  } as unknown as WebGLRenderer;
+  const material = new MeshLambertMaterial();
+  const mesh = new Mesh(new BoxGeometry(), material);
+  const scene = new Scene().add(mesh);
+
+  const pipeline = createPipeline(renderer);
+  expect(() => pipeline.render(scene, new PerspectiveCamera(), 16)).toThrow('그림자 실패');
+  expect(bound).toBeNull();
+  expect(mesh.material).toBe(material);
+  pipeline.dispose();
 });

@@ -53,6 +53,23 @@ export function pixelRatioFor(
   return Math.min(devicePixelRatio, cap);
 }
 
+/**
+ * 사진의 긴 변 상한(4K UHD). 폰·태블릿은 3배로도 닿지 않고, 5K 모니터를 2배로 읽을 때의
+ * 1470만 화소(색 버퍼만 59MB, PNG 압축 몇 초)를 830만 화소로 막는다
+ */
+export const CAPTURE_MAX_SIDE = 3840;
+
+/** 사진을 읽을 픽셀 비율. 화면 화질과 상관없이 2~3배, 긴 변은 상한과 GPU 한계 안 */
+export function captureRatioFor(
+  devicePixelRatio: number,
+  width: number,
+  height: number,
+  gpuMax: number,
+): number {
+  const sharp = Math.min(3, Math.max(2, devicePixelRatio));
+  return Math.min(sharp, Math.min(CAPTURE_MAX_SIDE, gpuMax) / Math.max(width, height));
+}
+
 const TARGET_FPS = 60;
 /** 목표의 이만큼 밑이 이어지면 내린다(60이면 55) */
 const SLOW = 55 / 60;
@@ -257,7 +274,9 @@ export function autoQuality(engine: Engine): () => void {
   let last = performance.now();
   return engine.onFrame((dtMs) => {
     const now = performance.now();
-    const next = governor.sample(dtMs > 0 ? Math.min(now - last, MAX_SAMPLE_MS) : 0);
+    // 사진을 찍느라 벌어진 간격은 화질 탓이 아니다
+    const gap = engine.stalled ? dtMs : now - last;
+    const next = governor.sample(dtMs > 0 ? Math.min(gap, MAX_SAMPLE_MS) : 0);
     last = now;
     if (next !== null) apply(next);
   });

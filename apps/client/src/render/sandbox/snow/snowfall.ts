@@ -7,6 +7,7 @@ import {
   Vector3,
   type Camera,
 } from 'three';
+import { captureZoom } from '../../pipeline';
 import type { QualityTier } from '../../quality';
 
 /** 품질 단계별 눈송이 수 */
@@ -26,6 +27,7 @@ attribute vec4 trait;
 uniform float seconds;
 uniform vec3 middle;
 uniform float viewHeight;
+uniform float zoom;
 varying float vShown;
 const vec3 BOX = vec3( 24.0, 11.0, 24.0 );
 void main() {
@@ -38,9 +40,10 @@ void main() {
   vec4 mv = viewMatrix * vec4( middle + off, 1.0 );
   gl_Position = projectionMatrix * mv;
   float far = max( 0.01, - mv.z );
-  float px = trait.w * projectionMatrix[ 1 ][ 1 ] * viewHeight * 0.5 / far;
+  // 화면 화소로 잰다. 더 크게 읽는 사진에서도 화면과 같은 크기와 진하기가 된다
+  float px = trait.w * projectionMatrix[ 1 ][ 1 ] * viewHeight * 0.5 / far / zoom;
   // 두 화소보다 작으면 반짝거리므로 크기를 붙잡고 그만큼 옅게 한다
-  gl_PointSize = clamp( px, 2.0, 14.0 );
+  gl_PointSize = clamp( px, 2.0, 14.0 ) * zoom;
   vec3 edge = 1.0 - smoothstep( vec3( 0.75 ), vec3( 1.0 ), abs( off ) / ( BOX * 0.5 ) );
   vShown = min( 1.0, px * 0.5 ) * edge.x * edge.y * edge.z * smoothstep( 0.8, 2.2, far );
 }
@@ -84,6 +87,7 @@ export function createSnowfall(): Snowfall {
     seconds: { value: 0 },
     middle: { value: new Vector3() },
     viewHeight: { value: 390 },
+    zoom: captureZoom,
   };
   const material = new ShaderMaterial({
     name: 'PsvSnowfall',
