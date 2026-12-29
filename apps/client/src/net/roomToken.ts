@@ -17,43 +17,59 @@ export interface SavedToken {
   savedAt: number;
 }
 
-export function readToken(): SavedToken | null {
-  try {
-    const raw = sessionStorage.getItem(ROOM_TOKEN_KEY);
-    return raw ? (JSON.parse(raw) as SavedToken) : null;
-  } catch {
-    return null;
-  }
+/** "분신 씅질이" 방의 토큰. 마을 것과 키가 달라 서로 지우지 않는다 */
+export const CLONE_TOKEN_KEY = 'psv.clone.v1';
+
+export type SavedCloneToken = Pick<SavedToken, 'token' | 'playerId' | 'savedAt'> & { code: string };
+
+function tokenSlot<T extends { savedAt: number }>(key: string) {
+  const read = (): T | null => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  };
+  const write = (saved: T): void => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(saved));
+    } catch {
+      // 저장소가 막힌 브라우저는 새로고침 뒤 재접속만 못 한다
+    }
+  };
+  return {
+    read,
+    write,
+    /** 탭이 가려지거나 닫힐 때: 새로고침 뒤 자동 복귀 판단의 기준 시각을 지금으로 */
+    touch(): void {
+      const saved = read();
+      if (saved) write({ ...saved, savedAt: Date.now() });
+    },
+    clear(): void {
+      try {
+        sessionStorage.removeItem(key);
+      } catch {
+        // 위와 같음
+      }
+    },
+    /** 새로고침 직전(유예 안)에 남긴 것 */
+    fresh(graceMs: number, nowMs = Date.now()): T | null {
+      const saved = read();
+      return saved && nowMs - saved.savedAt <= graceMs ? saved : null;
+    },
+  };
 }
 
-export function writeToken(saved: SavedToken): void {
-  try {
-    sessionStorage.setItem(ROOM_TOKEN_KEY, JSON.stringify(saved));
-  } catch {
-    // 저장소가 막힌 브라우저는 새로고침 뒤 재접속만 못 한다
-  }
-}
-
-/** 탭이 가려지거나 닫힐 때: 새로고침 뒤 자동 복귀 판단의 기준 시각을 지금으로 */
-export function touchToken(): void {
-  const saved = readToken();
-  if (saved) writeToken({ ...saved, savedAt: Date.now() });
-}
-
-export function clearToken(): void {
-  try {
-    sessionStorage.removeItem(ROOM_TOKEN_KEY);
-  } catch {
-    // 위와 같음
-  }
-}
+export const villageToken = tokenSlot<SavedToken>(ROOM_TOKEN_KEY);
+export const cloneToken = tokenSlot<SavedCloneToken>(CLONE_TOKEN_KEY);
 
 /** 새로고침 직전(유예 안)에 머물던 방. 앱 시작 때 자동으로 다시 들어갈지 판단한다 */
 export function resumableRoom(
   graceMs: number,
   nowMs = Date.now(),
 ): Pick<SavedToken, 'kind' | 'map' | 'code' | 'home'> | null {
-  const saved = readToken();
-  if (!saved || nowMs - saved.savedAt > graceMs) return null;
+  const saved = villageToken.fresh(graceMs, nowMs);
+  if (!saved) return null;
   return { kind: saved.kind, map: saved.map, code: saved.code, home: saved.home };
 }

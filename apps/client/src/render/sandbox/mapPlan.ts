@@ -2,6 +2,7 @@ import {
   groundHeight,
   type MapDef,
   type MapProp,
+  type MapScenery,
   type MinigameId,
   type PropKind,
   type Surface,
@@ -124,7 +125,7 @@ export interface GroundPlan {
 }
 
 /** 높이가 꺾이는 선(계단 아래·위 끝). 축이 x·z에 나란하지 않으면 1m 간격으로 잘라 근사한다 */
-function heightBreaks(map: MapDef): { xs: number[]; zs: number[] } {
+function heightBreaks(map: MapScenery): { xs: number[]; zs: number[] } {
   if (map.heightAt === undefined || map.heightAt === 'flat') return { xs: [], zs: [] };
   const { from, to } = map.heightAt.stairs;
   if (Math.abs(from.x - to.x) < EPS) return { xs: [], zs: [from.z, to.z] };
@@ -137,7 +138,7 @@ function heightBreaks(map: MapDef): { xs: number[]; zs: number[] } {
   };
 }
 
-export function groundPlan(map: MapDef): GroundPlan {
+export function groundPlan(map: MapScenery): GroundPlan {
   const breaks = heightBreaks(map);
   const heightAt = (x: number, z: number) => groundHeight(map, { x, z });
   const quads: GroundQuad[] = flattenSurfaces(map.surfaces, breaks.xs, breaks.zs).map((r) => ({
@@ -220,7 +221,10 @@ export function planPropBatches(
 }
 
 /** 미니게임 입구 아치 자리에 해당하는 미니게임(입구 좌표와 0.5m 안) */
-export function gateMinigame(map: MapDef, prop: MapProp): MinigameId | null {
+export function gateMinigame(
+  map: Pick<MapDef, 'minigameEntrances'>,
+  prop: MapProp,
+): MinigameId | null {
   const hit = map.minigameEntrances.find(
     (e) => Math.hypot(e.at.x - prop.at.x, e.at.z - prop.at.z) < 0.5,
   );

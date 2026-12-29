@@ -21,6 +21,9 @@ export const MINIMAP_KEY = 'KeyM';
 export const THROW_KEY = 'KeyF';
 export const ROLL_KEY = 'KeyR';
 export const VIEW_KEY = 'KeyV';
+/** "분신 씅질이"의 그루밍·식빵. 냥펀치는 점프 키, 먹기는 행동 키를 쓴다 */
+export const GROOM_KEY = 'KeyG';
+export const LOAF_KEY = 'KeyB';
 
 const any = (pressed: ReadonlySet<string>, codes: readonly string[]) =>
   codes.some((c) => pressed.has(c));

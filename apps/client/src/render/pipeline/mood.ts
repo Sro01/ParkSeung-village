@@ -1,4 +1,4 @@
-import { MAPS, type MapId, type PropKind, type SurfaceKind } from '@psv/shared';
+import { MAPS, type CloneMapId, type MapId, type PropKind, type SurfaceKind } from '@psv/shared';
 import { Color, Fog, SRGBColorSpace, type Scene } from 'three';
 
 /** 점광원 하나(모닥불·가로등·창문). 맵 좌표(m) */
@@ -202,7 +202,7 @@ const SNOW_NIGHT: Mood = {
 
 export const STUDIO_MOOD = STUDIO;
 
-const MAP_MOODS: Readonly<Record<MapId, Mood>> = {
+const MAP_MOODS: Readonly<Record<MapId | CloneMapId, Mood>> = {
   parkseung: DAY,
   // 오후로 조금 기운 해. 아파트 앞마당은 북쪽을 보며 걷는다
   dong101: {
@@ -220,9 +220,37 @@ const MAP_MOODS: Readonly<Record<MapId, Mood>> = {
   },
   myroom: ROOM,
   xmas: SNOW_NIGHT,
+  // 검은 씅질이의 몸짓이 보이게 해를 높이고 테두리 빛을 올린다
+  clonePlaza: {
+    ...DAY,
+    sun: { ...DAY.sun, dir: [-0.42, 0.8, 0.46] },
+    rim: { ...DAY.rim, power: 0.9 },
+    fur: { ...DAY.fur, power: 0.13 },
+  },
+  // 벽 너머는 마루가 이어진 것으로 둔다. 하늘은 벽 위로만 보인다
+  cloneLiving: {
+    ...DAY,
+    sun: { dir: [-0.42, 0.82, 0.4], color: '#ffe6bf', power: 3.1 },
+    sky: { color: '#fff0dc', power: 2.2 },
+    bounce: { color: '#e2bd8c', power: 1.6 },
+    rim: { color: '#ffe9cf', power: 1 },
+    fur: { ...DAY.fur, power: 0.13 },
+    fog: { near: 60, far: 200 },
+    air: {
+      ...DAY.air,
+      zenith: '#f7dcb4',
+      horizon: '#fbeedb',
+      clouds: 0,
+      glowPower: 0.3,
+      discSize: 0,
+    },
+    outside: { kind: 'wood', color: '#e8c795' },
+    leaf: 0,
+    wind: 0,
+  },
 };
 
-export const moodOf = (map: MapId): Mood => MAP_MOODS[map];
+export const moodOf = (map: MapId | CloneMapId): Mood => MAP_MOODS[map];
 
 const moods = new WeakMap<Scene, Mood>();
 

@@ -28,9 +28,11 @@ import {
   PROP_FOOTPRINTS,
   VILLAGE_DECORATIONS,
   groundHeight,
+  type CloneMapDef,
   type HouseResident,
   type MapDef,
   type MapProp,
+  type MapScenery,
   type PortalMap,
   type PropKind,
   type Vec2,
@@ -120,7 +122,10 @@ const ENTRANCE_COLOR = '#ffd23f';
 const PORTAL_COLOR = '#b57bff';
 const EVENT_PORTAL_COLOR = '#ff4b55';
 
-export const propsUrl = (map: MapDef) => `/models/props-${map.id}.glb`;
+/** 마을 맵과, 집·포털·장식이 없는 게임 맵 */
+type BuildableMap = MapDef | CloneMapDef;
+
+export const propsUrl = (map: BuildableMap) => `/models/props-${map.id}.glb`;
 
 // 샌드박스와 씅질이 찾기가 같은 소품 glb를 동시에 쓰므로, 마지막 맵 뷰가 해제될 때만 캐시에서 내린다
 const users = new Map<string, number>();
@@ -145,7 +150,7 @@ function releaseProps(url: string): void {
   void unloadGltf(url);
 }
 
-function placement(map: MapDef, at: Vec2, rotY: number, out = new Matrix4()): Matrix4 {
+function placement(map: MapScenery, at: Vec2, rotY: number, out = new Matrix4()): Matrix4 {
   return out.compose(
     new Vector3(at.x, groundHeight(map, at), at.z),
     new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), rotY),
@@ -196,7 +201,7 @@ class ColoredMesh {
 }
 
 /** 땅에 닿은 소품의 바닥 넓이. 통과형 아치는 기둥만 닿아 뺀다 */
-function contactsOf(map: MapDef): ContactRect[] {
+function contactsOf(map: MapScenery): ContactRect[] {
   return map.props.flatMap((p) => {
     const { w, d, h, walkable } = PROP_FOOTPRINTS[p.kind];
     if (walkable) return [];
@@ -211,7 +216,7 @@ function contactsOf(map: MapDef): ContactRect[] {
   });
 }
 
-function buildGround(map: MapDef, mood: Mood, glows: readonly GlowSpot[]): Mesh {
+function buildGround(map: MapScenery, mood: Mood, glows: readonly GlowSpot[]): Mesh {
   const plan = groundPlan(map);
   const w = map.widthCells * map.cellSize;
   const d = map.depthCells * map.cellSize;
@@ -338,7 +343,7 @@ const layerOf = (child: Object3D): PropLayer | undefined =>
 
 function mergeLayer(
   gltf: GLTF,
-  map: MapDef,
+  map: MapScenery,
   props: readonly MapProp[],
   layer: PropLayer,
   material: Material,
@@ -456,7 +461,7 @@ function dropAlpha(rgba: Float32Array): Float32Array {
 const LEAFY: ReadonlySet<PropKind> = new Set(['tree', 'pine']);
 
 /** 맵의 모든 빛나는 덩어리 자리(빛 번짐용) */
-function mapGlowSpots(gltf: GLTF, map: MapDef): GlowSpot[] {
+function mapGlowSpots(gltf: GLTF, map: MapScenery): GlowSpot[] {
   const local = new Map<string, GlowSpot[]>();
   const at = new Vector3();
   return map.props.flatMap((p) => {
@@ -484,7 +489,7 @@ type FadeParts = ReadonlyMap<MapProp, FadePart[]>;
 
 function instanceBodies(
   gltf: GLTF,
-  map: MapDef,
+  map: MapScenery,
   kind: PropKind,
   props: readonly MapProp[],
   materials: Readonly<Record<PropLayer, Material>>,
@@ -514,7 +519,7 @@ function instanceBodies(
 }
 
 /** 반투명해지지 않는 소품 하나의 가리는 면(그리는 메시가 합쳐져 있어도 소품마다 잰다) */
-function propBlockers(gltf: GLTF, map: MapDef, prop: MapProp): Blocker[] {
+function propBlockers(gltf: GLTF, map: MapScenery, prop: MapProp): Blocker[] {
   const node = gltf.scene.getObjectByName(prop.kind);
   if (!node) return [];
   return childMeshes(node)
@@ -560,7 +565,7 @@ function faceMaterials(anisotropy: number, photo: Texture | null): FaceMaterials
 /** 소품 하나의 글자·사진 면을 따로 메시로(텍스처가 달라 병합하지 않는다) */
 function placeFaces(
   gltf: GLTF,
-  map: MapDef,
+  map: BuildableMap,
   prop: MapProp,
   faces: FaceMaterials,
   parent: Object3D,
@@ -573,7 +578,7 @@ function placeFaces(
     let mat: MeshBasicMaterial | null = null;
     if (child.name === 'billboard_photo') mat = faces.photo();
     else if (child.name === 'minigame_gate_sign') {
-      const id = gateMinigame(map, prop);
+      const id = 'minigameEntrances' in map ? gateMinigame(map, prop) : null;
       mat = faces.get('minigame_gate_sign', id ? MINIGAMES[id].name : '');
     } else if (isSignFaceNode(child.name)) mat = faces.get(child.name);
     if (!mat) continue;
@@ -632,11 +637,12 @@ const breathe = () => new Promise<void>((done) => setTimeout(done));
 
 export async function buildMap(
   engine: Engine,
-  map: MapDef,
+  map: BuildableMap,
   /** housePlates = 주인이 있는 집에 문패와 문 앞 표시를 단다(집을 분양하는 친구 마을에서만) */
   { housePlates = false }: { housePlates?: boolean } = {},
 ): Promise<MapView> {
   const url = propsUrl(map);
+  const village = 'portals' in map ? map : null;
   const [gltf, photo] = await Promise.all([
     acquireProps(url),
     map.props.some((p) => p.kind === 'billboard')
@@ -710,9 +716,11 @@ export async function buildMap(
     root.add(fire);
   }
 
-  const swings = createSwings(map, gltf, propMat);
-  markMoving(swings.root);
-  root.add(swings.root);
+  const swings = village && createSwings(village, gltf, propMat);
+  if (swings) {
+    markMoving(swings.root);
+    root.add(swings.root);
+  }
 
   const halos = createHalos(glows);
   if (halos) root.add(halos);
@@ -736,18 +744,19 @@ export async function buildMap(
   const entranceMat = markerMaterial(ENTRANCE_COLOR);
   const portalMat = markerMaterial(PORTAL_COLOR);
   const eventMat = markerMaterial(EVENT_PORTAL_COLOR);
-  if (map.minigameEntrances.length > 0) {
-    const entrances = new InstancedMesh(markerGeo, entranceMat, map.minigameEntrances.length);
+  const gates = village?.minigameEntrances ?? [];
+  if (gates.length > 0) {
+    const entrances = new InstancedMesh(markerGeo, entranceMat, gates.length);
     entrances.name = 'EntranceMarkers';
     const m = new Matrix4();
-    map.minigameEntrances.forEach((e, i) => entrances.setMatrixAt(i, placement(map, e.at, 0, m)));
+    gates.forEach((e, i) => entrances.setMatrixAt(i, placement(map, e.at, 0, m)));
     entrances.computeBoundingSphere();
     entrances.renderOrder = 2;
     freeze(entrances);
     root.add(entrances);
   }
   const eventMarks = new Map<PortalMap, Mesh>();
-  for (const portal of map.portals) {
+  for (const portal of village?.portals ?? []) {
     const mark = new Mesh(markerGeo, portal.event ? eventMat : portalMat);
     mark.name = portal.event ? 'EventPortalMarker' : 'PortalMarker';
     mark.position.set(portal.at.x, groundHeight(map, portal.at), portal.at.z);
@@ -771,8 +780,8 @@ export async function buildMap(
   });
 
   const plates =
-    housePlates && map.houses.length > 0
-      ? createHousePlates(map, { geometry: markerGeo, material: portalMat }, anisotropy)
+    housePlates && village && village.houses.length > 0
+      ? createHousePlates(village, { geometry: markerGeo, material: portalMat }, anisotropy)
       : null;
   if (plates) {
     root.add(plates.root);
@@ -786,7 +795,7 @@ export async function buildMap(
   const decoGroup = new Group();
   decoGroup.name = 'Decorations';
   for (const def of VILLAGE_DECORATIONS) {
-    const at = map.decorationSlots[def.slot];
+    const at = village?.decorationSlots[def.slot];
     const node = gltf.scene.getObjectByName(def.id);
     if (!at || !node) continue;
     const deco = node.clone();
@@ -839,16 +848,16 @@ export async function buildMap(
       return solids;
     },
     setOpenPortals(open) {
-      portalGroup.visible = map.portals.some((p) => !p.event && open.includes(p.to));
+      portalGroup.visible = village?.portals.some((p) => !p.event && open.includes(p.to)) ?? false;
       for (const [to, mark] of eventMarks) mark.visible = open.includes(to);
     },
     setResidents(residents) {
       plates?.setResidents(residents);
     },
-    setSwingRiders: (keys) => swings.setRiders(keys),
-    swingSeat: (key, out) => swings.seat(key, out),
+    setSwingRiders: (keys) => swings?.setRiders(keys),
+    swingSeat: (key, out) => swings?.seat(key, out) ?? false,
     update(dtMs) {
-      swings.update(dtMs);
+      swings?.update(dtMs);
       clock += dtMs;
       const k = 0.8 + 0.2 * Math.sin(clock / 400);
       entranceMat.opacity = k;

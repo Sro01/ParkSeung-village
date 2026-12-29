@@ -8,6 +8,7 @@ import { installMobileGuards } from '@/platform/mobileGuards';
 import { PwaHint } from '@/platform/PwaHint';
 import { StaleBuildNotice } from '@/platform/StaleBuildNotice';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
+import { cloneViewOf, resumeClone, useCloneStore } from '@/store/clone';
 import { startProgressSync, useProgressStore } from '@/store/progress';
 import { resumeRoom } from '@/store/room';
 import { useSessionStore } from '@/store/session';
@@ -23,6 +24,17 @@ import { Rankings } from '@/ui/screens/Rankings';
 import { SandboxHud } from '@/ui/screens/SandboxHud';
 import { Settings } from '@/ui/screens/Settings';
 import { Wardrobe } from '@/ui/screens/Wardrobe';
+
+// 게임 화면은 첫 화면 JS에 넣지 않는다
+const CloneLobby = lazy(() =>
+  import('@/ui/screens/clone/Lobby').then((m) => ({ default: m.CloneLobby })),
+);
+const CloneHud = lazy(() =>
+  import('@/ui/screens/clone/Hud').then((m) => ({ default: m.CloneHud })),
+);
+const CloneResultCard = lazy(() =>
+  import('@/ui/screens/clone/Result').then((m) => ({ default: m.CloneResultCard })),
+);
 
 // 개발 모드에서만 불러오는 조정 창(F9). 배포 빌드에는 들어가지 않는다
 const DevTuningPanel = import.meta.env.DEV
@@ -67,8 +79,8 @@ export function App() {
   useEffect(() => startProgressSync(), []);
 
   useEffect(() => {
-    // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다
-    if (ready) resumeRoom();
+    // 새로고침 직전 20초 안에 방에 있었으면 같은 자리로 돌아간다(게임 방이 먼저)
+    if (ready && !resumeClone()) resumeRoom();
   }, [ready]);
 
   return (
@@ -89,7 +101,9 @@ export function App() {
         <main
           className={cn(
             'safe-top safe-right safe-bottom safe-left absolute inset-0',
-            (screen === 'minigame' || screen === 'sandbox') && 'pointer-events-none',
+            // 게임의 대기실·결과는 스스로 터치를 받는다
+            (screen === 'minigame' || screen === 'sandbox' || screen === 'clone') &&
+              'pointer-events-none',
           )}
         >
           {!ready && (
@@ -108,6 +122,7 @@ export function App() {
           {screen === 'rankings' && <Rankings />}
           {screen === 'wardrobe' && <Wardrobe />}
           {screen === 'collection' && <Collection />}
+          {screen === 'clone' && <CloneScreen />}
         </main>
         <Settings />
         <PwaHint />
@@ -127,6 +142,17 @@ export function App() {
         document.body,
       )}
     </>
+  );
+}
+
+function CloneScreen() {
+  const view = useCloneStore(cloneViewOf);
+  return (
+    <Suspense fallback={null}>
+      {view === 'lobby' && <CloneLobby />}
+      {view === 'game' && <CloneHud />}
+      {view === 'result' && <CloneResultCard />}
+    </Suspense>
   );
 }
 

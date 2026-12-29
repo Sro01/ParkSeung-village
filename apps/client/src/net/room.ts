@@ -1,4 +1,4 @@
-import { Callbacks, Client } from '@colyseus/sdk';
+import { Callbacks, Client, type Room } from '@colyseus/sdk';
 import {
   homeLayoutSchema,
   normalizeCode,
@@ -25,7 +25,7 @@ import {
   type Snowman,
 } from '@psv/shared';
 import { serverUrl } from './api';
-import { clearToken, readToken, touchToken, writeToken } from './roomToken';
+import { villageToken } from './roomToken';
 import { createInterpolator, createMoveThrottle, type Pose } from './interpolation';
 
 export type { Pose } from './interpolation';
@@ -221,7 +221,7 @@ type SdkRoom = Awaited<ReturnType<typeof rawJoin>>;
 let client: Client | null = null;
 let protocolChecked = false;
 
-function getClient(): Client {
+export function getClient(): Client {
   client ??= new Client(serverUrl());
   return client;
 }
@@ -235,7 +235,7 @@ function roomCode(opts: JoinOptions): string | null {
 }
 
 function saveToken(token: string, opts: JoinOptions): void {
-  writeToken({
+  villageToken.write({
     token,
     kind: opts.kind,
     map: opts.map,
@@ -277,7 +277,7 @@ async function pause(ms: number): Promise<number> {
   return Date.now() - hiddenAt;
 }
 
-async function checkProtocol(): Promise<void> {
+export async function checkProtocol(): Promise<void> {
   if (protocolChecked) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
@@ -295,29 +295,231 @@ async function checkProtocol(): Promise<void> {
   protocolChecked = true;
 }
 
-/** 같은 방 조건으로 남긴 토큰이 있으면 그 자리로 재접속, 안 되면 새로 입장 */
-async function connect(opts: JoinOptions): Promise<SdkRoom> {
-  const saved = readToken();
-  if (
+/** 남긴 토큰이 있으면 그 자리로 재접속하고, 안 되면 새로 입장한다. 실패는 JoinError로 던진다 */
+export async function takeSeat<R>(
+  saved: string | null,
+  forget: () => void,
+  reconnect: (token: string) => Promise<R>,
+  join: () => Promise<R>,
+): Promise<R> {
+  if (saved) {
+    try {
+      return await reconnect(saved);
+    } catch {
+      forget();
+    }
+  }
+  try {
+    return await join();
+  } catch (e) {
+    throw new JoinError(joinFailureOf(e));
+  }
+}
+
+/** 같은 방 조건으로 남긴 토큰이 있으면 그 자리부터 */
+function connect(opts: JoinOptions): Promise<SdkRoom> {
+  const saved = villageToken.read();
+  const mine =
     saved &&
     // 이전 코드로 사람이 바뀌었으면 옛 사람의 자리로 돌아가지 않는다
     saved.playerId === opts.playerId &&
     saved.kind === opts.kind &&
     saved.map === opts.map &&
     saved.code === roomCode(opts) &&
-    (saved.home ?? null) === (opts.home ?? null)
-  ) {
-    try {
-      return await getClient().reconnect<RoomStateView>(saved.token);
-    } catch {
-      clearToken();
+    (saved.home ?? null) === (opts.home ?? null);
+  return takeSeat(
+    mine ? saved.token : null,
+    villageToken.clear,
+    (token) => getClient().reconnect<RoomStateView>(token),
+    () => rawJoin(getClient(), opts),
+  );
+}
+
+/** 자리를 지키는 데 SDK 방에서 쓰는 것만 */
+type SeatRoom = Pick<
+  Room,
+  | 'reconnectionToken'
+  | 'reconnection'
+  | 'connection'
+  | 'onDrop'
+  | 'onReconnect'
+  | 'onLeave'
+  | 'removeAllListeners'
+  | 'ping'
+  | 'leave'
+>;
+
+export interface SeatKeeper {
+  readonly status: ConnectionStatus;
+  onStatus(cb: (status: ConnectionStatus, reason?: CloseReason) => void): () => void;
+  leave(): Promise<void>;
+}
+
+/**
+ * 들어간 자리 지키기(마을과 게임 방이 함께 쓴다): 토큰 저장, 끊김 알림, 다시 붙기, 화면으로 돌아왔을 때 확인.
+ * listen은 처음과 방을 갈아탈 때마다 불려 그 방의 상태·메시지를 구독하고, forget은 갈아타기 직전에 옛 방의 값을 비운다.
+ */
+export function keepSeat<R extends SeatRoom>(
+  first: R,
+  seat: {
+    token: { clear(): void; touch(): void };
+    save(token: string): void;
+    reconnect(token: string): Promise<R>;
+    /** 자리를 잃었을 때 같은 곳에 새로 들어간다 */
+    rejoin(): Promise<R>;
+    listen(room: R): void;
+    forget(): void;
+  },
+): SeatKeeper {
+  let room = first;
+  let status: ConnectionStatus = 'connected';
+  let leaving = false;
+  let recovering = false;
+  /** 이번 끊김이 시작된 시각(SDK 자동 재접속 시간도 유예에 넣는다) */
+  let droppedAt: number | null = null;
+  const statusListeners = new Set<(s: ConnectionStatus, r?: CloseReason) => void>();
+
+  function setStatus(next: ConnectionStatus, reason?: CloseReason): void {
+    if (status === 'closed' || status === next) return;
+    status = next;
+    for (const cb of statusListeners) cb(next, reason);
+  }
+
+  function attach(r: R): void {
+    room = r;
+    r.reconnection.maxRetries = SDK_RETRIES;
+    seat.save(r.reconnectionToken);
+    seat.listen(r);
+    r.onDrop(() => {
+      if (r !== room) return;
+      droppedAt ??= Date.now();
+      setStatus('reconnecting');
+    });
+    r.onReconnect(() => {
+      if (r !== room) return;
+      droppedAt = null;
+      setStatus('connected');
+      // SDK는 onReconnect를 부른 뒤에 새 토큰을 넣는다
+      setTimeout(() => {
+        if (r === room && !leaving) seat.save(r.reconnectionToken);
+      }, 0);
+    });
+    r.onLeave((code) => {
+      if (r !== room) return;
+      if (leaving || code === CONSENTED) close('left');
+      else if (code === ROOM_CLOSE_REPLACED) close('replaced');
+      else if (code === ROOM_CLOSE_EVENT_ENDED) close('eventEnded');
+      else void recover();
+    });
+  }
+
+  function close(reason: CloseReason): void {
+    if (reason !== 'lost') seat.token.clear();
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', seat.token.touch);
+    setStatus('closed', reason);
+  }
+
+  /**
+   * SDK가 포기했거나 다른 이유로 닫혔을 때. 끊긴 뒤 서버 유예(20초) 동안은 간격을 늘려 가며 토큰으로 같은 자리에 돌아가 보고,
+   * 서버가 그 자리를 모른다고 답하거나 유예가 지나면 같은 옵션으로 새로 입장한다. 끊긴 지 RECOVER_GIVE_UP_MS가 지나면 lost.
+   * 탭이 가려져 있던 시간은 셈에 넣지 않는다(돌아와서 이어 간다).
+   */
+  async function recover(): Promise<void> {
+    if (recovering || status === 'closed') return;
+    recovering = true;
+    setStatus('reconnecting');
+    const old = room;
+    old.removeAllListeners();
+    let token: string | null = old.reconnectionToken;
+    let since = droppedAt ?? Date.now();
+
+    const reconnectOrJoin = async (): Promise<R> => {
+      if (token && Date.now() - since < SEAT_GRACE_MS) {
+        try {
+          return await seat.reconnect(token);
+        } catch (e) {
+          if (!seatGone(e)) throw e;
+          token = null;
+        }
+      }
+      return seat.rejoin();
+    };
+
+    let ended = false;
+    for (let attempt = 0; !leaving; attempt++) {
+      if (attempt > 0) {
+        const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1];
+        since += await pause(delay ?? MAX_RETRY_DELAY_MS);
+      }
+      if (leaving || Date.now() - since > RECOVER_GIVE_UP_MS) break;
+      try {
+        const next = await reconnectOrJoin();
+        if (leaving) {
+          void next.leave(true);
+          break;
+        }
+        seat.forget();
+        recovering = false;
+        droppedAt = null;
+        attach(next);
+        setStatus('connected');
+        return;
+      } catch (e) {
+        // 서버가 거절한 이유는 다시 해도 같다
+        const failure = joinFailureOf(e);
+        ended = failure === 'EVENT_ENDED';
+        if (isRoomJoinError(failure)) break;
+      }
     }
+    recovering = false;
+    droppedAt = null;
+    close(leaving ? 'left' : ended ? 'eventEnded' : 'lost');
   }
-  try {
-    return await rawJoin(getClient(), opts);
-  } catch (e) {
-    throw new JoinError(joinFailureOf(e));
+
+  // 폰을 잠갔다 켜면 소켓이 조용히 죽어 있을 수 있어 돌아왔을 때 핑으로 확인한다
+  function onVisibility(): void {
+    if (document.visibilityState === 'hidden') {
+      seat.token.touch();
+      return;
+    }
+    if (status !== 'connected') return;
+    const r = room;
+    if (!r.connection.isOpen) {
+      void recover();
+      return;
+    }
+    let answered = false;
+    r.ping(() => {
+      answered = true;
+    });
+    setTimeout(() => {
+      // 동의 없는 끊기: 서버는 유예를 주고 SDK는 자동 재접속을 시작한다
+      if (!answered && r === room && status === 'connected') void r.leave(false);
+    }, PING_TIMEOUT_MS);
   }
+
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', seat.token.touch);
+  attach(first);
+
+  return {
+    get status() {
+      return status;
+    },
+    onStatus(cb) {
+      statusListeners.add(cb);
+      return () => statusListeners.delete(cb);
+    },
+    async leave() {
+      if (status === 'closed') return;
+      leaving = true;
+      seat.token.clear();
+      // 되살리는 중의 옛 방은 이미 닫혀 leave의 답이 오지 않는다
+      if (!recovering) await room.leave(true);
+      close('left');
+    },
+  };
 }
 
 function playerView(p: PlayerView): PlayerView {
@@ -441,12 +643,7 @@ export async function joinVillage(opts: JoinOptions): Promise<RoomHandle> {
 
 function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   let room = first;
-  let status: ConnectionStatus = 'connected';
-  let leaving = false;
-  let recovering = false;
   let seenState = false;
-  /** 이번 끊김이 시작된 시각(SDK 자동 재접속 시간도 유예에 넣는다) */
-  let droppedAt: number | null = null;
 
   const known = new Map<string, { view: PlayerView; key: string }>();
   let cat: { view: CatView; key: string } | null = null;
@@ -466,7 +663,6 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
 
   const stateListeners = new Map<keyof RoomStateEvents, Set<Listener>>();
   const eventListeners = new Map<string, Set<Listener>>();
-  const statusListeners = new Set<(s: ConnectionStatus, r?: CloseReason) => void>();
   const interp = createInterpolator();
   const mover = createMoveThrottle((pose) => room.send('move', pose));
 
@@ -493,12 +689,6 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
   function sendStand(nowMs: number): void {
     wanted = { seat: '', at: nowMs };
     room.send('seat', { seat: null });
-  }
-
-  function setStatus(next: ConnectionStatus, reason?: CloseReason): void {
-    if (status === 'closed' || status === next) return;
-    status = next;
-    for (const cb of statusListeners) cb(next, reason);
   }
 
   function onState(s: RoomStateView): void {
@@ -589,11 +779,9 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     }
   }
 
-  function attach(r: SdkRoom): void {
+  function listen(r: SdkRoom): void {
     room = r;
     lastPose = null;
-    r.reconnection.maxRetries = SDK_RETRIES;
-    saveToken(r.reconnectionToken, opts);
     watchSnowmen(r, () => {
       snowmenChanged = true;
     });
@@ -610,132 +798,24 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       for (const cb of eventListeners.get(String(type)) ?? [])
         (cb as (p: unknown) => void)(payload);
     });
-    r.onDrop(() => {
-      if (r !== room) return;
-      droppedAt ??= Date.now();
-      setStatus('reconnecting');
-    });
-    r.onReconnect(() => {
-      if (r !== room) return;
-      droppedAt = null;
-      setStatus('connected');
-      // SDK는 onReconnect를 부른 뒤에 새 토큰을 넣는다
-      setTimeout(() => {
-        if (r === room && !leaving) saveToken(r.reconnectionToken, opts);
-      }, 0);
-    });
-    r.onLeave((code) => {
-      if (r !== room) return;
-      if (leaving || code === CONSENTED) close('left');
-      else if (code === ROOM_CLOSE_REPLACED) close('replaced');
-      else if (code === ROOM_CLOSE_EVENT_ENDED) close('eventEnded');
-      else void recover();
-    });
     emit('self', r.sessionId);
   }
 
-  function close(reason: CloseReason): void {
-    if (reason !== 'lost') clearToken();
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('pagehide', touchToken);
-    setStatus('closed', reason);
-  }
-
-  /**
-   * SDK가 포기했거나 다른 이유로 닫혔을 때. 끊긴 뒤 서버 유예(20초) 동안은 간격을 늘려 가며 토큰으로 같은 자리에 돌아가 보고,
-   * 서버가 그 자리를 모른다고 답하거나 유예가 지나면 같은 옵션으로 새로 입장한다. 끊긴 지 RECOVER_GIVE_UP_MS가 지나면 lost.
-   * 탭이 가려져 있던 시간은 셈에 넣지 않는다(돌아와서 이어 간다).
-   */
-  async function recover(): Promise<void> {
-    if (recovering || status === 'closed') return;
-    recovering = true;
-    setStatus('reconnecting');
-    const old = room;
-    old.removeAllListeners();
-    let token: string | null = old.reconnectionToken;
-    let since = droppedAt ?? Date.now();
-
-    const reconnectOrJoin = async (): Promise<SdkRoom> => {
-      if (token && Date.now() - since < SEAT_GRACE_MS) {
-        try {
-          return await getClient().reconnect<RoomStateView>(token);
-        } catch (e) {
-          if (!seatGone(e)) throw e;
-          token = null;
-        }
-      }
-      try {
-        // 다시 붙는 것이지 포털이나 게임에서 넘어온 것이 아니다
-        return await rawJoin(getClient(), {
-          ...opts,
-          fromMap: undefined,
-          fromClone: undefined,
-        });
-      } catch (e) {
-        throw new JoinError(joinFailureOf(e));
-      }
-    };
-
-    let ended = false;
-    for (let attempt = 0; !leaving; attempt++) {
-      if (attempt > 0) {
-        const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length) - 1];
-        since += await pause(delay ?? MAX_RETRY_DELAY_MS);
-      }
-      if (leaving || Date.now() - since > RECOVER_GIVE_UP_MS) break;
-      try {
-        const next = await reconnectOrJoin();
-        if (leaving) {
-          void next.leave(true);
-          break;
-        }
-        for (const id of [...known.keys()]) emit('playerRemove', id);
-        known.clear();
-        interp.clear();
-        cat = null;
-        seenState = false;
-        recovering = false;
-        droppedAt = null;
-        attach(next);
-        setStatus('connected');
-        return;
-      } catch (e) {
-        // 서버가 거절한 이유는 다시 해도 같다
-        const failure = joinFailureOf(e);
-        ended = failure === 'EVENT_ENDED';
-        if (isRoomJoinError(failure)) break;
-      }
-    }
-    recovering = false;
-    droppedAt = null;
-    close(leaving ? 'left' : ended ? 'eventEnded' : 'lost');
-  }
-
-  // 폰을 잠갔다 켜면 소켓이 조용히 죽어 있을 수 있어 돌아왔을 때 핑으로 확인한다
-  function onVisibility(): void {
-    if (document.visibilityState === 'hidden') {
-      touchToken();
-      return;
-    }
-    if (status !== 'connected') return;
-    const r = room;
-    if (!r.connection.isOpen) {
-      void recover();
-      return;
-    }
-    let answered = false;
-    r.ping(() => {
-      answered = true;
-    });
-    setTimeout(() => {
-      // 동의 없는 끊기: 서버는 유예를 주고 SDK는 자동 재접속을 시작한다
-      if (!answered && r === room && status === 'connected') void r.leave(false);
-    }, PING_TIMEOUT_MS);
-  }
-
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', touchToken);
-  attach(first);
+  const keeper = keepSeat(first, {
+    token: villageToken,
+    save: (token) => saveToken(token, opts),
+    reconnect: (token) => getClient().reconnect<RoomStateView>(token),
+    // 다시 붙는 것이지 포털이나 게임에서 넘어온 것이 아니다
+    rejoin: () => rawJoin(getClient(), { ...opts, fromMap: undefined, fromClone: undefined }),
+    listen,
+    forget() {
+      for (const id of [...known.keys()]) emit('playerRemove', id);
+      known.clear();
+      interp.clear();
+      cat = null;
+      seenState = false;
+    },
+  });
 
   return {
     kind: opts.kind,
@@ -758,7 +838,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       return awaitingSeat(performance.now());
     },
     get status() {
-      return status;
+      return keeper.status;
     },
     send(type, payload) {
       if (type === 'seat') {
@@ -770,7 +850,7 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         }
         if (awaitingSeat(at)) return;
         // 달리다 앉으면 서버가 아는 자리는 아직 손이 닿지 않는 곳일 수 있다
-        if (lastPose && status === 'connected') mover.update(lastPose, at, true);
+        if (lastPose && keeper.status === 'connected') mover.update(lastPose, at, true);
         wanted = { seat, at };
       }
       room.send(type, payload);
@@ -799,16 +879,13 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
       }
       return () => set.delete(cb as Listener);
     },
-    onStatus(cb) {
-      statusListeners.add(cb);
-      return () => statusListeners.delete(cb);
-    },
+    onStatus: keeper.onStatus,
     setLocalPose(pose, nowMs = performance.now(), urgent = false) {
       const walked = lastPose !== null && (lastPose.x !== pose.x || lastPose.z !== pose.z);
       lastPose = { ...pose };
       if (walked && wanted?.seat) wanted = { seat: '', at: nowMs };
       // 앉겠다고 한 뒤에 제자리에서 돌던 방향이 move로 나가면 서버가 바로 일으킨다
-      if (awaitingSeat(nowMs) || status !== 'connected') return;
+      if (awaitingSeat(nowMs) || keeper.status !== 'connected') return;
       const seat = serverSeat();
       // 일어나기가 버려졌다(전송 제한·끊김). 나는 서 있으니 서버를 맞춘다
       if (wanted && seat && seat !== wanted.seat && nowMs - wanted.at >= SEAT_ANSWER_MS)
@@ -817,12 +894,6 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
     },
     sample: (id, renderTimeMs) => interp.sample(id, renderTimeMs),
     sampleCat: (renderTimeMs) => interp.sample(CAT_ID, renderTimeMs),
-    async leave() {
-      if (status === 'closed') return;
-      leaving = true;
-      clearToken();
-      await room.leave(true);
-      close('left');
-    },
+    leave: keeper.leave,
   };
 }

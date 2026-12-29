@@ -15,7 +15,9 @@ export type Screen =
   | 'minigameResult'
   | 'rankings'
   | 'wardrobe'
-  | 'collection';
+  | 'collection'
+  /** 멀티 미니게임 "분신 씅질이"(접속·대기실·판·결과는 `@/store/clone`이 가른다) */
+  | 'clone';
 
 export interface RoomInfo {
   kind: RoomKind;
