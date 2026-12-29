@@ -1,4 +1,5 @@
-import type { MinigameId } from './ids';
+import { CLONE_GAME_ID } from './ids';
+import type { MinigameId, RankedGameId } from './ids';
 
 /** 씅코인 지급 기준 한 칸: 점수가 score에 닿으면(같아도) coin개 */
 export interface CoinTier {
@@ -45,4 +46,12 @@ export const MINIGAMES: Readonly<Record<MinigameId, MinigameDef>> = {
       { score: 20, coin: 3 },
     ],
   },
+};
+
+/** 랭킹 화면에 보일 이름·단위 */
+export const RANKED_GAMES: Readonly<
+  Record<RankedGameId, Pick<MinigameDef, 'name' | 'scoreUnit' | 'higherIsBetter'>>
+> = {
+  ...MINIGAMES,
+  [CLONE_GAME_ID]: { name: '분신 씅질이', scoreUnit: '승', higherIsBetter: true },
 };

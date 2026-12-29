@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
+import { canStand } from '@psv/game-core';
 import {
   MAPS,
   PROP_FOOTPRINTS,
@@ -17,7 +18,6 @@ import { describe, expect, it } from 'vitest';
 import { createBlocker, createBodySight, HEADROOM_ROWS, type Blocker } from './occlusion';
 import { MAX_GHOSTS } from './propFader';
 import { PROP_FADES } from './propFades';
-import { canStand } from './sandboxRules';
 
 async function props(id: 'parkseung' | 'dong101'): Promise<Group> {
   const file = readFileSync(new URL(`../../../public/models/props-${id}.glb`, import.meta.url));

@@ -1,4 +1,4 @@
-import { applyAffinity } from '@psv/game-core';
+import { applyAffinity, stepPlayer } from '@psv/game-core';
 import { DEFAULT_OUTFIT, MAPS, type Vec2 } from '@psv/shared';
 import {
   AnimationMixer,
@@ -25,7 +25,6 @@ import {
 import { createResidentView, type ResidentView } from '@/render/sandbox/avatars';
 import { CAT_URL, CAT_VIEW_SCALE, paintCat } from '@/render/sandbox/catView';
 import { buildMap, type MapView } from '@/render/sandbox/mapBuilder';
-import { stepPlayer } from '@/render/sandbox/sandboxRules';
 import { hudFrame, setHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useProgressStore } from '@/store/progress';

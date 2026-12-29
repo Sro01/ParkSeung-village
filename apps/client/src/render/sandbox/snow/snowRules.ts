@@ -1,3 +1,4 @@
+import { PLAYER_RADIUS, wrapAngle } from '@psv/game-core';
 import {
   SNOWBALL_MAX,
   SNOWBALL_REFILL_MS,
@@ -5,7 +6,6 @@ import {
   type Snowman,
   type Vec2,
 } from '@psv/shared';
-import { PLAYER_RADIUS, wrapAngle } from '../sandboxRules';
 
 // 서버의 토큰 버킷보다 살짝 늦게 채워, 화면에서 던졌는데 서버가 버리는 일이 없게 한다
 export const REFILL_MS = SNOWBALL_REFILL_MS + 50;

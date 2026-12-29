@@ -1,4 +1,4 @@
-import { roastAfter, treatInReach, type TreatSpots } from '@psv/game-core';
+import { roastAfter, treatInReach, wrapAngle, type TreatSpots } from '@psv/game-core';
 import {
   CHANNEL_CAPACITY,
   COCOA_SIPS,
@@ -22,7 +22,6 @@ import { crunch, fireCrackle, sip } from '@/audio/audio';
 import type { PlayerView, RoomHandle } from '@/net/room';
 import type { ResidentView } from '../avatars';
 import { disposeObject } from '../../dispose';
-import { wrapAngle } from '../sandboxRules';
 import { createHoldingArm, type HoldingArm, type HoldPose } from './holdingArm';
 import { roastColor, roastFlame, roastPuff, roastSmoke } from './roastLook';
 import {

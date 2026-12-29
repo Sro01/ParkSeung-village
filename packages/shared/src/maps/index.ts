@@ -6,6 +6,7 @@ import type { MapDef } from './types';
 import { XMAS_MAP } from './xmas';
 
 export * from './types';
+export * from './clone';
 export { cellOf, groundHeight, isWalkable, surfaceAt } from './grid';
 export { MYROOM_DOORWAY } from './myroom';
 

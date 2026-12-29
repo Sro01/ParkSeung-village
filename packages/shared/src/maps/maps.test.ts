@@ -188,6 +188,22 @@ describe('박승마을', () => {
     );
   });
 
+  test('멀티 게임 아치 자리는 광장의 빈 통행 칸이고 버튼 거리가 다른 입구·포털·집과 겹치지 않는다', () => {
+    const at = map.cloneGate?.at;
+    if (!at) throw new Error('게임 아치 자리가 없다');
+    expect(isWalkable(map, at)).toBe(true);
+    expect(surfaceAt(map, at)).toBe('plaza');
+    const others = [
+      ...map.minigameEntrances.map((e) => ({ at: e.at, r: ENTRANCE_RADIUS })),
+      ...map.portals.map((p) => ({ at: p.at, r: p.radius ?? PORTAL_RADIUS })),
+      ...map.houses.map((h) => ({ at: h.door, r: HOUSE_RADIUS })),
+    ];
+    for (const o of others)
+      expect(distance(at, o.at)).toBeGreaterThanOrEqual(ENTRANCE_RADIUS + o.r);
+    for (const o of [...map.decorationSlots, ...Object.values(map.catSpots)])
+      expect(distance(at, o)).toBeGreaterThanOrEqual(4);
+  });
+
   test('입구 아치 소품이 입구 좌표·순서와 같다', () => {
     const gates = map.props.filter((p) => p.kind === 'minigame_gate');
     expect(gates.map((g) => g.at)).toEqual(map.minigameEntrances.map((e) => e.at));

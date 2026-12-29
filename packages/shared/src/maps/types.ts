@@ -391,14 +391,32 @@ export interface HouseDef {
 /** 포털로 가는 맵. 마이룸은 박승마을의 집 문으로만 들어간다 */
 export type PortalMap = Exclude<MapId, 'myroom'>;
 
-export interface MapDef {
-  id: MapId;
+/** 걸을 수 있는 곳을 재는 데 필요한 칸 */
+export interface WalkGrid {
   widthCells: number;
   depthCells: number;
   cellSize: number;
   /** 행(z)마다 '#'=막힘 '.'=통행, 길이 widthCells. blocked[cz][cx] */
   blocked: readonly string[];
+}
+
+/** 걷고 그리는 데 필요한 칸. 마을 맵(MapDef)과 게임 맵(CloneMapDef)이 함께 갖는다 */
+export interface MapScenery extends WalkGrid {
   heightAt?: 'flat' | { stairs: Stairs };
+  props: readonly MapProp[];
+  surfaces: readonly Surface[];
+}
+
+/** 문·포털처럼 지나온 사람이 등지고 서는 자리 */
+export interface GateSpot {
+  /** 통행 칸 */
+  at: Vec2;
+  /** 등졌을 때 보는 쪽(맵 안쪽, 라디안) */
+  rotY: number;
+}
+
+export interface MapDef extends MapScenery {
+  id: MapId;
   spawn: Vec2;
   minigameEntrances: readonly { minigame: MinigameId; at: Vec2 }[];
   /** 씅질이가 하루를 보내는 이름 있는 자리 */
@@ -408,7 +426,6 @@ export interface MapDef {
   decorationSlots: readonly Vec2[];
   /** 하루 씅코인을 주는 씅질이 석상 자리. 없는 맵은 null */
   statue: Vec2 | null;
-  props: readonly MapProp[];
   /** 다른 맵으로 가는 자리(통행 칸). 열림 조건은 클라이언트·서버가 판단 */
   portals: readonly {
     to: PortalMap;
@@ -423,5 +440,6 @@ export interface MapDef {
   snow?: { warm: readonly { at: Vec2; radius: number }[] };
   /** 따뜻한 간식이 있는 맵만. fire = 마시멜로를 굽는 모닥불 가운데, cocoa = 핫초코를 받는 자리(통행 칸) */
   treats?: { fire: Vec2; cocoa: Vec2 };
-  surfaces: readonly Surface[];
+  /** 멀티 미니게임 "분신 씅질이" 입구 아치. 친구 마을에서만 열린다 */
+  cloneGate?: GateSpot;
 }

@@ -1,7 +1,7 @@
 import { isWalkable, MAPS, type MapDef, type MapId } from '@psv/shared';
 import { describe, expect, test } from 'vitest';
 import { findPath } from './pathfinding';
-import { isPortalArrival, portalArrival } from './portals';
+import { gateArrival, isPortalArrival, portalArrival } from './portals';
 import { SNOWMAN_KEEP_CLEAR_M } from './snowmen';
 
 const routes = Object.values(MAPS).flatMap((map) => map.portals.map((p) => ({ map, p })));
@@ -34,6 +34,16 @@ describe.each(routes.map((r) => [`${r.p.to} → ${r.map.id}`, r] as const))('%s'
   test('막히지 않은 자리를 스무 번 안에 찾는다', () => {
     for (let i = 0; i < 50; i++) expect(portalArrival(map, p.to, Math.random)).not.toBeNull();
   });
+});
+
+test('게임에서 돌아오면 게임 아치를 등지고 선다', () => {
+  const map = MAPS.parkseung;
+  const gate = map.cloneGate!;
+  for (let i = 0; i < 50; i++) {
+    const s = gateArrival(map, gate, Math.random);
+    expect(s).not.toBeNull();
+    if (s) expect(isPortalArrival(map, s)).toBe(true);
+  }
 });
 
 test('짝이 되는 포털이 없거나 앞이 모두 막혔으면 null', () => {

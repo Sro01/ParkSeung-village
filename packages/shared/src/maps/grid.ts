@@ -1,7 +1,7 @@
 import { PROP_FOOTPRINTS } from './types';
-import type { MapDef, MapProp, SurfaceKind, Vec2 } from './types';
+import type { MapDef, MapProp, SurfaceKind, Vec2, WalkGrid } from './types';
 
-type GridSize = Pick<MapDef, 'widthCells' | 'depthCells' | 'cellSize'>;
+type GridSize = Omit<WalkGrid, 'blocked'>;
 
 export interface Rect {
   min: Vec2;
@@ -14,7 +14,7 @@ export function cellOf(map: Pick<MapDef, 'cellSize'>, p: Vec2): { cx: number; cz
   return { cx: Math.floor(p.x / map.cellSize), cz: Math.floor(p.z / map.cellSize) };
 }
 
-export function isWalkable(map: MapDef, p: Vec2): boolean {
+export function isWalkable(map: Pick<WalkGrid, 'blocked' | 'cellSize'>, p: Vec2): boolean {
   const { cx, cz } = cellOf(map, p);
   return map.blocked[cz]?.[cx] === '.';
 }
@@ -28,7 +28,7 @@ export function surfaceAt(map: Pick<MapDef, 'surfaces'>, at: Vec2): SurfaceKind 
 }
 
 /** 지면 높이(m). 계단 축(from→to)에 투영해 0~topY로 보간하므로 윗단 전체가 topY, 아래 평지가 0이다. */
-export function groundHeight(map: MapDef, p: Vec2): number {
+export function groundHeight(map: Pick<MapDef, 'heightAt'>, p: Vec2): number {
   if (map.heightAt === undefined || map.heightAt === 'flat') return 0;
   const { from, to, topY } = map.heightAt.stairs;
   const ax = to.x - from.x;

@@ -87,6 +87,8 @@ export const joinOptionsSchema = z.object({
   fromHome: homeIdSchema.optional().catch(undefined),
   /** 방금 떠나온 맵. 도착한 맵에 그리로 가는 포털이 있으면 그 앞에서 시작한다. 틀린 값은 입장을 막지 않고 버린다 */
   fromMap: z.enum(MAP_IDS).optional().catch(undefined),
+  /** 방금 "분신 씅질이"에서 돌아왔다. 박승마을의 게임 아치 앞에서 시작한다. 틀린 값은 입장을 막지 않고 버린다 */
+  fromClone: z.boolean().optional().catch(undefined),
   playerId: playerIdSchema,
   nickname: z.string().max(64),
   gender: z.enum(GENDERS),

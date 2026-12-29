@@ -1,9 +1,8 @@
-import { applyAffinity, findPath, isPlausibleScore } from '@psv/game-core';
+import { applyAffinity, canStand, findPath, isPlausibleScore } from '@psv/game-core';
 import { MAPS, createProgress, type Vec2 } from '@psv/shared';
 import { Group, Scene, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActionStream, type ActionStream } from '@/input/actions';
-import { canStand } from '@/render/sandbox/sandboxRules';
 import { useMinigameHud } from '@/store/hud';
 import { usePrefsStore } from '@/store/prefs';
 import { useProgressStore } from '@/store/progress';

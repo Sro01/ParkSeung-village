@@ -1,5 +1,5 @@
 import { cellOf, isWalkable } from '@psv/shared';
-import type { MapDef, Vec2 } from '@psv/shared';
+import type { Vec2, WalkGrid } from '@psv/shared';
 
 const DIRS: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -15,16 +15,16 @@ const DIRS: readonly (readonly [number, number])[] = [
 const CLEARANCE = 0.2;
 const EPS = 1e-9;
 
-function open(map: MapDef, cx: number, cz: number): boolean {
+function open(map: WalkGrid, cx: number, cz: number): boolean {
   return map.blocked[cz]?.[cx] === '.';
 }
 
-function center(map: MapDef, cx: number, cz: number): Vec2 {
+function center(map: WalkGrid, cx: number, cz: number): Vec2 {
   return { x: (cx + 0.5) * map.cellSize, z: (cz + 0.5) * map.cellSize };
 }
 
 /** 선분이 지나는 칸을 모두 훑는다(정확히 모서리를 지나면 양옆 칸도 통행 가능해야 한다). */
-export function rayClear(map: MapDef, ax: number, az: number, bx: number, bz: number): boolean {
+export function rayClear(map: WalkGrid, ax: number, az: number, bx: number, bz: number): boolean {
   const s = map.cellSize;
   let cx = Math.floor(ax / s);
   let cz = Math.floor(az / s);
@@ -63,7 +63,7 @@ export function rayClear(map: MapDef, ax: number, az: number, bx: number, bz: nu
 }
 
 /** a→b 직선과 좌우로 조금 띄운 두 직선이 모두 통행 칸만 지나면 true */
-export function segmentClear(map: MapDef, a: Vec2, b: Vec2): boolean {
+export function segmentClear(map: WalkGrid, a: Vec2, b: Vec2): boolean {
   if (!rayClear(map, a.x, a.z, b.x, b.z)) return false;
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   if (len < EPS) return true;
@@ -76,7 +76,7 @@ export function segmentClear(map: MapDef, a: Vec2, b: Vec2): boolean {
 }
 
 /** p가 통행 칸이면 그대로, 아니면 maxCells 안에서 가장 가까운 통행 칸의 중심. 없으면 null */
-export function nearestWalkable(map: MapDef, p: Vec2, maxCells = 8): Vec2 | null {
+export function nearestWalkable(map: WalkGrid, p: Vec2, maxCells = 8): Vec2 | null {
   if (isWalkable(map, p)) return { x: p.x, z: p.z };
   const { cx, cz } = cellOf(map, p);
   let best: Vec2 | null = null;
@@ -146,7 +146,7 @@ class MinHeap {
 }
 
 /** 8방향 격자 A*. 출발점 빼고 to로 끝나는 점 목록, 막힌 끝점·길 없음이면 null. */
-export function findPath(map: MapDef, from: Vec2, to: Vec2): Vec2[] | null {
+export function findPath(map: WalkGrid, from: Vec2, to: Vec2): Vec2[] | null {
   if (!isWalkable(map, from) || !isWalkable(map, to)) return null;
   const s = cellOf(map, from);
   const e = cellOf(map, to);
@@ -206,7 +206,7 @@ export function findPath(map: MapDef, from: Vec2, to: Vec2): Vec2[] | null {
   return simplify(map, from, cells);
 }
 
-function simplify(map: MapDef, from: Vec2, pts: readonly Vec2[]): Vec2[] {
+function simplify(map: WalkGrid, from: Vec2, pts: readonly Vec2[]): Vec2[] {
   const out: Vec2[] = [];
   let anchor = from;
   let i = 0;

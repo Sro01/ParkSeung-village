@@ -77,7 +77,8 @@ export interface CatView {
   spot?: string;
 }
 
-interface MapLike<V> {
+/** SDK가 만든 스키마 맵에서 읽는 것만 */
+export interface MapLike<V> {
   get(key: string): V | undefined;
   forEach(cb: (value: V, key: string) => void): void;
   readonly size: number;

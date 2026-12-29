@@ -1,11 +1,13 @@
 import {
   bumpGlide,
+  canStand,
   createGlide,
   createHomeMaps,
   guestSpotByKey,
   homeSeats,
   isPortalArrival,
   mapSeats,
+  moveBody,
   onIce,
   perchHeight,
   seatByKey,
@@ -14,7 +16,9 @@ import {
   stepGlide,
   stopGlide,
   treatNear,
+  turnToward,
   walkSpeed,
+  wrapAngle,
   type GuestSpot,
 } from '@psv/game-core';
 import {
@@ -88,7 +92,6 @@ import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './r
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
-  canStand,
   catInReach,
   createCatPresence,
   entranceNear,
@@ -101,9 +104,6 @@ import {
   sameFloats,
   sameStatus,
   statueNear,
-  moveBody,
-  turnToward,
-  wrapAngle,
   yawToward,
   wailIntervalMs,
   type FloatSpot,

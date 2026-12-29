@@ -10,6 +10,16 @@ export type RoomKind = (typeof ROOM_KINDS)[number];
 export const MINIGAME_IDS = ['flee366', 'patChallenge', 'findSeungjil'] as const;
 export type MinigameId = (typeof MINIGAME_IDS)[number];
 
+/** 멀티 미니게임 "분신 씅질이". 싱글 실행기·점수 접수(`MINIGAME_IDS`)와는 따로 둔다 */
+export const CLONE_GAME_ID = 'cloneSeungjil';
+/** 랭킹이 있는 게임 전부 */
+export const RANKED_GAME_IDS = [...MINIGAME_IDS, CLONE_GAME_ID] as const;
+export type RankedGameId = (typeof RANKED_GAME_IDS)[number];
+
+/** "분신 씅질이" 전용 맵. 마을 방으로 들어갈 수 없게 `MAP_IDS`와 따로 둔다 */
+export const CLONE_MAP_IDS = ['clonePlaza', 'cloneLiving'] as const;
+export type CloneMapId = (typeof CLONE_MAP_IDS)[number];
+
 export const CAT_MOODS = ['good', 'normal', 'grumpy'] as const;
 export type CatMood = (typeof CAT_MOODS)[number];
 

@@ -23,4 +23,6 @@ export * from './treats';
 export * from './snowFight';
 export * from './snowmen';
 export { findPath } from './pathfinding';
+export * from './walk';
 export * from './cat/brain';
+export * from './clone';
