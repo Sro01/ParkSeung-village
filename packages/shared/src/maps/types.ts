@@ -94,8 +94,40 @@ export const XMAS_PROP_KINDS = [
 ] as const;
 export type XmasPropKind = (typeof XMAS_PROP_KINDS)[number];
 
+/** "분신 씅질이" 전용 맵에만 있는 소품. 광장은 마을 소품(나무·벤치·울타리 등)도 함께 쓴다 */
+export const CLONE_PROP_KINDS = [
+  'clone_bowl',
+  'clone_statue',
+  'clone_stall',
+  'clone_rack',
+  'clone_crates',
+  'clone_balloons',
+  'clone_picnic',
+  'clone_wall',
+  'clone_wall_window',
+  'clone_wall_door',
+  'clone_wall_photo',
+  'clone_table',
+  'clone_sofa',
+  'clone_armchair',
+  'clone_tv',
+  'clone_bookshelf',
+  'clone_shelf',
+  'clone_bed',
+  'clone_cattower',
+  'clone_plant',
+  'clone_floorlamp',
+  'clone_cushion',
+  'clone_box',
+  'clone_books',
+  'clone_yarn',
+  'clone_mug',
+  'clone_slipper',
+] as const;
+export type ClonePropKind = (typeof CLONE_PROP_KINDS)[number];
+
 /** 3D 소품 glb의 노드 이름과 1:1. */
-export type PropKind = ParkseungPropKind | Dong101PropKind | XmasPropKind;
+export type PropKind = ParkseungPropKind | Dong101PropKind | XmasPropKind | ClonePropKind;
 
 /**
  * 소품 크기(m). w는 모델 로컬 X(좌우), d는 로컬 Z(앞뒤), h는 높이. 원점은 바닥 중앙(맵에서 y = groundHeight(map, at)), 앞면은 로컬 +Z.
@@ -307,6 +339,57 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
   snow_pine_m: { w: 2, d: 2, h: 5, walkable: false, label: '눈 덮인 침엽수(중간)' },
   snow_pine_s: { w: 1, d: 1, h: 2.6, walkable: false, label: '눈 덮인 침엽수(작은 것)' },
   snow_pine_lit: { w: 2, d: 2, h: 5, walkable: false, label: '전구를 감은 침엽수' },
+  clone_bowl: {
+    w: 1,
+    d: 1,
+    h: 0.6,
+    walkable: true,
+    label: '북어 그릇(황금 북어 + 바닥 고리 + 위에 뜬 북어 표시). 길을 막지 않는다',
+  },
+  clone_statue: {
+    w: 4,
+    d: 4,
+    h: 5.6,
+    walkable: false,
+    label: '광장 가운데 분수대 위의 금빛 이장님 석상',
+  },
+  clone_stall: { w: 6, d: 2, h: 3.8, walkable: false, label: '북어 가게(줄무늬 천막 가판대)' },
+  clone_rack: { w: 4, d: 1, h: 2.6, walkable: false, label: '북어 덕장(틀에 널어 말리는 북어)' },
+  clone_crates: { w: 2, d: 2, h: 1.6, walkable: false, label: '북어 궤짝 더미' },
+  clone_balloons: { w: 1, d: 1, h: 4.2, walkable: false, label: '풍선 다발' },
+  clone_picnic: { w: 4, d: 4, h: 0.1, walkable: true, label: '돗자리(밟고 지나감)' },
+  clone_wall: {
+    w: 5,
+    d: 1,
+    h: 9,
+    walkable: false,
+    label: '거실 벽 한 칸. 안쪽(+Z)에서만 보이는 한 겹이라 밖으로 나간 카메라를 가리지 않는다',
+  },
+  clone_wall_window: { w: 5, d: 1, h: 9, walkable: false, label: '거실 벽: 창문' },
+  clone_wall_door: { w: 5, d: 1, h: 9, walkable: false, label: '거실 벽: 문' },
+  clone_wall_photo: { w: 5, d: 1, h: 9, walkable: false, label: '거실 벽: 씅질이 액자' },
+  clone_table: {
+    w: 8,
+    d: 6,
+    h: 3,
+    walkable: true,
+    label: '유리 탁자(속이 비친다). 밑으로 지나다니고, 네 다리 칸은 맵이 따로 막는다',
+  },
+  clone_sofa: { w: 12, d: 4, h: 4.2, walkable: false, label: '집채만 한 소파' },
+  clone_armchair: { w: 4, d: 4, h: 3.6, walkable: false, label: '1인 소파' },
+  clone_tv: { w: 10, d: 2, h: 7, walkable: false, label: 'TV장과 텔레비전' },
+  clone_bookshelf: { w: 6, d: 2, h: 7.5, walkable: false, label: '책장' },
+  clone_shelf: { w: 6, d: 1, h: 3.4, walkable: false, label: '낮은 칸막이 선반' },
+  clone_bed: { w: 6, d: 6, h: 3.4, walkable: false, label: '침대(머리판이 로컬 -Z)' },
+  clone_cattower: { w: 3, d: 3, h: 7, walkable: false, label: '캣타워' },
+  clone_plant: { w: 2, d: 2, h: 4.8, walkable: false, label: '큰 화분' },
+  clone_floorlamp: { w: 1, d: 1, h: 7, walkable: false, label: '키 큰 스탠드' },
+  clone_cushion: { w: 3, d: 3, h: 1, walkable: false, label: '큰 방석' },
+  clone_box: { w: 3, d: 3, h: 2.2, walkable: false, label: '닫힌 택배 상자(속에 못 들어감)' },
+  clone_books: { w: 2, d: 2, h: 1.5, walkable: false, label: '쌓인 책' },
+  clone_yarn: { w: 2, d: 2, h: 2, walkable: false, label: '큰 털실 뭉치' },
+  clone_mug: { w: 2, d: 2, h: 2.2, walkable: false, label: '큰 머그컵' },
+  clone_slipper: { w: 3, d: 3, h: 0.9, walkable: false, label: '슬리퍼 한 켤레' },
 };
 
 export interface PropSeat {
@@ -361,6 +444,8 @@ export const SURFACE_KINDS = [
   'snow',
   'snowPath',
   'ice',
+  'wood',
+  'rug',
 ] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 

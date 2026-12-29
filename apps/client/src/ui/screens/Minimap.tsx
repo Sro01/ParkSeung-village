@@ -24,6 +24,8 @@ const SURFACE_COLORS: Record<SurfaceKind, string> = {
   snow: '#2c3b5e',
   snowPath: '#7d6d58',
   ice: '#3f7396',
+  wood: '#b99a6c',
+  rug: '#c08d7e',
 };
 const BASE_COLOR = '#5f9a63';
 const BLOCKED_COLOR = 'rgba(18, 22, 36, 0.55)';

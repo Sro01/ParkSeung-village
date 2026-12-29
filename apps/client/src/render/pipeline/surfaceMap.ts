@@ -14,6 +14,8 @@ export const KIND_INDEX: Readonly<Record<SurfaceKind, number>> = {
   snow: 9,
   snowPath: 10,
   ice: 11,
+  wood: 12,
+  rug: 13,
 };
 
 export interface SurfaceRect {

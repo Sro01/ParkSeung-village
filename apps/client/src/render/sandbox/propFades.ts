@@ -74,10 +74,48 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   snow_wall_low: false,
   fort_flag_red: false,
   fort_flag_green: false,
+  clone_statue: true,
+  clone_stall: true,
+  clone_rack: true,
+  clone_crates: true,
+  clone_balloons: true,
+  // 벽은 안쪽에서만 보이는 한 겹이지만, 키가 큰 것은 모두 옅어진다는 약속을 따른다
+  clone_wall: true,
+  clone_wall_window: true,
+  clone_wall_door: true,
+  clone_wall_photo: true,
+  clone_table: true,
+  clone_sofa: true,
+  clone_armchair: true,
+  clone_tv: true,
+  clone_bookshelf: true,
+  clone_shelf: true,
+  clone_bed: true,
+  clone_cattower: true,
+  clone_plant: true,
+  clone_floorlamp: true,
+  clone_box: true,
+  clone_books: true,
+  clone_yarn: true,
+  clone_mug: true,
+  clone_bowl: false,
+  clone_picnic: false,
+  clone_cushion: false,
+  clone_slipper: false,
 };
 
 /** 밑으로 지나다니는 문. 몸을 안 가려도 가로대가 머리 위 화면을 덮으면 옅어진다 */
 export const OVERHEAD: ReadonlySet<PropKind> = new Set(['gate_arch', 'xmas_arch']);
 
 /** 카메라가 바짝 붙으면 아예 안 보이는 것. 입장 자리의 카메라 바로 앞이라 옅어도 가로대가 화면을 가로지르는 띠로 남는다 */
-export const VANISH_NEAR: ReadonlySet<PropKind> = new Set(['gate_arch']);
+export const VANISH_NEAR: ReadonlySet<PropKind> = new Set([
+  'gate_arch',
+  // 게임 맵의 덩치 큰 소품: 옅게만 남으면 화면 전체가 뿌옇게 덮여 씅질이가 흐려진다
+  'clone_stall',
+  'clone_rack',
+  'clone_shelf',
+  'clone_sofa',
+  'clone_armchair',
+  'clone_bed',
+  'clone_bookshelf',
+]);

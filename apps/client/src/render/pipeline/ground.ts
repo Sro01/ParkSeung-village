@@ -36,6 +36,8 @@ export const SURFACE_COLORS: Readonly<Record<SurfaceKind, string>> = {
   snow: '#eef4fd',
   snowPath: '#cdd9ea',
   ice: '#a9d4f0',
+  wood: '#e8c795',
+  rug: '#f4b9a8',
 };
 
 const VERTEX = /* glsl */ `
@@ -166,6 +168,21 @@ void main() {
     base = snowy( base, macro, mid, grain );
   } else if ( kind == ${K('snowPath')} ) {
     base *= 0.90 + 0.10 * smoothstep( 0.35, 0.6, mid ) + 0.08 * grain;
+  } else if ( kind == ${K('wood')} ) {
+    // 동서로 긴 널마루: 널마다 색이 조금씩 다르고 이음매가 엇갈린다
+    float row = floor( p.y * 1.25 );
+    vec2 t = vec2( p.x * 0.25 + row * 0.37, p.y * 1.25 );
+    float tint = texture2D( psvNoise, ( floor( t ) + 0.5 ) / 256.0 ).g;
+    base *= mix( vec3( 0.91, 0.88, 0.85 ), vec3( 1.06, 1.04, 1.01 ), tint );
+    base *= 1.0 - 0.18 * max( seam( t.x, 0.004 ), seam( t.y, 0.016 ) );
+    base *= 0.97 + 0.06 * grain;
+  } else if ( kind == ${K('rug')} ) {
+    base *= 0.93 + 0.14 * grain;
+    // 가장자리에서 일정한 거리에 두른 크림색 테와 가는 줄
+    float w = fwidth( border ) + 0.01;
+    float band = smoothstep( 0.35 - w, 0.35, border ) - smoothstep( 0.75, 0.75 + w, border );
+    float line = smoothstep( 1.05 - w, 1.05, border ) - smoothstep( 1.17, 1.17 + w, border );
+    base = mix( base, vec3( 1.0, 0.86, 0.66 ), max( band, line ) );
   } else if ( kind == ${K('ice')} ) {
     float vein = abs( macro - 0.5 ) + abs( mid - 0.5 ) * 0.35;
     base = mix( vec3( 0.92, 0.97, 1.0 ), base, smoothstep( 0.0, 0.05, vein ) );
