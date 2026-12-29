@@ -1684,6 +1684,35 @@ def clip_bite(t):
     return seq(t, [(0.0, stand), (0.28, wind), (0.42, snap), (0.62, snap), (1.0, stand)])
 
 
+def clip_punch(t):
+    """냥펀치: 윗몸을 세우며 오른앞발을 머리 위로 들었다가 앞으로 크게 내리친다."""
+    stand = clip_idle(0.0)
+
+    def rear(hips, paw, foot, twist, rest):
+        q = pose_stand()
+        q["hips_pos"] = V((0, 0.020, -0.012))
+        q["hips"] = V((hips, 0, 0))
+        q["spine"] = V((-4, 0, twist * 0.5))
+        q["chest"] = V((6, 0, twist))
+        q["neck"] = V((-hips * 0.4, 0, -twist * 0.8))
+        q["head"] = V((-hips * 0.4, 0, -twist * 0.6))
+        q["earL"] = q["earR"] = V((-22, 16, 0))
+        q["lidL"] = q["lidR"] = -0.5
+        q["FL"] = V(rest)
+        q["FL_foot"] = V((40, 0, 0))
+        q["FL_pole"] = V((0.3, 1, 0.2))
+        q["FR"] = V(paw)
+        q["FR_foot"] = V((foot, 0, 0))
+        q["FR_pole"] = V((-0.9, 0.6, -0.2))
+        tail_curl(q, (30, 4, -6, -14, -20))
+        return q
+
+    wind = rear(-30, (-0.150, -0.390, 0.630), -120, -14, (0.070, -0.320, 0.270))
+    strike = rear(-16, (0.000, -0.500, 0.310), -50, 16, (0.070, -0.290, 0.180))
+    through = rear(-8, (0.030, -0.420, 0.140), -10, 20, (0.070, -0.280, 0.120))
+    return seq(t, [(0.0, stand), (2 / 7, wind), (4 / 7, strike), (5 / 7, through), (1.0, stand)])
+
+
 # 이름: (함수, 길이 초, 시작·끝 기준). 기준 None = 반복 클립(처음과 끝이 같다),
 # "idle"·"sit" = 한 번 재생 클립(그 클립의 첫 자세로 시작해 끝난다)
 CLIPS = {
@@ -1713,6 +1742,7 @@ CLIPS = {
     "peek": (clip_peek, 5.0667, None),
     "lie": (clip_lie, 6.0, None),
     "curl": (clip_curl, 6.0, None),
+    "punch": (clip_punch, 0.4667, "idle"),
 }
 CLIP_STEP = 2  # 2프레임(1/15초)마다 키를 찍는다
 
@@ -2020,6 +2050,7 @@ POSE_SHOTS = {
     "peek": (0.10, (0, -0.05, 0.24), 0.95, 20, 25),
     "lie": (0.0, (0, -0.03, 0.20), 1.05, 20, 25),
     "curl": (0.5, (0, -0.03, 0.18), 1.05, 20, 25),
+    "punch": (0.29, (0, -0.10, 0.36), 1.25, 60, 8),
 }
 
 
