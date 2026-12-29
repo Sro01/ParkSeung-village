@@ -1,25 +1,8 @@
-import { CLONE_MAPS, CLONE_TUNING, type CloneInput } from '@psv/shared';
+import { CLONE_TUNING, type CloneInput } from '@psv/shared';
 import { describe, expect, test } from 'vitest';
 import { CLONE_STILL, cloneTicks, createCloneMotion, stepCloneMotion } from './motion';
+import { TEST_MAP as map } from './testMap';
 
-// 벽만 있는 격자에서 본다(맵의 소품이 바뀌어도 흔들리지 않게)
-const WIDTH = 40;
-const DEPTH = 30;
-const map = {
-  ...CLONE_MAPS.clonePlaza,
-  widthCells: WIDTH,
-  depthCells: DEPTH,
-  cellSize: 1,
-  blocked: Array.from({ length: DEPTH }, (_, z) =>
-    z === 0 || z === DEPTH - 1 ? '#'.repeat(WIDTH) : `#${'.'.repeat(WIDTH - 2)}#`,
-  ),
-  bowls: [
-    { x: 3.5, z: 3.5 },
-    { x: 36.5, z: 3.5 },
-    { x: 3.5, z: 26.5 },
-    { x: 36.5, z: 26.5 },
-  ],
-} as const;
 const { tickMs, move, punch, bugeo } = CLONE_TUNING;
 const MIDDLE = { x: 20, z: 15 };
 const press = (input: Partial<CloneInput>): CloneInput => ({ ...CLONE_STILL, ...input });
@@ -53,6 +36,55 @@ describe('걸음', () => {
     const { x, z } = m;
     stepCloneMotion(map, m, CLONE_STILL);
     expect(m).toMatchObject({ x, z, action: 'idle' });
+  });
+});
+
+describe('방향 눈금', () => {
+  const notch = (Math.PI * 2) / move.directions;
+  const push = (angle: number, strength = 1) =>
+    press({ x: Math.sin(angle) * strength, z: Math.cos(angle) * strength });
+  /** 틱마다 민 각도를 받아 걸은 자취 */
+  function walk(angles: readonly number[]) {
+    const m = createCloneMotion(MIDDLE, 0);
+    return angles.map((angle) => {
+      stepCloneMotion(map, m, push(angle));
+      return { x: m.x, z: m.z, ry: m.ry };
+    });
+  }
+
+  test('한 눈금이 안 되는 손떨림은 자취에 남지 않는다', () => {
+    const base = 10 * notch;
+    const shaky = [0, 0.9, -0.9, 0.4, -0.6, 0.95, 0].map((k) => base + k * notch);
+    expect(walk(shaky)).toEqual(walk(shaky.map(() => base)));
+  });
+
+  test('한 번에 꺾든 엄지로 끌어 꺾든 자취가 같다', () => {
+    const turn = 24 * notch;
+    const rest = Array<number>(12).fill(turn);
+    const instant = walk([0, 0, turn, turn, ...rest]);
+    for (const [first, second] of [
+      [0.3, 0.8],
+      [0.5, 1],
+      [0.25, 0.7],
+    ] as const)
+      expect(walk([0, 0, turn * first, turn * second, ...rest])).toEqual(instant);
+  });
+
+  test('서 있다가는 바로 그쪽으로 걷고, 걷다가 뒤로 도는 데는 0.6초가 안 걸린다', () => {
+    const m = createCloneMotion(MIDDLE, 0);
+    stepCloneMotion(map, m, push(Math.PI / 2));
+    expect(m.x).toBeGreaterThan(MIDDLE.x);
+    expect(m.z).toBeCloseTo(MIDDLE.z);
+    let ticks = 0;
+    for (let { x } = m; m.x >= x || ticks === 0; ticks++) {
+      x = m.x;
+      stepCloneMotion(map, m, push(-Math.PI / 2));
+    }
+    while (Math.abs(Math.sin((m.dir ?? 0) * notch) + 1) > 0.01) {
+      stepCloneMotion(map, m, push(-Math.PI / 2));
+      ticks++;
+    }
+    expect(ticks * tickMs).toBeLessThan(600);
   });
 });
 

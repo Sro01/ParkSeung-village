@@ -135,16 +135,8 @@ export function createCloneMatch({ map, players: keys, random }: CloneMatchOptio
     ...createCloneMotion(spots[i]!, (random() * 2 - 1) * Math.PI),
   }));
 
-  // 자리는 이미 무작위라 앞에서부터 보며 서로 떨어진 것을 사람에게 준다. 없으면 가장 떨어진 것
-  const bodies: Cat[] = [];
-  const gap = (c: Cat) => Math.min(...bodies.map((b) => distance(b, c)));
-  while (bodies.length < keys.length) {
-    const free = cats.filter((c) => !bodies.includes(c));
-    bodies.push(
-      free.find((c) => gap(c) >= clones.spawn.playersApart) ??
-        free.reduce((a, b) => (gap(b) > gap(a) ? b : a)),
-    );
-  }
+  // 사람의 자리를 뽑은 뒤 한 번 더 섞어 목록의 순서에도 남지 않게 한다
+  const bodies = shuffle(cats, random).slice(0, keys.length);
   shuffle(cats, random);
 
   const players = keys.map((key, i): Player => {

@@ -1,12 +1,26 @@
 import { CLONE_TUNING, isWalkable } from '@psv/shared';
 import type { CloneAct, CloneInput, CloneMapDef, Vec2, WalkGrid } from '@psv/shared';
 import { findPath, nearestWalkable, segmentClear } from '../pathfinding';
-import { turnToward } from '../walk';
-import { CLONE_STILL, cloneBowlNear, cloneTicks, type CloneMotion } from './motion';
+import { wrapAngle } from '../walk';
+import {
+  CLONE_STILL,
+  cloneAngle,
+  cloneBowlNear,
+  cloneTicks,
+  cloneTurn,
+  type CloneMotion,
+} from './motion';
 import { cellMiddle, distance } from './nav';
 
 const { tickMs, move, bugeo, clones } = CLONE_TUNING;
 const STEP = (move.walkSpeed * tickMs) / 1000;
+// 방향이 눈금으로만 바뀌어 한 점에 정확히 닿지 못한다. 이 안에 들면 닿은 것이다
+const ARRIVE = STEP * 2;
+// 다음에 꺾는 동안 더 나가는 걸음 수. 여기까지 트여 있어야 벽에 비비지 않는다
+const TURN_ROOM = Math.ceil(move.directions / 2 / move.turnSteps);
+/** 벽을 피해 틀어 볼 눈금 수. 덜 트는 것부터 */
+const NUDGE = [0, 2, -2, 4, -4, 7, -7, 10, -10];
+const EIGHTH = Math.PI / 4;
 
 /** 분신들이 함께 보는 것 */
 export interface CloneWorld {
@@ -31,6 +45,8 @@ interface Trip {
   path: Vec2[];
   /** 그릇에서 이만큼 떨어진 곳에 선다 */
   stopAt: number;
+  /** 곧장 가지 않고 가끔 옆으로 꺾는다 */
+  stroll: boolean;
 }
 
 const angleTo = (from: Vec2, to: Vec2) => Math.atan2(to.x - from.x, to.z - from.z);
@@ -39,8 +55,11 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
   const { map, nav, cats } = world;
   const between = ([min, max]: readonly [number, number]) => min + random() * (max - min);
   const ticksIn = (ms: readonly [number, number]) => cloneTicks(between(ms));
-  /** 방향을 바꿀 때 손이 따라가는 빠르기. 1이면 키보드처럼 한 번에 꺾는다 */
-  const hand = between(clones.hand);
+  /** 키보드로 걷는 사람처럼 45도 단위로만 꺾는다 */
+  const keys = random() < clones.keysShare;
+  /** 손이 얼마나 흔들리는지. 0이면 꺾을 때 말고는 똑바로 간다 */
+  const loose = keys ? 0 : random() ** 2;
+  const snap = (turn: number) => (keys ? Math.round(turn / EIGHTH) * EIGHTH : turn);
 
   // 멈춰 있을 때: settle만큼 섰다가 act를 누르고 hold만큼 머문다. 멈추자마자 누르면 사람 손이 아니다
   let walking = false;
@@ -48,13 +67,13 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
   let act: CloneAct | null = null;
   let hold = ticksIn([0, clones.rest.stand.ms[1]]);
 
-  // 걸을 때: heading으로 가되 가끔 aim을 새로 잡고, 실제로 미는 방향(steer)은 aim을 따라간다
+  // 걸을 때: heading으로 가되 가끔 aim을 새로 잡고, 실제로 미는 방향(steer)을 dragLeft 틱에 걸쳐 aim까지 옮긴다
   let trip: Trip | null = null;
   let walkLeft = 0;
   let turnLeft = 0;
   let aimLeft = 0;
-  let sway = 0;
-  let heading = 0;
+  let dragLeft = 1;
+  let heading = random() * Math.PI * 2;
   let aim = 0;
   let steer: number | null = null;
   let last: Vec2 | null = null;
@@ -87,28 +106,42 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     return best;
   }
 
+  /** angle 쪽으로 drag 틱에 걸쳐 돌며 ticks만큼 걸어도 벽에서 떨어져 있는지. 도는 동안 밀려나는 것까지 미리 걸어 본다 */
+  function clear(self: Readonly<CloneMotion>, angle: number, ticks: number, drag = 1): boolean {
+    const at = { x: self.x, z: self.z };
+    let { dir } = self;
+    let hand = steer ?? angle;
+    for (let t = 0; t < ticks; t++) {
+      hand += wrapAngle(angle - hand) / Math.max(1, drag - t);
+      dir = cloneTurn(dir, hand);
+      at.x += Math.sin(cloneAngle(dir)) * STEP;
+      at.z += Math.cos(cloneAngle(dir)) * STEP;
+      if (!isWalkable(nav, at)) return false;
+    }
+    return true;
+  }
+
   /** 앞이 트인 방향 몇 개 중 덜 붐비는 쪽. 어디로도 못 가면 null */
-  function pickHeading(self: Vec2, around: number, spread: number): number | null {
+  function pickHeading(self: Readonly<CloneMotion>, around: number, spread: number): number | null {
     const far = clones.lookAhead;
     let best: number | null = null;
     let bestRoom = -1;
     for (let i = 0, open = 0; i < 8 && open < 3; i++) {
-      const angle = around + (random() * 2 - 1) * spread;
-      const end = ahead(self, angle, far);
-      if (!segmentClear(nav, self, end)) continue;
+      const angle = around + snap((random() * 2 - 1) * spread);
+      if (!clear(self, angle, far / STEP)) continue;
       open++;
-      const room = nearestCat(self, end);
+      const room = nearestCat(self, ahead(self, angle, far));
       if (room <= bestRoom) continue;
       best = angle;
       bestRoom = room;
     }
     if (best !== null) return best;
     // 좁은 곳: 둘레를 고르게 훑고, 그래도 없으면 더 짧게 본다
-    const from = random() * Math.PI * 2;
+    const from = around + snap(random() * Math.PI * 2);
     for (const dist of [far / 2, far / 4, far / 6])
       for (let i = 0; i < 16; i++) {
         const angle = from + (i * Math.PI) / 8;
-        if (segmentClear(nav, self, ahead(self, angle, dist))) return angle;
+        if (clear(self, angle, dist / STEP)) return angle;
       }
     return null;
   }
@@ -117,17 +150,29 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
   function planTrip(self: Vec2): Trip | null {
     const here = cloneBowlNear(map, self);
     const open = map.bowls.flatMap((b, i) =>
-      i !== here && cats.filter((c) => distance(c, b) < 2).length < 2 ? [i] : [],
+      i !== here &&
+      cats.filter((c) => distance(c, b) < clones.crowdRadius).length < clones.bowlCrowd
+        ? [i]
+        : [],
     );
     const bowl = open[Math.floor(random() * open.length)];
     const at = bowl === undefined ? undefined : map.bowls[bowl];
     if (bowl === undefined || !at || !world.takePath()) return null;
-    const goal = nearestWalkable(
-      nav,
-      ahead(at, random() * Math.PI * 2, random() * 0.6 * bugeo.reach),
+    // 그릇 둘레의 몇 자리 중 가장 비어 있는 쪽
+    const spots = Array.from({ length: 3 }, () =>
+      ahead(at, random() * Math.PI * 2, random() * clones.bowlScatter * bugeo.reach),
     );
+    const spot = spots.reduce((a, b) => (nearestCat(self, b) > nearestCat(self, a) ? b : a));
+    const goal = nearestWalkable(nav, spot);
     const path = goal && findPath(nav, self, goal);
-    return path && { bowl, path, stopAt: (0.2 + random() * 0.75) * bugeo.reach };
+    return (
+      path && {
+        bowl,
+        path,
+        stopAt: between(clones.bowlStop) * bugeo.reach,
+        stroll: random() < clones.strollChance,
+      }
+    );
   }
 
   function startWalk(self: Vec2): void {
@@ -137,22 +182,26 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     aimLeft = 0;
     walkLeft = ticksIn(clones.walkMs);
     turnLeft = 0;
-    sway = clones.wobble * random();
-    heading = random() * Math.PI * 2;
     trip = random() < clones.bowlChance ? planTrip(self) : null;
   }
 
+  /** 트여 있으면 가끔은 다음에 겨눌 때까지 천천히 끌어 돈다 */
+  function drag(self: Readonly<CloneMotion>): void {
+    const ticks = 1 + Math.floor(random() * aimLeft);
+    if (random() < clones.dragChance * loose && clear(self, aim, aimLeft + TURN_ROOM, ticks))
+      dragLeft = ticks;
+  }
+
   /** 다음에 다시 겨눌 때까지 밀 방향을 정한다 */
-  function takeAim(self: Vec2): void {
+  function takeAim(self: Readonly<CloneMotion>): void {
+    dragLeft = keys ? 1 : 1 + Math.floor(random() * clones.flickTicks);
     aimLeft = Math.max(1, ticksIn(clones.reaimMs));
-    const off = (random() * 2 - 1) * sway;
+    const off = (random() * 2 - 1) * clones.wobble * loose;
     const toward = (to: Vec2) => {
       aimLeft = Math.min(aimLeft, Math.max(1, Math.floor(distance(self, to) / STEP)));
       return angleTo(self, to);
     };
-    // 다음에 꺾는 동안 더 나가는 몇 걸음까지 트여 있어야 한다
-    const free = (angle: number) =>
-      segmentClear(nav, self, ahead(self, angle, (aimLeft + 3) * STEP));
+    const free = (angle: number) => clear(self, angle, aimLeft + TURN_ROOM, dragLeft);
 
     if (!isWalkable(nav, self)) {
       aim = toward(nearestWalkable(nav, self) ?? self);
@@ -160,14 +209,48 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     }
     if (trip) {
       const { path } = trip;
-      while (path[1] && (distance(self, path[0]!) < STEP || segmentClear(nav, self, path[1])))
+      while (path[1] && (distance(self, path[0]!) < ARRIVE || segmentClear(nav, self, path[1])))
         path.shift();
-      const straight = toward(path[0]!);
-      aim = free(straight + off) ? straight + off : straight;
+      const next = path[0]!;
+      const from = steer ?? heading;
+      if (trip.stroll && turnLeft <= 0) {
+        // 돌아 나온 자리에서도 다음 점이 보일 때만 옆길로 샌다
+        turnLeft = Math.max(1, ticksIn(clones.turnMs));
+        const side = from + snap((random() * 2 - 1) * clones.turnAngle);
+        if (free(side) && segmentClear(nav, ahead(self, side, aimLeft * STEP), next)) {
+          heading = aim = side;
+          return;
+        }
+      }
+      const straight = toward(next);
+      const near = distance(self, next) < clones.lookAhead / 2;
+      if (
+        !near &&
+        steer !== null &&
+        Math.abs(wrapAngle(straight - aim)) < clones.tolerance &&
+        free(aim)
+      )
+        return;
+      const loosely = keys && !near ? from + snap(wrapAngle(straight - from)) : straight + off;
+      const eighths = keys && !near ? [0, EIGHTH, -EIGHTH, 2 * EIGHTH, -2 * EIGHTH] : [0];
+      const open = eighths.map((turn) => loosely + turn).find(free);
+      if (open !== undefined) {
+        heading = aim = open;
+        drag(self);
+        return;
+      }
+      // 벽 가까이나 모퉁이에서는 머뭇거리지 않고, 벽에서 떨어지는 쪽으로 조금씩 틀어 간다
+      dragLeft = 1;
+      aimLeft = Math.min(aimLeft, 3);
+      const nudgeFor = (room: number) =>
+        NUDGE.find((n) => clear(self, straight + cloneAngle(n), aimLeft + room));
+      const nudge = nudgeFor(TURN_ROOM) ?? nudgeFor(TURN_ROOM / 2) ?? nudgeFor(1);
+      heading = aim = straight + cloneAngle(nudge ?? 0);
       return;
     }
     if (turnLeft > 0 && free(heading + off)) {
       aim = heading + off;
+      drag(self);
       return;
     }
     // 걷기 시작할 때와 막혔을 때는 아무 쪽으로나, 걷는 중에는 가던 쪽에서 조금 꺾는다
@@ -176,21 +259,29 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     if (next === null) {
       // 칸 가장자리에 붙어 서면 어느 쪽도 좁아 보인다. 칸 가운데로 가서 다시 본다
       const middle = cellMiddle(nav, self);
-      if (distance(self, middle) < STEP) rest();
+      if (distance(self, middle) < ARRIVE) rest();
       else aim = toward(middle);
       return;
     }
     heading = aim = next;
     while (aimLeft > 1 && !free(aim)) aimLeft--;
     turnLeft = Math.max(1, ticksIn(clones.turnMs));
+    if (fresh) dragLeft = 1;
+    else drag(self);
   }
 
   /** 멈출 때가 됐으면 멈춘다 */
   function maybeStop(self: Vec2): void {
     if (trip) {
       const { bowl, path, stopAt } = trip;
-      const there = path.length === 1 && distance(self, path[0]!) < STEP;
+      const there = path.length === 1 && distance(self, path[0]!) < ARRIVE;
       if (!there && distance(self, map.bowls[bowl]!) > stopAt) return;
+      if (nearestCat(self, self) < clones.eatApart) {
+        if (!there) return;
+        trip = null;
+        turnLeft = 0;
+        return;
+      }
       if (cloneBowlNear(map, self) === bowl)
         stop('eat', cloneTicks(bugeo.eatMs) + ticksIn(clones.settleMs));
       else rest();
@@ -230,7 +321,8 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
       turnLeft--;
       if (aimLeft-- <= 0 || (!trip && turnLeft === 0)) takeAim(self);
       if (!walking) return CLONE_STILL;
-      steer = steer === null ? aim : turnToward(steer, aim, hand);
+      steer = steer === null ? aim : steer + wrapAngle(aim - steer) / dragLeft;
+      dragLeft = Math.max(1, dragLeft - 1);
       last = { x: self.x, z: self.z };
       return { x: Math.sin(steer), z: Math.cos(steer), run: false, act: null };
     },

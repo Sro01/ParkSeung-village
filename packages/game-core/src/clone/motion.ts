@@ -1,8 +1,9 @@
 import { CLONE_TUNING, type CloneCatView, type CloneInput, type CloneMapDef } from '@psv/shared';
 import type { Vec2 } from '@psv/shared';
-import { stepPlayer, turnToward } from '../walk';
+import { stepPlayer, turnToward, wrapAngle } from '../walk';
 
 const { tickMs, move, punch, bugeo } = CLONE_TUNING;
+const NOTCH = (Math.PI * 2) / move.directions;
 const TURN = 1 - Math.exp(-tickMs / move.turnTauMs);
 
 /** 시간(ms)을 틱 수로 */
@@ -21,10 +22,37 @@ export interface CloneMotion extends Omit<CloneCatView, 'id'> {
   willStun: boolean;
   /** 먹은 북어 수. 달리는 속도에만 쓰인다 */
   eaten: number;
+  /** 걷고 있는 방향의 눈금 번호. 걷지 않으면 null */
+  dir: number | null;
 }
 
 export function createCloneMotion(at: Vec2, ry: number): CloneMotion {
-  return { x: at.x, z: at.z, ry, action: 'idle', left: 0, punchWait: 0, willStun: false, eaten: 0 };
+  return {
+    x: at.x,
+    z: at.z,
+    ry,
+    action: 'idle',
+    left: 0,
+    punchWait: 0,
+    willStun: false,
+    eaten: 0,
+    dir: null,
+  };
+}
+
+/** 눈금 번호의 각(라디안) */
+export const cloneAngle = (dir: number): number => dir * NOTCH;
+
+/**
+ * 민 방향을 실제로 걷는 방향의 눈금으로. 공개되는 자취로 손버릇이 드러나지 않게 고운 모양을 버린다:
+ * 한 눈금이 안 되는 떨림은 따르지 않고, 크게 꺾을 때는 누구나 같은 빠르기로 돈다
+ */
+export function cloneTurn(from: number | null, want: number): number {
+  if (from === null) return Math.round(want / NOTCH);
+  const off = wrapAngle(want - from * NOTCH) / NOTCH;
+  // 꼭 한 눈금 차이가 계산 오차로 묻히지 않게
+  if (Math.abs(off) < 1 - 1e-6) return from;
+  return from + Math.sign(off) * Math.min(move.turnSteps, Math.round(Math.abs(off)));
 }
 
 /** 먹을 수 있는 거리 안의 그릇 번호. 없으면 null(그릇끼리는 멀리 떨어져 있다) */
@@ -45,6 +73,8 @@ export function stepCloneMotion(
   input: CloneInput,
 ): 'punch' | 'ate' | null {
   const m = motion;
+  const dirBefore = m.dir;
+  m.dir = null;
   if (m.punchWait > 0) m.punchWait--;
   switch (m.action) {
     case 'hiss':
@@ -71,13 +101,14 @@ export function stepCloneMotion(
     return 'punch';
   }
 
-  const len = Math.hypot(input.x, input.z);
-  if (len > 0) {
+  if (Math.hypot(input.x, input.z) > 0) {
     const runSpeed = input.run ? move.runSpeeds[m.eaten] : undefined;
     // 조이스틱을 민 세기는 버린다. 세기에 따라 빠르기가 다르면 사람만 티가 난다
-    const dir = { x: input.x / len, z: input.z / len };
+    m.dir = cloneTurn(dirBefore, Math.atan2(input.x, input.z));
+    const angle = cloneAngle(m.dir);
+    const dir = { x: Math.sin(angle), z: Math.cos(angle) };
     stepPlayer(map, m, dir, runSpeed ?? move.walkSpeed, tickMs, m);
-    m.ry = turnToward(m.ry, Math.atan2(dir.x, dir.z), TURN);
+    m.ry = turnToward(m.ry, angle, TURN);
     m.action = runSpeed === undefined ? 'walk' : 'run';
     return null;
   }
