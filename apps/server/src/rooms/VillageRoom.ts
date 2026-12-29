@@ -1,11 +1,4 @@
-import {
-  defineRoom,
-  Room,
-  ServerError,
-  type AuthContext,
-  type Client,
-  type Deferred,
-} from '@colyseus/core';
+import { defineRoom, Room, type AuthContext, type Client, type Deferred } from '@colyseus/core';
 import {
   AFFINITY_LEVELS,
   CHANNEL_CAPACITY,
@@ -19,23 +12,19 @@ import {
   HOME_CAPACITY,
   HOUSE_RADIUS,
   EVENT_MAP,
-  isNicknameAllowed,
   isWalkable,
   isXmasOpen,
   joinOptionsSchema,
   MAPS,
-  normalizeCode,
   outfitFitsGender,
   packSnow,
   PUBLIC_SEATED_MAX_MS,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_EVENT_ENDED,
   ROOM_CLOSE_REPLACED,
-  ROOM_JOIN_ERRORS,
   ROOM_LIGHT_ID,
   SNOWBALL_MAX,
   SNOWBALL_REFILL_MS,
-  VILLAGE_CODE_LENGTH,
   XMAS_ENDS_AT,
   type BodyPart,
   type Gender,
@@ -44,7 +33,6 @@ import {
   type MapId,
   type Outfit,
   type PlayerProgress,
-  type RoomJoinError,
   type RoomKind,
   type SeatPose,
   type ServerMessages,
@@ -57,6 +45,7 @@ import {
   createHomeMaps,
   createRng,
   findPath,
+  gateArrival,
   homeSeats,
   JUMP_MS,
   mapSeats,
@@ -81,19 +70,14 @@ import { getPlayerProgress } from '../db/players';
 import { saveVillageSnowmen, villageSnowmen } from '../db/snowmen';
 import { addVillageMember, getVillage, isVillageMember } from '../db/villages';
 import { homeIdOf } from '../homeId';
-import {
-  clientAddress,
-  CODE_GUESS_RULES,
-  KeyedLimiter,
-  PEER_ADDRESS_HEADER,
-  TokenBucket,
-  type RateRule,
-} from '../rateLimit';
+import { CODE_GUESS_RULES, KeyedLimiter, TokenBucket, type RateRule } from '../rateLimit';
+import { enterRoom, exitRoom, roomOf, type ResidentRoom } from './activeRooms';
 import { CAT_TICK_MS, CatController } from './catController';
 import { EventClock } from './eventClock';
 import { SnowController, type SnowmanStore } from './snowController';
 import { HouseResidentState, PlayerState, RoomState, snapToState } from './state';
 import { TreatController } from './treatController';
+import { checkResident, checkVillageCode, joinError, type CodeGuard } from './villageCode';
 
 // 클라이언트는 원격 주민을 100ms 버퍼로 보간한다. 15Hz면 버퍼 안에 패치가 늘 들어온다.
 export const PATCH_RATE_MS = 66;
@@ -165,6 +149,8 @@ export interface JoinAuth {
   fromHome?: string | undefined;
   /** 방금 떠나온 맵 */
   fromMap?: MapId | undefined;
+  /** 방금 "분신 씅질이"에서 돌아왔다 */
+  fromClone?: boolean | undefined;
 }
 
 /** 서버 메모리에만 두는 주민 정보. 키는 공개 id(세션 id). */
@@ -184,17 +170,6 @@ export interface Member {
 
 type VillageClient = Client<{ auth: JoinAuth }>;
 
-function joinError(kind: RoomJoinError): ServerError {
-  const e = ROOM_JOIN_ERRORS[kind];
-  return new ServerError(e.code, e.message);
-}
-
-/** 방 입장과 REST가 함께 쓰는 마을 코드 대입 막기 */
-export interface CodeGuard {
-  codeGuesses: KeyedLimiter;
-  trustProxy: boolean;
-}
-
 /** 이벤트 맵이 닫히는 시각(ms) */
 export interface EventPeriod {
   endsAt: number;
@@ -205,32 +180,20 @@ function authorize(
   options: unknown,
   guard: CodeGuard,
   event: EventPeriod,
-  address: string | undefined,
+  context: AuthContext,
 ): JoinAuth {
   const parsed = joinOptionsSchema.safeParse(options);
   if (!parsed.success) throw joinError('BAD_OPTIONS');
   const o = parsed.data;
-  const nickname = o.nickname.trim();
-  if (!isNicknameAllowed(nickname) || !outfitFitsGender(o.outfit, o.gender)) {
-    throw joinError('BAD_OPTIONS');
-  }
+  const nickname = checkResident(o);
   if (o.map === EVENT_MAP && !isXmasOpen(Date.now(), event.endsAt)) throw joinError('EVENT_ENDED');
   let code: string | null = null;
   let home: JoinAuth['home'] = null;
   if (o.map === 'myroom' && o.kind !== 'friend') throw joinError('BAD_OPTIONS');
   if (o.kind === 'friend') {
-    // 주소를 모르면(index.ts를 거치지 않은 연결) playerId로라도 센다
-    const key = address ?? `player:${o.playerId}`;
-    const now = Date.now();
-    if (guard.codeGuesses.blocked(key, now)) throw joinError('RATE_LIMITED');
-    code = normalizeCode(o.code ?? '', VILLAGE_CODE_LENGTH);
-    const village = code === null ? null : getVillage(db, code);
-    // 없는 코드로 새 마을을 몰래 만들지 않는다. 형식이 틀린 코드도 같은 "없는 마을"이다.
-    if (code === null || !village) {
-      guard.codeGuesses.take(key, now);
-      throw joinError('NO_VILLAGE');
-    }
-    if (o.map === 'dong101' && village.revealedAt === null) throw joinError('NOT_REVEALED');
+    const found = checkVillageCode(db, guard, context, o);
+    code = found.code;
+    if (o.map === 'dong101' && found.village.revealedAt === null) throw joinError('NOT_REVEALED');
     // 꽉 찬 방을 건너뛰고 같은 코드로 새 방을 만들면 마을이 둘로 갈라진다(씅질이 두 마리, 반전도 따로).
     if (o.map === 'myroom') home = findHome(db, code, o.playerId, o.home);
     // 마이룸은 손님 자리만 센다. 주인은 언제나 들어온다
@@ -296,12 +259,9 @@ const roomOptionsSchema = joinOptionsSchema
   .pick({ kind: true, map: true, code: true, home: true })
   .extend({ homeOwnerId: z.string().optional() });
 
-// 같은 프로세스 안에서 playerId가 지금 머무는 방. 다른 연결로 다시 들어오면 이전 자리를 정리한다.
-const activeRooms = new Map<string, VillageRoom>();
-
-/** 저장된 닉네임. 백업 전이라 없으면 지금 방에 있는 그 사람의 것 */
+/** 저장된 닉네임(예전에 저장된 것은 앞뒤 빈칸이 남아 있을 수 있다). 백업 전이라 없으면 지금 방에 있는 그 사람의 것 */
 function residentNickname(playerId: string, saved: PlayerProgress | null): string {
-  return saved?.nickname ?? activeRooms.get(playerId)?.nicknameOf(playerId) ?? '이웃';
+  return saved?.nickname.trim() ?? roomOf(playerId)?.nicknameOf(playerId) ?? '이웃';
 }
 
 // 공개 채널 번호(맵마다 1부터, 빈 번호를 다시 쓴다)
@@ -333,7 +293,10 @@ function createLimits(nowMs: number): Record<MessageType, TokenBucket> {
 }
 
 /** 공개 채널·친구 마을 공용 방. DB가 필요하므로 `defineVillageRoom(db, guard)`로 등록한다. */
-export abstract class VillageRoom extends Room<{ state: RoomState; client: VillageClient }> {
+export abstract class VillageRoom
+  extends Room<{ state: RoomState; client: VillageClient }>
+  implements ResidentRoom
+{
   protected abstract readonly db: Db;
   protected abstract readonly eventPeriod: EventPeriod;
 
@@ -514,7 +477,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
                 ...s,
                 makers: s.makers.map(({ playerId, nickname }) => ({
                   playerId,
-                  nickname: getPlayerProgress(db, playerId)?.nickname ?? nickname,
+                  nickname: getPlayerProgress(db, playerId)?.nickname.trim() ?? nickname,
                 })),
               })),
             save: (snowmen) => saveVillageSnowmen(db, code, snowmen),
@@ -579,7 +542,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
   /** 저장된 닉네임이 바뀌었으면 그 사람이 만든 눈사람의 이름표도 고친다 */
   renameSnowmanMaker(playerId: string): void {
     if (!this.snow) return;
-    const nickname = getPlayerProgress(this.db, playerId)?.nickname;
+    const nickname = getPlayerProgress(this.db, playerId)?.nickname.trim();
     if (nickname !== undefined) this.snow.renameMaker(playerId, nickname);
   }
 
@@ -782,7 +745,6 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     if (!residents.has(homeId)) residents.set(homeId, resident);
   }
 
-  /** 이 방에 있는 그 사람의 닉네임 */
   nicknameOf(playerId: string): string | undefined {
     for (const [id, member] of this.members)
       if (member.playerId === playerId) return this.state.players.get(id)?.nickname;
@@ -893,7 +855,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       );
       if (others.length >= HOME_GUEST_CAPACITY) throw joinError('VILLAGE_FULL');
     }
-    activeRooms.get(auth.playerId)?.evict(auth.playerId);
+    enterRoom(auth.playerId, this);
 
     const now = this.now();
     const spawn = this.spawnPoint(auth);
@@ -920,7 +882,6 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
       hopping: false,
       limits: createLimits(now),
     });
-    activeRooms.set(auth.playerId, this);
     this.snow?.renameMaker(auth.playerId, auth.nickname);
     this.snow?.membersChanged();
     if (auth.code !== null) {
@@ -1038,7 +999,7 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.state.players.delete(sessionId);
     this.snow?.playerLeft(sessionId);
     this.updateHome();
-    if (activeRooms.get(member.playerId) === this) activeRooms.delete(member.playerId);
+    exitRoom(member.playerId, this);
     this.presenceChanged();
   }
 
@@ -1103,14 +1064,18 @@ export abstract class VillageRoom extends Room<{ state: RoomState; client: Villa
     this.snow?.moved(client.sessionId, player, distance);
   }
 
-  private spawnPoint({ fromHome, fromMap }: JoinAuth): Vec2 & { ry: number } {
+  private spawnPoint({ fromHome, fromMap, fromClone }: JoinAuth): Vec2 & { ry: number } {
     const from = this.state.residents.get(fromHome ?? '');
     const house = from && MAPS.parkseung.houses[from.house];
     if (house) return { ...house.door, ry: house.rotY };
     const map = this.walkMap;
     // 이벤트가 끝나면 그 포털도 사라진다
     const gone = fromMap === EVENT_MAP && !isXmasOpen(this.now(), this.eventPeriod.endsAt);
-    const arrival = fromMap && !gone && portalArrival(map, fromMap, Math.random);
+    // 게임 아치는 친구 마을에만 있다
+    const gate = fromClone && this.code !== null ? map.cloneGate : undefined;
+    const arrival = gate
+      ? gateArrival(map, gate, Math.random)
+      : fromMap && !gone && portalArrival(map, fromMap, Math.random);
     if (arrival) return { ...arrival, ...snapToState(arrival) };
     for (let i = 0; i < SPAWN_TRIES; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -1141,10 +1106,7 @@ export function defineVillageRoom(
       options: unknown,
       context: AuthContext,
     ): Promise<JoinAuth> {
-      const headers = context.headers;
-      const peer = headers.get(PEER_ADDRESS_HEADER) || undefined;
-      const address = clientAddress((name) => headers.get(name), peer, guard.trustProxy);
-      const auth = authorize(db, options, guard, eventPeriod, address);
+      const auth = authorize(db, options, guard, eventPeriod, context);
       const raw = options as Record<string, unknown>;
       if (auth.code === null) delete raw.code;
       else raw.code = auth.code;

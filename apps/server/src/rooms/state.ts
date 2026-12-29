@@ -4,8 +4,8 @@ import type { HouseResident, Snowman, Vec2 } from '@psv/shared';
 // 걷는 동안 패치마다 가는 값은 2바이트로 싣는다. 형식은 입장할 때 서버가 알려 주므로 옛 클라이언트도 그대로 읽는다.
 // 자리는 1/512m 칸이라 .5·.25 같은 맵 좌표가 어긋나지 않는다(clamp는 65535로 나눠 어긋난다). 방향은 0.006도 칸이다
 export const COORD_LIMIT = 128;
-const coord = () => t.quantized({ min: 0, max: COORD_LIMIT, mode: 'wrap' }).default(0);
-const yaw = () => t.quantized({ min: -Math.PI, max: Math.PI, mode: 'wrap' }).default(0);
+export const coord = () => t.quantized({ min: 0, max: COORD_LIMIT, mode: 'wrap' }).default(0);
+export const yaw = () => t.quantized({ min: -Math.PI, max: Math.PI, mode: 'wrap' }).default(0);
 
 /**
  * 상태에 실리는 칸으로 내린 자리. 그냥 쓰면 반올림돼, 벽에 바짝 붙은 사람이 막힌 맵 칸에 선 것이 된다.

@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { defineServer, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { VILLAGE_ROOM } from '@psv/shared';
+import { CLONE_ROOM, VILLAGE_ROOM } from '@psv/shared';
 import { allowedOrigin, loadConfig } from './config';
 import { getDb } from './db/database';
 import { createApp } from './http/routes';
 import { CODE_GUESS_RULES, KeyedLimiter, PEER_ADDRESS_HEADER } from './rateLimit';
+import { defineCloneRoom, notifyClonePlayerMerged } from './rooms/CloneRoom';
 import {
   defineVillageRoom,
   notifyPlayerMerged,
@@ -27,7 +28,10 @@ const httpServer = createServer(
     corsOrigins: config.corsOrigins,
     onVillagePlay: notifyVillagePlay,
     onResidentChange: (playerId) => syncResident(db, playerId),
-    onPlayerMerged: notifyPlayerMerged,
+    onPlayerMerged: (fromId, toId) => {
+      notifyPlayerMerged(fromId, toId);
+      notifyClonePlayerMerged(fromId, toId);
+    },
     ...guard,
   }),
 );
@@ -42,7 +46,10 @@ matchMaker.controller.getCorsHeaders = (headers) => ({
 matchMaker.controller.exposedMethods = ['joinOrCreate', 'join', 'joinById', 'reconnect'];
 
 const gameServer = defineServer({
-  rooms: { [VILLAGE_ROOM]: defineVillageRoom(db, guard, { endsAt: config.xmasEndsAt }) },
+  rooms: {
+    [VILLAGE_ROOM]: defineVillageRoom(db, guard, { endsAt: config.xmasEndsAt }),
+    [CLONE_ROOM]: defineCloneRoom(db, guard),
+  },
   transport: new WebSocketTransport({ server: httpServer }),
   greet: false,
 });
