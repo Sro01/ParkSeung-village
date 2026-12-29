@@ -87,6 +87,9 @@ describe('승수 랭킹', () => {
     expect(name()).toBe('둘째이름');
     putPlayerProgress(db, createProgress('p1', '바꾼이름', 'female', 3));
     expect(name()).toBe('바꾼이름');
+    const padded = `바꾼이름${'\u3000'.repeat(18_000)}`;
+    putPlayerProgress(db, createProgress('p1', padded, 'female', 4));
+    expect(name()).toBe('바꾼이름');
   });
 });
 

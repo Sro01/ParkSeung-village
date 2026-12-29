@@ -1,5 +1,6 @@
 import type { VillagePlay } from '@psv/shared';
 import type { Db } from './database';
+import { getPlayerProgress } from './players';
 import type { RankingEntry } from './rankings';
 import { addVillagePlay } from './villages';
 
@@ -41,7 +42,6 @@ export function winsOf(db: Db, playerId: string): number {
 }
 
 // 동점은 그 승수에 먼저 도달한(마지막 승리가 이른) 사람이 위다. 합친 사람은 두 기기의 승리를 시간순으로 이은 것과 같다.
-// 닉네임은 저장된 진행의 것이 먼저다: 승리 때 이름만 쓰면 이름을 바꿔도 다음에 이길 때까지 옛 이름이 보인다.
 const RANKED = `
 WITH wins AS (
   SELECT winner_id, nickname, COUNT(*) AS score, MAX(ended_at) AS reached_at
@@ -50,11 +50,9 @@ WITH wins AS (
     AND (@ids IS NULL OR winner_id IN (SELECT value FROM json_each(@ids)))
   GROUP BY winner_id
 ), ranked AS (
-  SELECT winner_id AS playerId,
-    COALESCE(json_extract(players.progress, '$.nickname'), wins.nickname) AS nickname,
-    score,
+  SELECT winner_id AS playerId, nickname, score,
     ROW_NUMBER() OVER (ORDER BY score DESC, reached_at, winner_id) AS rank
-  FROM wins LEFT JOIN players ON players.player_id = wins.winner_id
+  FROM wins
 )
 SELECT * FROM ranked WHERE rank <= @limit OR playerId = @playerId ORDER BY rank`;
 
@@ -68,11 +66,18 @@ export function winRankings(
     limit: number;
   },
 ): { entries: RankingEntry[]; me: RankingEntry | null } {
-  const rows = db.prepare<[object], RankingEntry>(RANKED).all({
-    ids: scope.playerIds ? JSON.stringify(scope.playerIds) : null,
-    playerId: scope.playerId ?? null,
-    limit: scope.limit,
-  });
+  const rows = db
+    .prepare<[object], RankingEntry>(RANKED)
+    .all({
+      ids: scope.playerIds ? JSON.stringify(scope.playerIds) : null,
+      playerId: scope.playerId ?? null,
+      limit: scope.limit,
+    })
+    // 승리 때 이름만 쓰면 이름을 바꿔도 다음에 이길 때까지 옛 이름이 보인다. 예전에 저장된 이름은 앞뒤 빈칸이 남아 있을 수 있다
+    .map((r) => ({
+      ...r,
+      nickname: (getPlayerProgress(db, r.playerId)?.nickname ?? r.nickname).trim(),
+    }));
   return {
     entries: rows.filter((r) => r.rank <= scope.limit),
     me: rows.find((r) => r.playerId === scope.playerId) ?? null,

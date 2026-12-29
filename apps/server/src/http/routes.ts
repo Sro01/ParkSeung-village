@@ -91,6 +91,12 @@ const fromOldClient = (
         homeStyle: stored.homeStyle,
       };
 
+// 이름 검사는 앞뒤 빈칸을 빼고 하므로 저장도 그렇게 한다. 원문을 저장하면 빈칸으로 길이 제한을 넘긴다
+const withTrimmedNickname = (p: PlayerProgress): PlayerProgress => ({
+  ...p,
+  nickname: p.nickname.trim(),
+});
+
 const publicEntry = (e: RankingEntry) => ({
   nickname: e.nickname,
   playerId: e.playerId.slice(0, PLAYER_TAG_LENGTH),
@@ -170,9 +176,9 @@ export function createApp({
       homeUpdatedAt: notFuture(sent.homeUpdatedAt),
     };
     const stored = getPlayerProgress(db, incoming.playerId);
-    const progress = stored
-      ? mergeBackup(stored, fromOldClient(req.body.progress, incoming, stored))
-      : incoming;
+    const progress = withTrimmedNickname(
+      stored ? mergeBackup(stored, fromOldClient(req.body.progress, incoming, stored)) : incoming,
+    );
     putPlayerProgress(db, progress);
     if (stored?.nickname !== progress.nickname) residentChanged(progress.playerId);
     res.json({ ok: true, progress: forOldClient(req.body.progress, progress) });
@@ -205,8 +211,9 @@ export function createApp({
     // 덮어쓰지 않고 합친다. 이후 이 기기는 서버의 playerId로 통일되고 옛 ID의 기록도 따라온다.
     // 같은 플레이어면 백업과 같다: 큰 값을 고르면 방금 쓴 돈이 돌아온다
     const mine = fromOldClient(req.body.localProgress, local, remote);
-    const merged =
-      local.playerId === remote.playerId ? mergeBackup(remote, mine) : mergeProgress(mine, remote);
+    const merged = withTrimmedNickname(
+      local.playerId === remote.playerId ? mergeBackup(remote, mine) : mergeProgress(mine, remote),
+    );
     db.transaction(() => {
       putPlayerProgress(db, merged);
       if (local.playerId !== merged.playerId) {

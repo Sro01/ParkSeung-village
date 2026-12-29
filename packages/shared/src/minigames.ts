@@ -49,9 +49,8 @@ export const MINIGAMES: Readonly<Record<MinigameId, MinigameDef>> = {
 };
 
 /** 랭킹 화면에 보일 이름·단위 */
-export const RANKED_GAMES: Readonly<
-  Record<RankedGameId, Pick<MinigameDef, 'name' | 'scoreUnit' | 'higherIsBetter'>>
-> = {
-  ...MINIGAMES,
-  [CLONE_GAME_ID]: { name: '분신 씅질이', scoreUnit: '승', higherIsBetter: true },
-};
+export const RANKED_GAMES: Readonly<Record<RankedGameId, Pick<MinigameDef, 'name' | 'scoreUnit'>>> =
+  {
+    ...MINIGAMES,
+    [CLONE_GAME_ID]: { name: '분신 씅질이', scoreUnit: '승' },
+  };

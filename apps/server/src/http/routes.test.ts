@@ -94,6 +94,24 @@ describe('POST /api/players 백업', () => {
     expect(changed).toEqual(['p1', 'p1']);
   });
 
+  test('닉네임은 앞뒤 빈칸(전각 포함)을 떼고 저장하고 나머지 진행은 보낸 그대로다', async () => {
+    const sent = progress('p1', { nickname: `집사${'\u3000'.repeat(18_000)}`, bugeo: 9 });
+    const res = await post('/api/players', { playerId: 'p1', progress: sent });
+    const saved = { ...sent, nickname: '집사' };
+    expect(res).toMatchObject({ status: 200, body: { ok: true, progress: saved } });
+    expect(getPlayerProgress(db, 'p1')).toEqual(saved);
+    // 같은 값을 다시 보내도 이름이 바뀐 것으로 보지 않는다
+    await post('/api/players', { playerId: 'p1', progress: sent });
+    expect(changed).toEqual(['p1']);
+
+    await post('/api/players', { playerId: 'p2', progress: progress('p2') });
+    const { code } = (await post('/api/players/p2/transfer-code', {})).body as { code: string };
+    const localProgress = { ...sent, updatedAt: 5000 };
+    const moved = await post('/api/transfer', { code, localProgress });
+    expect(moved.body).toMatchObject({ progress: { playerId: 'p2', nickname: '집사' } });
+    expect(getPlayerProgress(db, 'p2')?.nickname).toBe('집사');
+  });
+
   test('오래된 updatedAt의 소모성 값은 무시하지만 응답은 ok와 병합된 진행', async () => {
     await post('/api/players', {
       playerId: 'p1',
