@@ -84,7 +84,7 @@ const props: MapProp[] = [
   prop('sign_bugeo', 87.5, 11.5, WEST),
   prop('seungjil_statue', STATUE.x, STATUE.z),
   prop('flowerbed', 81.5, 5.5),
-  prop('flowerbed', 81.5, 34.5),
+  prop('flowerbed', 76.5, 34.5),
   prop('flowerbed', 96.5, 13.5, EAST),
   prop('tree', 79.5, 9.5),
   prop('tree', 79.5, 30.5),
@@ -139,7 +139,7 @@ export const PARKSEUNG_MAP: MapDef = {
     { x: 95.5, z: 20.5 }, // 전광판 뒤
     { x: 89, z: 27 }, // 광장 남쪽 벤치 곁
     { x: 98.5, z: 29.5 }, // 동쪽 끝 나무 뒤
-    { x: 77.5, z: 35.5 }, // 광장 남서쪽 화단 뒤
+    { x: 76.5, z: 36.5 }, // 광장 남서쪽 화단 뒤
     { x: 73.5, z: 27.5 }, // 남쪽 마지막 집 옆 화단 뒤
     { x: 64, z: 31 }, // 남쪽 다섯·여섯 번째 집 사이 골목
     { x: 53, z: 31 }, // 남쪽 네·다섯 번째 집 사이 골목

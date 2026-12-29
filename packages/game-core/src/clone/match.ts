@@ -43,7 +43,12 @@ export interface CloneMatch {
   readonly cats: readonly Readonly<CloneCatView>[];
   /** 나온 사람 모두(탈락한 사람 포함) */
   readonly players: readonly ClonePlayer[];
-  /** 다음 틱부터 쓸 입력. act는 쓰일 때까지 남고, 같은 틱의 냥펀치는 들어온 순서대로 판정한다 */
+  /**
+   * 다음 `step`부터 쓸 입력. 방향·달리기는 새 입력이 올 때까지 이어진다.
+   * act는 다음 `step` 한 번에만 넘기고, 먹혔든 아니든 지운다. 시작을 세는 동안의 act는 버린다.
+   * 한 틱에 여럿이 오면 punch가 먼저고, 없으면 마지막 것이다(null은 앞의 act를 지우지 않는다).
+   * 같은 틱의 냥펀치끼리는 들어온 순서대로 판정한다
+   */
   input(key: string, input: CloneInput): void;
   /** 스스로 나갔거나 재접속 유예가 끝났다. 탈락은 다음 `step`의 out 이벤트로 나온다 */
   leave(key: string): void;

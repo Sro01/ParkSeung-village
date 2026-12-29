@@ -17,7 +17,10 @@ export const cloneJoinOptionsSchema = joinOptionsSchema
   .extend({ code: codeInputSchema });
 export type CloneJoinOptions = z.infer<typeof cloneJoinOptionsSchema>;
 
-/** lobby = 대기실, playing = 판 진행(시작 전 세기 포함), result = 판이 끝나고 아무도 대기실로 돌아가지 않았다 */
+/**
+ * lobby = 대기실, playing = 판 진행(시작 전 세기 포함), result = 판이 끝나고 아무도 대기실로 돌아가지 않았다.
+ * 남은 사람이 한꺼번에 모두 나가 기록 없이 끝나면 result 없이 바로 lobby다
+ */
 export type ClonePhase = 'lobby' | 'playing' | 'result';
 
 /**
@@ -51,7 +54,10 @@ const noBody = z.object({}).nullish();
 export const cloneMessageSchemas = {
   /**
    * 지금 누르고 있는 것. 다음 input이 올 때까지 서버가 틱마다 이대로 움직인다. 바뀌었을 때만, 틱마다 한 번까지만 보낸다.
-   * x·z는 월드 방향이고 세기는 버린다(0,0 = 멈춤). act는 한 번 눌린 동작이고 나중에 온 null이 지우지 않는다.
+   * x·z는 월드 방향이고 세기는 버린다(0,0 = 멈춤).
+   * act는 한 번 눌린 동작이다. 받은 뒤 다음 틱 한 번에만 쓰고, 먹혔든 아니든 지운다. 시작을 세는 동안의 act는 버린다.
+   * 한 틱 안에 여럿이 오면 punch가 먼저고, 없으면 마지막 것이다. 나중에 온 null은 앞의 act를 지우지 않는다.
+   * 서버는 연결이 끊기면 멈춘 것으로 보므로, 다시 붙으면 누르고 있는 것을 바뀌지 않았어도 한 번 보낸다.
    * seq는 보낼 때마다 1씩 는다. 서버는 `ack`로 돌려줄 뿐 크기를 따지지 않는다(새로고침하면 0부터 다시 센다)
    */
   input: z.object({
@@ -61,6 +67,10 @@ export const cloneMessageSchemas = {
     run: z.boolean(),
     act: z.enum(CLONE_ACTS).nullable(),
   }),
+  /**
+   * 대기실·결과에서만. 준비한 순서로 maxPlayers명까지 받고, 모두(더 많으면 maxPlayers명)가 준비하는 순간 시작한다.
+   * 나머지는 role이 waiting인 채로 구경한다
+   */
   ready: z.object({ on: z.boolean() }),
   /** 다음 판의 맵. 누구나 바꾸고 마지막에 고른 것을 쓴다. null = 무작위 */
   pickMap: z.object({ map: z.enum(CLONE_MAP_IDS).nullable() }),
@@ -148,7 +158,7 @@ export interface CloneServerMessages {
   reveal: { cat: string; member: string; nickname: string; gender: Gender; outfit: Outfit };
   /** 모두에게: 누군가 북어를 챙겼다. 다 먹은 때보다 늦게 온다 */
   bugeo: Record<string, never>;
-  /** 모두에게: 판이 끝났다. 다시 온 것을 두 번 셈하지 않게 코인은 matchId로 한 번만 준다 */
+  /** 모두에게, 그리고 result 단계에 새로 들어온 사람에게도(coin 0): 판이 끝났다. 다시 온 것을 두 번 셈하지 않게 코인은 matchId로 한 번만 준다 */
   result: {
     matchId: string;
     way: CloneResultWay;

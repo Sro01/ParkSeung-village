@@ -47,7 +47,7 @@ export const CLONE_TUNING = {
     cooldownMs: 1_500,
     /** 휘두르느라 서 있는 시간 */
     swingMs: 450,
-    /** 분신을 때린 사람이 굳는 시간 */
+    /** 분신을 때린 사람이 다 휘두른 다음 굳는 시간 */
     stunMs: 2_000,
   },
 

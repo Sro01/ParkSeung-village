@@ -71,6 +71,23 @@ describe('냥펀치와 스턴', () => {
     expect(stood).toBe(cloneTicks(punch.swingMs));
   });
 
+  test('분신을 맞히면 끝까지 휘두른 다음에 굳는다', () => {
+    const m = createCloneMotion(MIDDLE, 0);
+    stepCloneMotion(map, m, press({ act: 'punch' }));
+    m.willStun = true;
+    const seen = [m.action];
+    while (m.action !== 'walk') {
+      stepCloneMotion(map, m, press({ x: 1 }));
+      seen.push(m.action);
+    }
+    expect(seen).toEqual([
+      ...Array<string>(cloneTicks(punch.swingMs)).fill('punch'),
+      ...Array<string>(cloneTicks(punch.stunMs)).fill('stun'),
+      'walk',
+    ]);
+    expect(m.willStun).toBe(false);
+  });
+
   test('굳은 동안은 아무것도 못 하고, 풀리는 틱에 바로 움직인다', () => {
     const ticks = cloneTicks(punch.stunMs);
     const m = createCloneMotion(MIDDLE, 0);

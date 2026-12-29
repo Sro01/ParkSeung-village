@@ -34,7 +34,10 @@ export interface CloneRoomHandle {
   /** 지금 판(state.matchId)의 것만 준다. 새 판이 시작하면 모두 null부터 */
   readonly mine: ClonePrivate;
   readonly status: ConnectionStatus;
-  /** input의 seq는 핸들이 붙이고, 붙인 값을 돌려준다(끊겨서 보내지 못했으면 null) */
+  /**
+   * input의 seq는 핸들이 붙이고, 붙인 값을 돌려준다. 끊겨서 보내지 못했으면 null이고 핸들은 쌓아 두지 않는다.
+   * 다시 붙으면(status가 connected로 바뀌면) 장면이 지금 누르고 있는 것을 act 없이 한 번 다시 보낸다
+   */
   sendInput(input: Omit<CloneClientMessages['input'], 'seq'>): number | null;
   send<K extends Exclude<keyof CloneClientMessages, 'input'>>(
     type: K,
@@ -46,6 +49,7 @@ export interface CloneRoomHandle {
   ): () => void;
   /** 공개 상태가 새로 올 때마다(한 틱에 한 번). 부를 때 state는 이미 새것이다 */
   onPatch(cb: () => void): () => void;
+  /** connected는 sendInput이 바로 나갈 수 있게 된 뒤에 알린다 */
   onStatus(cb: (status: ConnectionStatus, reason?: CloseReason) => void): () => void;
   /** 씅질이의 100ms 전 보간 위치(renderTimeMs = performance.now()). 없는 씅질이면 null */
   sample(catId: string, renderTimeMs: number): Pose | null;

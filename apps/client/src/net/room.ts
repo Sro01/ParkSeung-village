@@ -665,8 +665,12 @@ function createHandle(first: SdkRoom, opts: JoinOptions): RoomHandle {
         }
       }
       try {
-        // 다시 붙는 것이지 포털로 넘어온 것이 아니다
-        return await rawJoin(getClient(), { ...opts, fromMap: undefined });
+        // 다시 붙는 것이지 포털이나 게임에서 넘어온 것이 아니다
+        return await rawJoin(getClient(), {
+          ...opts,
+          fromMap: undefined,
+          fromClone: undefined,
+        });
       } catch (e) {
         throw new JoinError(joinFailureOf(e));
       }

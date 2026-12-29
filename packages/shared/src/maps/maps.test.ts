@@ -200,8 +200,18 @@ describe('박승마을', () => {
     ];
     for (const o of others)
       expect(distance(at, o.at)).toBeGreaterThanOrEqual(ENTRANCE_RADIUS + o.r);
-    for (const o of [...map.decorationSlots, ...Object.values(map.catSpots)])
-      expect(distance(at, o)).toBeGreaterThanOrEqual(4);
+    for (const o of [...map.decorationSlots, ...Object.values(map.catSpots), ...map.hideSpots])
+      expect(distance(at, o), JSON.stringify(o)).toBeGreaterThanOrEqual(4);
+  });
+
+  test('네 아치가 5m 간격으로 한 줄이고, 모두 앞뒤로 2.5m까지 폭 3m가 비어 있다', () => {
+    const ats = [map.cloneGate!.at, ...map.minigameEntrances.map((e) => e.at)];
+    expect(ats.map((a) => a.x)).toEqual([80, 85, 90, 95]);
+    expect(new Set(ats.map((a) => a.z)).size).toBe(1);
+    for (const { x, z } of ats)
+      for (const dx of [-1.4, 0, 1.4])
+        for (let dz = -2.5; dz <= 2.5; dz += 0.5)
+          expect(isWalkable(map, { x: x + dx, z: z + dz }), `${x + dx},${z + dz}`).toBe(true);
   });
 
   test('입구 아치 소품이 입구 좌표·순서와 같다', () => {

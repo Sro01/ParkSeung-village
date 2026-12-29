@@ -17,12 +17,14 @@ export interface CloneMotion extends Omit<CloneCatView, 'id'> {
   left: number;
   /** 다시 냥펀치를 할 수 있기까지 남은 틱 */
   punchWait: number;
+  /** 지금 휘두르는 냥펀치가 분신을 맞혔다. 다 휘두르고 나면 굳는다 */
+  willStun: boolean;
   /** 먹은 북어 수. 달리는 속도에만 쓰인다 */
   eaten: number;
 }
 
 export function createCloneMotion(at: Vec2, ry: number): CloneMotion {
-  return { x: at.x, z: at.z, ry, action: 'idle', left: 0, punchWait: 0, eaten: 0 };
+  return { x: at.x, z: at.z, ry, action: 'idle', left: 0, punchWait: 0, willStun: false, eaten: 0 };
 }
 
 /** 먹을 수 있는 거리 안의 그릇 번호. 없으면 null(그릇끼리는 멀리 떨어져 있다) */
@@ -34,7 +36,8 @@ export function cloneBowlNear(map: Pick<CloneMapDef, 'bowls'>, at: Vec2): number
 /**
  * 한 마리를 한 틱 움직인다(motion을 고친다). 서버의 사람·분신과 클라이언트의 예측이 모두 이 함수만 쓴다.
  * 돌려주는 값: punch = 이번 틱에 냥펀치를 휘둘렀다(맞았는지는 규칙이 판정), ate = 그릇 하나를 끝까지 먹었다.
- * stun·hiss·fade·reveal은 규칙이 action과 left를 넣어 시작하고, 여기서는 시간만 센다
+ * hiss·fade·reveal은 규칙이 action과 left를 넣어 시작하고, 여기서는 시간만 센다.
+ * stun은 규칙이 willStun만 켜면 휘두르기가 끝난 틱에 여기서 시작한다
  */
 export function stepCloneMotion(
   map: CloneMapDef,
@@ -52,6 +55,12 @@ export function stepCloneMotion(
     case 'punch':
     case 'stun':
       if (--m.left > 0) return null;
+      if (m.willStun) {
+        m.willStun = false;
+        m.action = 'stun';
+        m.left = cloneTicks(punch.stunMs);
+        return null;
+      }
       m.action = 'idle';
   }
 

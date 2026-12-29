@@ -874,6 +874,18 @@ describe('서버가 멈췄을 때 재접속(서버 유예 시간에 맞춤)', ()
     expect(sdk.joinOrCreate).toHaveBeenLastCalledWith('village', options);
   });
 
+  test('새로 입장할 때 어디서 왔는지는 보내지 않는다(포털이나 게임 아치 앞으로 옮겨지지 않게)', async () => {
+    const room = new FakeRoom('r1', 's-me');
+    sdk.joinOrCreate.mockResolvedValueOnce(room);
+    await joinVillage({ ...options, fromMap: 'dong101', fromClone: true });
+    sdk.reconnect.mockRejectedValue(seatGone());
+    sdk.joinOrCreate.mockResolvedValueOnce(new FakeRoom('r9', 's-new'));
+    room.closed(4001);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sdk.joinOrCreate).toHaveBeenCalledTimes(2);
+    expect(sdk.joinOrCreate).toHaveBeenLastCalledWith('village', options);
+  });
+
   test('유예 시간이 지나도록 닿지 않으면 새 입장을 몇 번 더 해 본 뒤에야 lost로 닫는다(약 30~40초)', async () => {
     const { room, handle } = await joined();
     const { closed } = watch(handle);
