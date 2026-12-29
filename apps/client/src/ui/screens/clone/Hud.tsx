@@ -75,7 +75,9 @@ export function CloneHud() {
 
 function Countdown() {
   const countdown = useCloneStore((s) => s.countdown);
-  if (countdown === null) return null;
+  const scene = useCloneStore((s) => s.scene);
+  // 장면이 실패하면 그 안내만 남긴다
+  if (countdown === null || scene === 'error') return null;
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-10">
       <span
@@ -87,7 +89,7 @@ function Countdown() {
       </span>
       {countdown > 0 && (
         <p className="rounded-ui bg-glass-strong px-3 py-1 text-body text-fg">
-          화면 가운데가 내 씅질이예요
+          {scene === 'loading' ? '불러오는 중…' : '화면 가운데가 내 씅질이예요'}
         </p>
       )}
     </div>
@@ -96,7 +98,9 @@ function Countdown() {
 
 function SceneNote() {
   const scene = useCloneStore((s) => s.scene);
-  if (scene !== 'loading' && scene !== 'error') return null;
+  // 세는 동안의 "불러오는 중"은 카운트다운이 함께 보인다
+  const counting = useCloneStore((s) => s.countdown !== null);
+  if (scene !== 'error' && (scene !== 'loading' || counting)) return null;
   return (
     <p className="absolute top-1/2 left-1/2 max-w-[80%] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line bg-glass-strong px-5 py-3 text-center text-title break-keep text-fg">
       {scene === 'loading' ? '불러오는 중…' : '장면을 그리지 못했어요. 나갔다가 다시 들어와 주세요'}
@@ -139,6 +143,8 @@ function PressButton({
 }
 
 const word = (text: string) => <span className="text-caption leading-none">{text}</span>;
+/** 48px 버튼은 아이콘을 줄이고 올려야 글자와 겹치지 않는다 */
+const SMALL_WORD_ICON = '[&_svg]:size-4.5 [&_svg]:-translate-y-[7px]';
 
 /** 달리기 버튼 말고 Shift로도 달린다. 화면을 벗어나거나 버튼이 사라지면 걷는다 */
 function useRunKeys(): void {
@@ -188,6 +194,7 @@ function Controls() {
       </PressButton>
       <PressButton
         slot="left"
+        className={SMALL_WORD_ICON}
         label={canRun ? '달리기' : '달리기(북어를 많이 먹어 못 달려요)'}
         keyHint="⇧"
         badge={word('달리기')}
@@ -199,6 +206,7 @@ function Controls() {
       </PressButton>
       <PressButton
         slot="middle"
+        className={SMALL_WORD_ICON}
         label="그루밍"
         keyHint="G"
         badge={word('그루밍')}
@@ -209,6 +217,7 @@ function Controls() {
       </PressButton>
       <PressButton
         slot="top"
+        className={SMALL_WORD_ICON}
         label="식빵 굽기"
         keyHint="B"
         badge={word('식빵')}

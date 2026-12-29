@@ -76,6 +76,7 @@ vi.mock('@colyseus/sdk', () => ({
 }));
 
 const { joinClone } = await import('./cloneRoom');
+const { takeSeat } = await import('./room');
 const { CLONE_TOKEN_KEY } = await import('./roomToken');
 
 const options: CloneJoinOptions = {
@@ -176,6 +177,41 @@ describe('게임 방 접속', () => {
     room.state.matchId = 'm2';
     room.emit('state');
     expect(handle.mine).toEqual({ self: null, ack: null, identities: null, result: null });
+  });
+
+  test('버린 재접속이 끝나기 전에는 새 자리를 잡지 않고, 늦게 붙은 자리는 내보낸다', async () => {
+    const { room, handle } = await joined();
+    let succeed!: (r: FakeRoom) => void;
+    sdk.reconnect.mockReturnValueOnce(new Promise((r) => (succeed = r)));
+    room.emit('leave', 4001);
+    await vi.waitFor(() => expect(sdk.reconnect).toHaveBeenCalled());
+    await handle.leave();
+
+    const village = vi.fn(() => Promise.resolve('village'));
+    const taken = takeSeat(null, () => undefined, vi.fn(), village);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(village).not.toHaveBeenCalled();
+    const late = new FakeRoom('s-late');
+    succeed(late);
+    expect(await taken).toBe('village');
+    expect(late.leave).toHaveBeenCalledWith(true);
+  });
+
+  test('나간 뒤에 재접속이 거절되면 새로 입장하지 않는다', async () => {
+    const { room, handle } = await joined();
+    let fail!: (e: unknown) => void;
+    sdk.reconnect.mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+    room.emit('leave', 4001);
+    await vi.waitFor(() => expect(sdk.reconnect).toHaveBeenCalled());
+    await handle.leave();
+    fail(Object.assign(new Error('seat expired'), { code: 524 }));
+    await takeSeat(
+      null,
+      () => undefined,
+      vi.fn(),
+      () => Promise.resolve(),
+    );
+    expect(sdk.joinOrCreate).toHaveBeenCalledOnce();
   });
 
   test('되살리는 중에 나가면 죽은 방의 답을 기다리지 않는다', async () => {

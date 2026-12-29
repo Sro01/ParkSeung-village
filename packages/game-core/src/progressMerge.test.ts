@@ -401,3 +401,24 @@ test('산 집은 병합·백업·흡수에서 남고 겹쳐 쌓이지 않는다'
     expect(house(merge(owner, owner))).toBe(1);
   }
 });
+
+describe('분신 씅질이 코인을 받은 판 병합', () => {
+  const plain = base({ updatedAt: 1_000 });
+  const paid = base({ updatedAt: 2_000, coin: 6, cloneMatchPaid: 'm1' });
+
+  test('나중 저장의 것을 남기고, 이 칸이 없는 저장(옛 클라이언트)이 지우지 않는다', () => {
+    const later = base({ updatedAt: 3_000, cloneMatchPaid: 'm2' });
+    expect(mergeBackup(paid, later).cloneMatchPaid).toBe('m2');
+    expect(mergeBackup(later, paid).cloneMatchPaid).toBe('m2');
+    expect(mergeBackup(paid, { ...plain, updatedAt: 9_000 }).cloneMatchPaid).toBe('m1');
+    expect(mergeProgress(plain, paid).cloneMatchPaid).toBe('m1');
+    expect(mergeProgress(paid, plain).cloneMatchPaid).toBe('m1');
+    expect(mergeBackup(plain, plain)).not.toHaveProperty('cloneMatchPaid');
+  });
+
+  test('다른 기기가 받은 판을 흡수하고, 옛 서버의 응답에는 잃지 않는다', () => {
+    expect(absorbServerProgress(plain, paid)).toMatchObject({ coin: 6, cloneMatchPaid: 'm1' });
+    expect(absorbServerProgress(paid, plain)).toBe(paid);
+    expect(absorbServerProgress(paid, { ...plain, coin: 6, updatedAt: 9_000 })).toBe(paid);
+  });
+});

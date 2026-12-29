@@ -295,25 +295,39 @@ export async function checkProtocol(): Promise<void> {
   protocolChecked = true;
 }
 
+let seatQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * 자리를 잡는 시도(입장·재접속)는 마을·게임을 통틀어 한 번에 하나만 한다. 서버는 같은 주민의 자리를
+ * 나중에 붙은 것만 남기므로, 버린 시도가 늦게 붙으면 새로 잡은 자리가 끊긴다
+ */
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const run = seatQueue.then(task);
+  seatQueue = run.catch(() => undefined);
+  return run;
+}
+
 /** 남긴 토큰이 있으면 그 자리로 재접속하고, 안 되면 새로 입장한다. 실패는 JoinError로 던진다 */
-export async function takeSeat<R>(
+export function takeSeat<R>(
   saved: string | null,
   forget: () => void,
   reconnect: (token: string) => Promise<R>,
   join: () => Promise<R>,
 ): Promise<R> {
-  if (saved) {
-    try {
-      return await reconnect(saved);
-    } catch {
-      forget();
+  return inTurn(async () => {
+    if (saved) {
+      try {
+        return await reconnect(saved);
+      } catch {
+        forget();
+      }
     }
-  }
-  try {
-    return await join();
-  } catch (e) {
-    throw new JoinError(joinFailureOf(e));
-  }
+    try {
+      return await join();
+    } catch (e) {
+      throw new JoinError(joinFailureOf(e));
+    }
+  });
 }
 
 /** 같은 방 조건으로 남긴 토큰이 있으면 그 자리부터 */
@@ -439,7 +453,8 @@ export function keepSeat<R extends SeatRoom>(
         try {
           return await seat.reconnect(token);
         } catch (e) {
-          if (!seatGone(e)) throw e;
+          // 그새 나갔으면 새로 입장하지 않는다
+          if (!seatGone(e) || leaving) throw e;
           token = null;
         }
       }
@@ -454,9 +469,10 @@ export function keepSeat<R extends SeatRoom>(
       }
       if (leaving || Date.now() - since > RECOVER_GIVE_UP_MS) break;
       try {
-        const next = await reconnectOrJoin();
-        if (leaving) {
-          void next.leave(true);
+        // 차례를 기다리는 사이에 나갔으면 시도하지 않는다
+        const next = await inTurn(async () => (leaving ? null : reconnectOrJoin()));
+        if (!next || leaving) {
+          void next?.leave(true);
           break;
         }
         seat.forget();

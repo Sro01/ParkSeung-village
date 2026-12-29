@@ -1,5 +1,6 @@
 import { CLONE_MAP_IDS, CLONE_TUNING, type CloneMapId, type CloneMemberView } from '@psv/shared';
 import { Check, DoorOpen, RotateCcw } from 'lucide-react';
+import { useEffect } from 'react';
 import {
   clonePickMap,
   cloneReady,
@@ -16,7 +17,7 @@ import { NETWORK_ERROR_MESSAGE } from '@/ui/screens/codeInput';
 import { Tabs, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 const PROBLEMS: Record<CloneProblem, string> = {
-  NO_VILLAGE: '없는 마을이에요. 코드를 다시 확인해 주세요',
+  NO_VILLAGE: '마을을 찾지 못했어요',
   NO_HOME: '게임 방을 찾지 못했어요',
   BAD_OPTIONS: '입장 정보가 올바르지 않아요. 설정의 내 정보를 확인해 주세요',
   NOT_REVEALED: '아직 들어갈 수 없는 곳이에요',
@@ -99,6 +100,11 @@ function WaitingRoom() {
   const pick = useCloneStore((s) => s.pick);
   const reconnecting = useCloneStore((s) => s.connection === 'reconnecting');
   const ready = members.find((m) => m.id === selfId)?.ready ?? false;
+  // 판이 시작한 뒤에 받다가 실패하지 않게 게임·결과 화면을 미리 받는다(못 받으면 띄울 때 오류 화면이 안내한다)
+  useEffect(() => {
+    void import('./Hud').catch(() => undefined);
+    void import('./Result').catch(() => undefined);
+  }, []);
   return (
     <div
       data-testid="clone-lobby"
@@ -153,6 +159,8 @@ function WaitingRoom() {
           </ul>
           <SectionTitle className="mt-auto pt-0 pb-0">어디서 놀까</SectionTitle>
           <Tabs
+            // 자동 선택은 누름과 초점에서 두 번 부른다(고른 값은 서버가 답해야 바뀐다)
+            activationMode="manual"
             value={pick || 'random'}
             onValueChange={(v) => clonePickMap(CLONE_MAP_IDS.find((id) => id === v) ?? null)}
           >

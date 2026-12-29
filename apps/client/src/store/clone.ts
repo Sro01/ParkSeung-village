@@ -94,10 +94,9 @@ export function cloneViewOf(s: CloneState): 'lobby' | 'game' | 'result' {
   return 'lobby';
 }
 
-const PAID_KEY = 'psv.clone.paid.v1';
 /** "시작!"을 보여 두는 시간 */
 const GO_MS = 800;
-/** 마을로 나갈 때 게임 방의 답을 기다리는 가장 긴 시간 */
+/** 이미 붙어 있는 자리의 퇴장 답을 기다리는 가장 긴 시간 */
 const LEAVE_WAIT_MS = 3000;
 
 let handle: CloneRoomHandle | null = null;
@@ -105,7 +104,6 @@ let unbind: (() => void)[] = [];
 let joinSeq = 0;
 let joining: Promise<void> | null = null;
 let resultTimer: ReturnType<typeof setTimeout> | undefined;
-let paidMatch = '';
 
 // ---- 장면: 판이 시작하면 만들고 대기실로 돌아가면 해제한다 ----
 
@@ -250,21 +248,17 @@ function sync(h: CloneRoomHandle): void {
   updateScene(h);
 }
 
-/** 서버가 준 코인을 판마다 한 번만 더한다(새로고침·재접속으로 결과가 다시 와도) */
-function payCoin({ matchId, coin }: CloneResult): void {
-  if (coin <= 0 || paidMatch === matchId) return;
-  paidMatch = matchId;
-  try {
-    if (localStorage.getItem(PAID_KEY) === matchId) return;
-    localStorage.setItem(PAID_KEY, matchId);
-  } catch {
-    // 저장소가 막힌 브라우저는 이번 접속 동안만 기억한다
-  }
-  useProgressStore.getState().update((p) => ({ ...p, coin: p.coin + coin }));
+/** 판마다 한 번만 더하고 이번에 새로 더한 몫을 돌려준다. 받은 판은 코인과 함께 진행에 남아 백업된다 */
+function payCoin({ matchId, coin }: CloneResult): number {
+  const { progress, update } = useProgressStore.getState();
+  if (coin <= 0 || !progress || progress.cloneMatchPaid === matchId) return 0;
+  update((p) => ({ ...p, coin: p.coin + coin, cloneMatchPaid: matchId }));
+  return coin;
 }
 
-function onResult(result: CloneResult): void {
-  payCoin(result);
+function onResult(message: CloneResult): void {
+  // 카드의 coin은 새로 받은 몫이다. 다시 온 결과면 0
+  const result = { ...message, coin: payCoin(message) };
   const s = useCloneStore.getState();
   const { matchId } = result;
   if (s.dismissed === matchId || s.result?.matchId === matchId || s.resultPending) return;
@@ -309,6 +303,14 @@ function bind(h: CloneRoomHandle): void {
   );
 }
 
+/** 붙어 있던 자리의 퇴장. 답이 늦게 닿아도 그 뒤에 잡는 자리에는 영향이 없어 오래 기다리지 않는다 */
+function settle(leaving: Promise<void> | undefined): Promise<unknown> {
+  return Promise.race([
+    leaving?.catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, LEAVE_WAIT_MS)),
+  ]);
+}
+
 function detach(): void {
   for (const off of unbind) off();
   unbind = [];
@@ -321,7 +323,7 @@ function detach(): void {
 
 async function join(code: string, seq: number): Promise<void> {
   // 마을 자리를 먼저 비운다. 남겨 두면 서버가 게임에 들어온 순간 마을을 끊는다
-  await leaveRoom();
+  await settle(leaveRoom());
   const progress = useProgressStore.getState().progress;
   if (!progress || seq !== joinSeq) return;
   // 청크를 못 받으면(오프라인) 네트워크 실패와 같다
@@ -343,7 +345,7 @@ async function join(code: string, seq: number): Promise<void> {
   }
   // 기다리는 동안 나갔거나 다시 들어갔다
   if (seq !== joinSeq) {
-    await h.leave();
+    void h.leave();
     return;
   }
   bind(h);
@@ -359,7 +361,7 @@ export async function enterClone(code: string): Promise<void> {
   // 마을을 나오는 동안 로비가 비치지 않게 화면부터 바꾼다
   useSessionStore.getState().goTo('clone');
   joining = (async () => {
-    await old?.leave();
+    await settle(old?.leave());
     await join(code, seq);
   })();
   await joining;
@@ -378,11 +380,9 @@ export async function leaveClone(): Promise<void> {
   const old = handle;
   detach();
   useCloneStore.setState({ ...INITIAL, code, stage: 'leaving' });
-  // 늦게 붙는 입장이 마을 자리를 끊지 않게 기다리되, 답이 없으면 그냥 간다
-  await Promise.race([
-    Promise.all([old?.leave(), joining]).catch(() => undefined),
-    new Promise((resolve) => setTimeout(resolve, LEAVE_WAIT_MS)),
-  ]);
+  await settle(old?.leave());
+  // 붙는 중이던 입장은 끝나거나 실패할 때까지 기다린다. 늦게 붙은 게임 자리는 마을 자리를 끊는다
+  await joining?.catch(() => undefined);
   cloneToken.clear();
   let failed = true;
   if (code) {

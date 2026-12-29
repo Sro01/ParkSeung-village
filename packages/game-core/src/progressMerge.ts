@@ -50,11 +50,16 @@ type Collected = Pick<
   | 'villageCodes'
   | 'revealSeen'
   | 'bestScores'
+  | 'cloneMatchPaid'
 >;
 
 // 모으기만 하는 값: 친밀도 누적·보너스 받은 단계는 큰 값, 석상에서 받은 날은 늦은 날, 자국·옷·마을·반전 시청은 합집합, 기록은 더 좋은 값.
+// 코인을 받은 판은 나중 저장의 것. 이 칸을 모르는 옛 클라이언트의 저장이 지우지 않는다.
 function mergeCollected(a: PlayerProgress, b: PlayerProgress): Collected {
+  const [newer, older] = a.updatedAt >= b.updatedAt ? [a, b] : [b, a];
+  const cloneMatchPaid = newer.cloneMatchPaid ?? older.cloneMatchPaid;
   return {
+    ...(cloneMatchPaid !== undefined && { cloneMatchPaid }),
     affinityPoints: Math.max(a.affinityPoints, b.affinityPoints),
     affinityBonusLevel: Math.max(a.affinityBonusLevel, b.affinityBonusLevel),
     statueDay: a.statueDay > b.statueDay ? a.statueDay : b.statueDay,
@@ -186,6 +191,7 @@ function sameCollected(merged: Collected, p: PlayerProgress): boolean {
     merged.affinityPoints === p.affinityPoints &&
     merged.affinityBonusLevel === p.affinityBonusLevel &&
     merged.statueDay === p.statueDay &&
+    merged.cloneMatchPaid === p.cloneMatchPaid &&
     sameSet(merged.biteMarks, p.biteMarks) &&
     sameSet(merged.ownedItems, p.ownedItems) &&
     sameSet(merged.villageCodes, p.villageCodes) &&

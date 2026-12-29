@@ -87,3 +87,10 @@ test('액자를 팔기 전의 저장은 벽지·바닥을 지키고 액자는 �
     frame: 'frame_none',
   });
 });
+
+test('분신 씅질이에서 코인을 받은 판: 없는 옛 저장도 그대로 읽고, 있으면 남긴다', () => {
+  const p = createProgress('p', '주민', 'male', 0);
+  expect(playerProgressSchema.parse(p)).not.toHaveProperty('cloneMatchPaid');
+  const paid = { ...p, cloneMatchPaid: 'match-1' };
+  expect(playerProgressSchema.parse(paid)).toEqual(paid);
+});

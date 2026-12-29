@@ -15,6 +15,7 @@ import { useSessionStore } from '@/store/session';
 import { cn } from '@/ui/cn';
 import { GameCanvas } from '@/ui/components/GameCanvas';
 import { GameToaster } from '@/ui/components/Toast';
+import { CloneBoundary } from '@/ui/screens/clone/CloneBoundary';
 import { Collection } from '@/ui/screens/Collection';
 import { Lobby } from '@/ui/screens/Lobby';
 import { MinigameHud } from '@/ui/screens/MinigameHud';
@@ -148,11 +149,13 @@ export function App() {
 function CloneScreen() {
   const view = useCloneStore(cloneViewOf);
   return (
-    <Suspense fallback={null}>
-      {view === 'lobby' && <CloneLobby />}
-      {view === 'game' && <CloneHud />}
-      {view === 'result' && <CloneResultCard />}
-    </Suspense>
+    <CloneBoundary key={view}>
+      <Suspense fallback={null}>
+        {view === 'lobby' && <CloneLobby />}
+        {view === 'game' && <CloneHud />}
+        {view === 'result' && <CloneResultCard />}
+      </Suspense>
+    </CloneBoundary>
   );
 }
 

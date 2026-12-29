@@ -225,8 +225,12 @@ describe('분신 씅질이 저장소', () => {
     mocks.joinClone.mockReturnValueOnce(new Promise((r) => (resolve = r)));
     const entering = enterClone('ABC234');
     await vi.waitFor(() => expect(mocks.joinClone).toHaveBeenCalled());
+    vi.useFakeTimers();
     const leaving = leaveClone();
+    // 답이 아무리 늦어도 붙는 중인 게임 자리보다 먼저 마을에 들어가지 않는다
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.joinVillage).not.toHaveBeenCalled();
+    vi.useRealTimers();
     resolve(room.handle);
     await Promise.all([entering, leaving]);
     expect(room.handle.leave).toHaveBeenCalled();
@@ -286,6 +290,9 @@ describe('분신 씅질이 저장소', () => {
     again.event('result', result('m1'));
     expect(view()).toBe('result');
     expect(coin()).toBe(before + 3);
+    // 새로 받은 것이 아니므로 카드에 코인을 다시 띄우지 않는다
+    expect(useCloneStore.getState().result?.coin).toBe(0);
+    expect(useProgressStore.getState().progress?.cloneMatchPaid).toBe('m1');
     // 다음 판의 것은 또 받는다
     again.patch({ phase: 'playing', matchId: 'm2' });
     expect(useCloneStore.getState().result).toBeNull();

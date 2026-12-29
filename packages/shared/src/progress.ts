@@ -45,6 +45,8 @@ const storedProgressSchema = z.object({
   homeStyle: homeStyleSchema.default(DEFAULT_HOME_STYLE),
   /** 배치나 벽지·바닥·액자를 마지막으로 바꾼 시각. 다른 값만 바꾼 기기의 옛 집이 새 집을 덮지 않게 따로 센다. 0 = 이 값이 없던 때의 저장 */
   homeUpdatedAt: z.number().default(0),
+  /** 분신 씅질이에서 마지막으로 코인을 받은 판(matchId). 그 결과가 다시 와도 두 번 주지 않는다 */
+  cloneMatchPaid: z.string().max(64).optional(),
   updatedAt: z.number(),
 });
 
