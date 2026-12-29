@@ -72,8 +72,7 @@ describe.each(MAPS)('5분 동안 돌아다니기 ($name)', (map) => {
   const bowls = new Set<number>();
   const headings = Array<number>(16).fill(0);
   const walks: number[] = [];
-  const pauseBeforeAct: number[] = [];
-  /** 끝까지 먹은 그릇마다 걸린 틱 */
+  /** 한 번 먹을 때마다 걸린 틱 */
   const meals: number[] = [];
   let broken = 0;
   let slowSteps = 0;
@@ -113,7 +112,6 @@ describe.each(MAPS)('5분 동안 돌아다니기 ($name)', (map) => {
         rested++;
         still[i]!++;
         longestStill = Math.max(longestStill, still[i]!);
-        if (c.action !== p.action && c.action !== 'idle') pauseBeforeAct.push(still[i]!);
         if (c.action === 'eat' && p.action !== 'eat') {
           bowls.add(cloneBowlNear(map, c)!);
         }
@@ -131,9 +129,8 @@ describe.each(MAPS)('5분 동안 돌아다니기 ($name)', (map) => {
   test('벽에 들어가거나 끼거나 비비지 않는다', () => {
     expect(broken).toBe(0);
     expect(slowSteps / walked).toBeLessThan(0.001);
-    // 가장 길게 쉬는 것보다 오래 서 있지 않는다
-    const longest = Math.max(...Object.values(clones.rest).map((r) => r.ms[1]));
-    expect(longestStill).toBeLessThan(cloneTicks(longest + clones.settleMs[1] + 1_000));
+    // 오래 있기를 두 번 잇는 것보다 길게 서 있으면 끼인 것이다
+    expect(longestStill).toBeLessThan(cloneTicks(clones.lingerMs[1] * 2));
   });
 
   test('사람도 낼 수 있는 동작만 섞어 쓴다', () => {
@@ -141,13 +138,13 @@ describe.each(MAPS)('5분 동안 돌아다니기 ($name)', (map) => {
     const total = [...seen.values()].reduce((a, b) => a + b);
     expect(seen.get('walk')! / total).toBeGreaterThan(0.1);
     expect(seen.get('walk')! / total).toBeLessThan(0.95);
-    // 멈추자마자 같은 틱에 버튼을 누르지 않는다
-    expect(Math.min(...pauseBeforeAct)).toBeGreaterThan(1);
   });
 
   test('네 그릇에 모두 가끔 들러 끝까지 먹는다', () => {
     expect(bowls.size).toBe(4);
-    expect(new Set(meals)).toEqual(new Set([cloneTicks(bugeo.eatMs)]));
+    const whole = cloneTicks(bugeo.eatMs);
+    expect(Math.max(...meals)).toBe(whole);
+    expect(meals.filter((ticks) => ticks === whole).length).toBeGreaterThan(meals.length / 2);
     // 길찾기는 걷기 시작할 때 한 번까지다
     expect(paths).toBeLessThanOrEqual(walks.length + clones.count * 2);
   });
@@ -172,6 +169,49 @@ describe.each(MAPS)('5분 동안 돌아다니기 ($name)', (map) => {
   });
 });
 
+// 분신이 한 번도 내지 않는 모양이 있으면, 사람이 그것을 한 번 내는 순간 정체가 드러난다
+test('사람이 어쩌다 내는 모양을 분신도 낸다', () => {
+  const shapes = new Map<string, number>();
+  const count = (shape: string) => shapes.set(shape, (shapes.get(shape) ?? 0) + 1);
+  for (const seed of [1, 2, 3, 4]) {
+    const since = Array<number>(clones.count).fill(0);
+    const firstWalk = Array<boolean>(clones.count).fill(true);
+    const still = Array<number>(clones.count).fill(0);
+    roam(TEST_MAP, seed, FIVE_MIN, (cats, before) =>
+      cats.forEach((c, i) => {
+        const p = before[i]!;
+        if (c.action !== p.action) {
+          count(`${p.action}>${c.action}`);
+          if (p.action === 'walk' && since[i]! <= 3) count('짧은 걸음');
+          if (p.action === 'eat' && since[i]! < cloneTicks(bugeo.eatMs)) count('먹다 말기');
+          since[i] = 0;
+        }
+        since[i]!++;
+        if (c.action !== 'walk') {
+          if (++still[i]! === cloneTicks(20_000)) count('20초 넘게 제자리');
+          return;
+        }
+        if (!firstWalk[i] && still[i]! > 0 && still[i]! <= 7) count('짧은 멈춤');
+        still[i] = 0;
+        firstWalk[i] = false;
+        if (since[i]! <= 3 && p.dir !== null && p.dir !== c.dir) count('출발하자마자 고쳐 잡기');
+      }),
+    );
+  }
+  const actions = ['idle', 'groom', 'loaf', 'eat'];
+  const expected = [
+    ...actions.flatMap((a) => [`walk>${a}`, `${a}>walk`, `idle>${a}`, `${a}>idle`]),
+    'groom>loaf',
+    'loaf>groom',
+    '짧은 걸음',
+    '짧은 멈춤',
+    '먹다 말기',
+    '20초 넘게 제자리',
+    '출발하자마자 고쳐 잡기',
+  ].filter((shape) => shape !== 'idle>idle');
+  for (const shape of expected) expect(shapes.get(shape) ?? 0, shape).toBeGreaterThan(0);
+});
+
 test('같은 난수면 똑같이 움직인다', () => {
   const trace = () => {
     const at: number[] = [];
@@ -189,7 +229,6 @@ test('길을 못 찾는 틱에는 그릇 대신 그냥 걷는다', () => {
   let walked = 0;
   for (let t = 0; t < 5000; t++) {
     const input = ai.think(cat);
-    expect(input.act).not.toBe('eat');
     stepCloneMotion(TEST_MAP, cat, input);
     if (cat.action === 'walk') walked++;
   }

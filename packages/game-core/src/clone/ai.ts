@@ -1,7 +1,7 @@
 import { CLONE_TUNING, isWalkable } from '@psv/shared';
 import type { CloneAct, CloneInput, CloneMapDef, Vec2, WalkGrid } from '@psv/shared';
 import { findPath, nearestWalkable, segmentClear } from '../pathfinding';
-import { wrapAngle } from '../walk';
+import { canStand, wrapAngle } from '../walk';
 import {
   CLONE_STILL,
   cloneAngle,
@@ -61,11 +61,17 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
   const loose = keys ? 0 : random() ** 2;
   const snap = (turn: number) => (keys ? Math.round(turn / EIGHTH) * EIGHTH : turn);
 
-  // 멈춰 있을 때: settle만큼 섰다가 act를 누르고 hold만큼 머문다. 멈추자마자 누르면 사람 손이 아니다
+  /** 걷기 시작할 때 손이 쏠리는 비율 */
+  const clumsy = random() * clones.clumsy;
+  const chance = (p: number) => random() < p;
+  /** 1부터 max까지의 정수 */
+  const upTo = (max: number) => 1 + Math.floor(random() * max);
+
+  // 멈춰 있을 때: settle만큼 섰다가 act를 누르고 hold만큼 머문다
   let walking = false;
   let settle = 0;
   let act: CloneAct | null = null;
-  let hold = ticksIn([0, clones.rest.stand.ms[1]]);
+  let hold = 0;
 
   // 걸을 때: heading으로 가되 가끔 aim을 새로 잡고, 실제로 미는 방향(steer)을 dragLeft 틱에 걸쳐 aim까지 옮긴다
   let trip: Trip | null = null;
@@ -77,22 +83,73 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
   let aim = 0;
   let steer: number | null = null;
   let last: Vec2 | null = null;
+  /** 걷다가 잠깐 손을 뗀 틱 */
+  let gap = 0;
+  /** 손이 쏠려 빗나간 각과 남은 틱 */
+  let slip = 0;
+  let slipLeft = 0;
+  /** 한 걸음 더 간 다음에 할 멈춤 */
+  let stopping: (() => void) | null = null;
+  /** 이번 걸음은 남과 가까이 서도, 벽에 바짝 붙어도 된다 */
+  let close = false;
+  let snug = false;
 
-  function stop(next: CloneAct | null, holdTicks: number): void {
+  /** next를 누르고(null이면 그냥 서서) 머문다 */
+  function stay(next: CloneAct | null, holdTicks: number, wait: number): void {
     walking = false;
     trip = null;
-    settle = next ? ticksIn(clones.settleMs) : 0;
+    settle = wait;
     act = next;
     hold = holdTicks;
   }
 
-  function rest(): void {
+  /** 멈춘 다음 버튼을 누르기까지 */
+  const reaction = () => (chance(clones.quickChance) ? upTo(2) - 1 : ticksIn(clones.settleMs));
+
+  function holdFor(ms: readonly [number, number]): number {
+    if (chance(clones.cutChance)) return upTo(cloneTicks(ms[0]));
+    return ticksIn(chance(clones.lingerChance) ? clones.lingerMs : ms);
+  }
+
+  /** 다 먹고 조금 있을 만큼. 가끔은 먹다 만다 */
+  function mealTicks(): number {
+    const meal = cloneTicks(bugeo.eatMs);
+    return chance(clones.cutChance) ? upTo(meal - 1) : meal + reaction();
+  }
+
+  function pickRest(): 'stand' | 'groom' | 'loaf' {
     const { stand, groom, loaf } = clones.rest;
     const roll = random() * (stand.weight + groom.weight + loaf.weight);
-    if (roll < stand.weight) stop(null, ticksIn(stand.ms));
-    else if (roll < stand.weight + groom.weight) stop('groom', ticksIn(groom.ms));
-    else stop('loaf', ticksIn(loaf.ms));
+    if (roll < stand.weight) return 'stand';
+    return roll < stand.weight + groom.weight ? 'groom' : 'loaf';
   }
+
+  /** 걷다가 멈춰 쉰다 */
+  function rest(): void {
+    const kind = pickRest();
+    const ticks = holdFor(clones.rest[kind].ms);
+    if (kind === 'stand') stay(null, ticks, 0);
+    else stay(kind, ticks, reaction());
+  }
+
+  /** 쉬던 자리에서 걷지 않고 다른 동작으로 이어 간다 */
+  function restOn(self: Readonly<CloneMotion>): void {
+    const { action } = self;
+    if (action !== 'eat' && cloneBowlNear(map, self) !== null && chance(clones.eatAgain)) {
+      stay('eat', mealTicks(), 0);
+      return;
+    }
+    const kind = pickRest();
+    const ticks = holdFor(clones.rest[kind].ms);
+    const on = action === 'groom' || action === 'loaf' ? action : null;
+    // 하던 것을 한 번 더 누르면 풀린다. 먹던 것은 풀 수 없어 그대로 마저 먹는다
+    if (kind === 'stand' || kind === action) stay(on, ticks, 0);
+    else stay(kind, ticks, 0);
+  }
+
+  // 처음부터 쉬는 중이었던 것처럼 시작한다. 저마다 다른 때에 움직이기 시작한다
+  rest();
+  hold = Math.floor(random() * hold);
 
   const ahead = (from: Vec2, angle: number, dist: number): Vec2 => ({
     x: from.x + Math.sin(angle) * dist,
@@ -116,7 +173,7 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
       dir = cloneTurn(dir, hand);
       at.x += Math.sin(cloneAngle(dir)) * STEP;
       at.z += Math.cos(cloneAngle(dir)) * STEP;
-      if (!isWalkable(nav, at)) return false;
+      if (!(snug ? canStand(map, at.x, at.z) : isWalkable(nav, at))) return false;
     }
     return true;
   }
@@ -170,7 +227,7 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
         bowl,
         path,
         stopAt: between(clones.bowlStop) * bugeo.reach,
-        stroll: random() < clones.strollChance,
+        stroll: chance(clones.strollChance),
       }
     );
   }
@@ -180,15 +237,18 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     steer = null;
     last = null;
     aimLeft = 0;
-    walkLeft = ticksIn(clones.walkMs);
     turnLeft = 0;
-    trip = random() < clones.bowlChance ? planTrip(self) : null;
+    close = chance(clones.closeChance);
+    snug = chance(clones.snugChance);
+    const tap = chance(clones.tapChance);
+    walkLeft = tap ? upTo(5) - 1 : ticksIn(clones.walkMs);
+    trip = !tap && chance(clones.bowlChance) ? planTrip(self) : null;
   }
 
   /** 트여 있으면 가끔은 다음에 겨눌 때까지 천천히 끌어 돈다 */
   function drag(self: Readonly<CloneMotion>): void {
     const ticks = 1 + Math.floor(random() * aimLeft);
-    if (random() < clones.dragChance * loose && clear(self, aim, aimLeft + TURN_ROOM, ticks))
+    if (chance(clones.dragChance * loose) && clear(self, aim, aimLeft + TURN_ROOM, ticks))
       dragLeft = ticks;
   }
 
@@ -201,9 +261,11 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
       aimLeft = Math.min(aimLeft, Math.max(1, Math.floor(distance(self, to) / STEP)));
       return angleTo(self, to);
     };
-    const free = (angle: number) => clear(self, angle, aimLeft + TURN_ROOM, dragLeft);
+    // 벽을 꺼리지 않을 때는 닿기 직전에야 돌아선다
+    const room = snug ? 1 : TURN_ROOM;
+    const free = (angle: number) => clear(self, angle, aimLeft + room, dragLeft);
 
-    if (!isWalkable(nav, self)) {
+    if (!snug && !isWalkable(nav, self)) {
       aim = toward(nearestWalkable(nav, self) ?? self);
       return;
     }
@@ -248,6 +310,16 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
       heading = aim = straight + cloneAngle(nudge ?? 0);
       return;
     }
+    if (steer !== null && turnLeft > 0 && chance(clones.curveChance)) {
+      const ticks = ticksIn(clones.curveMs);
+      const end = heading + (random() * 2 - 1) * 0.9 * Math.PI;
+      if (clear(self, end, ticks + room, ticks)) {
+        heading = aim = end;
+        aimLeft = dragLeft = ticks;
+        turnLeft = Math.max(turnLeft, ticks + 1);
+        return;
+      }
+    }
     if (turnLeft > 0 && free(heading + off)) {
       aim = heading + off;
       drag(self);
@@ -270,32 +342,55 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
     else drag(self);
   }
 
+  /** 몇 틱 동안 한두 눈금(키보드는 45도) 빗나가게 민다. 벽 쪽이면 하지 않는다 */
+  function slipHand(self: Readonly<CloneMotion>, ticks: number): void {
+    const off = (keys ? EIGHTH : cloneAngle(1 + random() * 2.5)) * (chance(0.5) ? 1 : -1);
+    if (!clear(self, aim + off, TURN_ROOM / 2)) return;
+    slip = off;
+    slipLeft = ticks;
+  }
+
+  /** 바로 멈추거나, 손을 떼며 한 걸음 빗나간 다음 멈춘다 */
+  function finish(self: Readonly<CloneMotion>, then: () => void): void {
+    if (chance(clumsy / 3)) slipHand(self, 1);
+    if (slipLeft > 0) stopping = then;
+    else then();
+  }
+
   /** 멈출 때가 됐으면 멈춘다 */
-  function maybeStop(self: Vec2): void {
+  function maybeStop(self: Readonly<CloneMotion>): void {
     if (trip) {
       const { bowl, path, stopAt } = trip;
       const there = path.length === 1 && distance(self, path[0]!) < ARRIVE;
       if (!there && distance(self, map.bowls[bowl]!) > stopAt) return;
-      if (nearestCat(self, self) < clones.eatApart) {
+      if (!close && nearestCat(self, self) < clones.eatApart) {
         if (!there) return;
         trip = null;
         turnLeft = 0;
         return;
       }
-      if (cloneBowlNear(map, self) === bowl)
-        stop('eat', cloneTicks(bugeo.eatMs) + ticksIn(clones.settleMs));
-      else rest();
+      finish(self, () => {
+        if (cloneBowlNear(map, self) !== bowl || chance(clones.skipChance)) rest();
+        else stay('eat', mealTicks(), reaction());
+      });
       return;
     }
     if (walkLeft-- > 0) return;
     // 남과 겹쳐 서지 않게 조금 더 걷는다
-    if (nearestCat(self, self) < clones.restApart) walkLeft = ticksIn(clones.reaimMs);
-    else rest();
+    if (!close && nearestCat(self, self) < clones.restApart) walkLeft = ticksIn(clones.reaimMs);
+    else finish(self, rest);
   }
 
   return {
     think(self) {
-      if (walking) maybeStop(self);
+      if (gap > 0) {
+        gap--;
+        return CLONE_STILL;
+      }
+      if (stopping) {
+        stopping();
+        stopping = null;
+      } else if (walking) maybeStop(self);
       if (!walking) {
         if (settle > 0) {
           settle--;
@@ -310,6 +405,12 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
           hold--;
           return CLONE_STILL;
         }
+        if (chance(clones.restAgain)) {
+          restOn(self);
+          const now = act;
+          act = null;
+          return { ...CLONE_STILL, act: now };
+        }
         startWalk(self);
       }
       if (last && distance(last, self) < STEP / 2) {
@@ -319,9 +420,28 @@ export function createCloneAi(world: CloneWorld, random: () => number): CloneAi 
         steer = null;
       }
       turnLeft--;
-      if (aimLeft-- <= 0 || (!trip && turnLeft === 0)) takeAim(self);
+      const starting = steer === null;
+      if (aimLeft-- <= 0 || (!trip && turnLeft === 0)) {
+        const turning = turnLeft <= 0 && (!trip || trip.stroll);
+        const lift = turning ? clones.gapChance.turn : clones.gapChance.aim;
+        if (!starting && !stopping && chance(lift)) {
+          // 엄지를 뗐다가 다시 댄다
+          gap = upTo(7) - 1;
+          aimLeft = 0;
+          steer = null;
+          last = null;
+          return CLONE_STILL;
+        }
+        takeAim(self);
+      }
       if (!walking) return CLONE_STILL;
-      steer = steer === null ? aim : steer + wrapAngle(aim - steer) / dragLeft;
+      if (starting && !stopping && chance(clumsy)) slipHand(self, upTo(3));
+      if (steer === null || slip !== 0) steer = aim;
+      else steer += wrapAngle(aim - steer) / dragLeft;
+      if (slipLeft > 0) {
+        slipLeft--;
+        steer = aim + slip;
+      } else slip = 0;
       dragLeft = Math.max(1, dragLeft - 1);
       last = { x: self.x, z: self.z };
       return { x: Math.sin(steer), z: Math.cos(steer), run: false, act: null };
