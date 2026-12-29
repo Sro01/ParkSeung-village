@@ -4,8 +4,8 @@ import { CAT_TUNING } from '@psv/game-core';
 import { CAT_CLIPS, CAT_STATE_CLIPS, CAT_VIEW_SCALE, catClipFor, smoothAngle } from './catView';
 
 describe('CAT_STATE_CLIPS', () => {
-  it('모든 상태가 씅질이 glb의 26개 클립 중 하나에 대응한다', () => {
-    expect(CAT_CLIPS).toHaveLength(26);
+  it('모든 상태가 씅질이 glb의 27개 클립 중 하나에 대응한다', () => {
+    expect(CAT_CLIPS).toHaveLength(27);
     for (const state of CAT_STATE_NAMES) {
       const entry = CAT_STATE_CLIPS[state];
       expect(entry, state).toBeDefined();

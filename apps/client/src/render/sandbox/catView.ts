@@ -21,7 +21,7 @@ import { createGuestMotion, type CatPose } from './guestMotion';
 
 export const CAT_URL = '/models/seungjil.glb';
 
-/** 씅질이 glb의 클립 26개 */
+/** 씅질이 glb의 클립 27개 */
 export const CAT_CLIPS = [
   'idle',
   'walk',
@@ -49,6 +49,7 @@ export const CAT_CLIPS = [
   'peek',
   'lie',
   'curl',
+  'punch',
 ] as const;
 export type CatClip = (typeof CAT_CLIPS)[number];
 
@@ -137,7 +138,8 @@ const FLOOR_CLIPS: ReadonlySet<CatClip> = new Set([
 /** 한 번 재생 클립이 끝난 뒤 이어 둘 자세(기본 idle). 코 핥기는 앉은 자세로 끝난다 */
 const AFTER_ONCE: Partial<Record<CatClip, CatClip>> = { lickNose: 'sit' };
 
-const gait = (clip: keyof typeof GAIT, speed: number) => ({
+/** 그 빠르기(m/s)에 발이 미끄러지지 않는 걸음 */
+export const gait = (clip: keyof typeof GAIT, speed: number) => ({
   clip,
   loop: true,
   timeScale: Math.min(GAIT[clip].max, Math.max(MIN_TIME_SCALE, speed / GAIT[clip].natural)),
