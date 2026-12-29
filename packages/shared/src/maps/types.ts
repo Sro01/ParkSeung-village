@@ -20,6 +20,7 @@ export const PARKSEUNG_PROP_KINDS = [
   'flowerbed',
   'fence',
   'minigame_gate',
+  'clone_gate',
   'sign_dong101',
   'seungjil_statue',
 ] as const;
@@ -183,6 +184,13 @@ export const PROP_FOOTPRINTS: Readonly<Record<PropKind, PropFootprint>> = {
     h: 3.2,
     walkable: true,
     label: '미니게임 입구 아치(통과형, 간판 글자는 클라이언트가 입힘)',
+  },
+  clone_gate: {
+    w: 3,
+    d: 1,
+    h: 3.8,
+    walkable: true,
+    label: '멀티 게임 "분신 씅질이" 입구 아치(통과형, 친구 마을에서만 보임)',
   },
   sign_dong101: {
     w: 1.2,

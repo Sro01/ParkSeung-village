@@ -22,6 +22,7 @@ import {
   type GuestSpot,
 } from '@psv/game-core';
 import {
+  ENTRANCE_RADIUS,
   EMOTES,
   GROUND_SEAT,
   MAPS,
@@ -93,6 +94,7 @@ import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   catInReach,
+  cloneGateOf,
   createCatPresence,
   entranceNear,
   floatsNear,
@@ -278,7 +280,7 @@ export async function createSandbox(
       : null;
   const loads = await Promise.allSettled([
     homeLoad?.then((h) => h.view) ??
-      buildMap(engine, map, { housePlates: handle.kind === 'friend' }),
+      buildMap(engine, map, { friendVillage: handle.kind === 'friend' }),
     createResidentView(look.gender, look.outfit),
     createCatView({ costume: start.costume }),
   ] as const);
@@ -579,6 +581,7 @@ export async function createSandbox(
   const decoTracker = createDecorationTracker();
   const decoAppear = createDecorationAppear();
   const pendingDecos: string[] = [];
+  const cloneGate = cloneGateOf(map, handle.kind);
   let eventOpen = xmasOpen();
   let portals = openPortals(map, handle.kind, handle.state.revealed, eventOpen);
   const refreshPortals = () => {
@@ -1110,6 +1113,8 @@ export async function createSandbox(
     remoteMarks.forEach(syncRemoteMarks);
 
     sample.entrance = entranceNear(map, pos);
+    sample.cloneGate =
+      cloneGate !== null && Math.hypot(cloneGate.x - pos.x, cloneGate.z - pos.z) <= ENTRANCE_RADIUS;
     sample.statue = statueNear(map, pos);
     if (eventOpen !== xmasOpen()) {
       eventOpen = !eventOpen;

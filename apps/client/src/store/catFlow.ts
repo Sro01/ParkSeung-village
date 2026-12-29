@@ -291,6 +291,12 @@ function floatFace(spot: FloatUse, ctx: FloatContext) {
         hint: ctx.chased ? CHASED_ENTRANCE_HINT : null,
       };
     }
+    case 'clone':
+      return {
+        label: '분신 씅질이 들어가기',
+        text: '분신 씅질이',
+        hint: ctx.chased ? CHASED_ENTRANCE_HINT : null,
+      };
     case 'statue':
       return icon('씅코인 받기', ctx.statueReady ? null : '내일 또 받을 수 있어요');
     case 'snowman':

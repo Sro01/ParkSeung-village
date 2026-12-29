@@ -14,6 +14,7 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   pine: true,
   gate_arch: true,
   minigame_gate: true,
+  clone_gate: true,
   billboard: true,
   sign_bugeo: true,
   sign_dong101: true,

@@ -23,6 +23,7 @@ import {
   INTERACTION_CLIPS,
   catInReach,
   createCatPresence,
+  cloneGateOf,
   entranceNear,
   floatsNear,
   houseNear,
@@ -151,6 +152,15 @@ describe('statueNear', () => {
   });
 });
 
+describe('cloneGateOf', () => {
+  it('분신 씅질이 아치는 친구 마을의 박승마을에만 있다', () => {
+    const { parkseung, dong101 } = MAPS;
+    expect(cloneGateOf(parkseung, 'friend')).toEqual(parkseung.cloneGate?.at);
+    expect(cloneGateOf(parkseung, 'public')).toBeNull();
+    expect(cloneGateOf(dong101, 'friend')).toBeNull();
+  });
+});
+
 describe('placesNear', () => {
   const top = { x: 1, y: 2, z: 3 };
   const keys = (map: MapDef, patch: Partial<SceneStatus>) =>
@@ -167,6 +177,7 @@ describe('placesNear', () => {
     expect(keys(parkseung, { house: 3 })).toEqual(['house']);
     expect(keys(parkseung, { statue: true })).toEqual(['statue']);
     expect(keys(parkseung, { entrance: 'flee366' })).toEqual(['minigame']);
+    expect(keys(parkseung, { cloneGate: true })).toEqual(['clone']);
   });
 
   it('앉아 있으면 간식만 받을 수 있고 다른 곳은 일어나야 나온다', () => {

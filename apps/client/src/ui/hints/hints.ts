@@ -81,6 +81,11 @@ export const HINTS: readonly Hint[] = [
     when: ({ status }) => status.entrance !== null && !status.chased,
   },
   {
+    id: 'cloneGate',
+    text: '분신 씅질이는 친구와 함께하는 게임이에요. 둘 이상이 이 아치로 들어와 모두 준비하면 시작해요',
+    when: ({ status }) => status.cloneGate && !status.chased,
+  },
+  {
     id: 'friendVillage',
     text: '왼쪽 위 ‘우리 마을’ 칩을 누르면 마을이 얼마나 꾸며졌는지 볼 수 있어요',
     // 이벤트 맵에는 그 칩도 집도 없다

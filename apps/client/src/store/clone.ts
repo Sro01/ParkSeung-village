@@ -379,6 +379,8 @@ export async function leaveClone(): Promise<void> {
   joinSeq++;
   const old = handle;
   detach();
+  // 돌아가다 멈춰 새로고침하면 게임이 아니라 마을 쪽으로 가게
+  cloneToken.clear();
   useCloneStore.setState({ ...INITIAL, code, stage: 'leaving' });
   await settle(old?.leave());
   // 붙는 중이던 입장은 끝나거나 실패할 때까지 기다린다. 늦게 붙은 게임 자리는 마을 자리를 끊는다
@@ -386,7 +388,6 @@ export async function leaveClone(): Promise<void> {
   cloneToken.clear();
   let failed = true;
   if (code) {
-    // fromClone: 아치 앞에 선다(`RoomRequest`에 칸이 생기면 그대로 실린다)
     const back = { kind: 'friend' as const, map: 'parkseung' as const, code, fromClone: true };
     failed = (await enterRoom(back)) !== null;
   }
@@ -397,12 +398,17 @@ export async function leaveClone(): Promise<void> {
   }
 }
 
-/** 앱 시작 때 한 번: 새로고침 직전 유예 안에 게임 방에 있었으면 돌아가고 true(마을 복귀는 건너뛴다) */
+/** 앱 시작 때 한 번: 새로고침 전에 게임 방에 있었으면 유예 안에는 게임으로, 지났으면 마을의 아치 앞으로 가고 true */
 export function resumeClone(): boolean {
   if (useCloneStore.getState().stage !== 'idle') return true;
-  const saved = cloneToken.fresh(RECONNECT_GRACE_SEC * 1000);
+  const saved = cloneToken.read();
   if (!saved || !useProgressStore.getState().progress) return false;
-  void enterClone(saved.code);
+  if (cloneToken.fresh(RECONNECT_GRACE_SEC * 1000)) void enterClone(saved.code);
+  else {
+    useCloneStore.setState({ code: saved.code });
+    useSessionStore.getState().goTo('clone');
+    void leaveClone();
+  }
   return true;
 }
 

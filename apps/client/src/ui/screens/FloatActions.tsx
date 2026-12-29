@@ -6,6 +6,7 @@ import {
   DoorOpen,
   Flame,
   Gamepad2,
+  Ghost,
   Gift,
   House,
   Paintbrush,
@@ -27,6 +28,7 @@ const ICONS: Record<Exclude<FloatAction['kind'], 'treat'>, typeof Power> = {
   portal: DoorOpen,
   house: House,
   minigame: Gamepad2,
+  clone: Ghost,
   statue: Gift,
   snowman: Paintbrush,
 };

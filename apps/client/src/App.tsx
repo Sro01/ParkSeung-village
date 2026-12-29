@@ -8,7 +8,8 @@ import { installMobileGuards } from '@/platform/mobileGuards';
 import { PwaHint } from '@/platform/PwaHint';
 import { StaleBuildNotice } from '@/platform/StaleBuildNotice';
 import { isPortrait, useVisualViewportSize } from '@/platform/viewport';
-import { cloneViewOf, resumeClone, useCloneStore } from '@/store/clone';
+import { setCloneEntry } from '@/store/cat';
+import { cloneViewOf, enterClone, resumeClone, useCloneStore } from '@/store/clone';
 import { startProgressSync, useProgressStore } from '@/store/progress';
 import { resumeRoom } from '@/store/room';
 import { useSessionStore } from '@/store/session';
@@ -76,6 +77,8 @@ export function App() {
     // 첫 입력 전에는 오디오 모듈이 기억만 해 두었다가 첫 탭에 튼다
     playBgm(bgm);
   }, [bgm]);
+
+  useEffect(() => setCloneEntry((code) => void enterClone(code)), []);
 
   useEffect(() => startProgressSync(), []);
 
@@ -150,7 +153,16 @@ function CloneScreen() {
   const view = useCloneStore(cloneViewOf);
   return (
     <CloneBoundary key={view}>
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <p
+            role="status"
+            className="flex h-full items-center justify-center text-body font-medium text-fg-dim"
+          >
+            불러오는 중…
+          </p>
+        }
+      >
         {view === 'lobby' && <CloneLobby />}
         {view === 'game' && <CloneHud />}
         {view === 'result' && <CloneResultCard />}

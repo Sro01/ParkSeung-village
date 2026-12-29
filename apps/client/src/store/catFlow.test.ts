@@ -183,6 +183,7 @@ describe('interactionMenu', () => {
 
 const status = (patch: Partial<SceneStatus> = {}): SceneStatus => ({
   entrance: null,
+  cloneGate: false,
   statue: false,
   portal: null,
   house: null,

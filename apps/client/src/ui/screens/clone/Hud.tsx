@@ -76,8 +76,10 @@ export function CloneHud() {
 function Countdown() {
   const countdown = useCloneStore((s) => s.countdown);
   const scene = useCloneStore((s) => s.scene);
+  // 끊긴 동안에는 틱이 멈춰 숫자가 굳는다
+  const connected = useCloneStore((s) => s.connection === 'connected');
   // 장면이 실패하면 그 안내만 남긴다
-  if (countdown === null || scene === 'error') return null;
+  if (countdown === null || !connected || scene === 'error') return null;
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-10">
       <span

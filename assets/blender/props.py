@@ -238,7 +238,8 @@ def make_materials(map_id):
     faces = {
         "parkseung": {
             "BillboardPhoto": "#fefefe", "BillboardCaption": "#b44fe0", "GateArchSign": "#c9a43a",
-            "SignBugeoFace": "#d1aa45", "MinigameGateSign": "#ffd54f", "SignDong101Face": "#1e66c8",
+            "SignBugeoFace": "#d1aa45", "MinigameGateSign": "#ffd54f", "CloneGateSign": "#2b2f7c",
+            "SignDong101Face": "#1e66c8",
             "Deco2Face": "#ff8fb1",
         },
         "dong101": {
@@ -459,6 +460,26 @@ def build_minigame_gate(k):
     k.face("minigame_gate_sign", "MinigameGateSign", quads)
 
 
+def build_clone_gate(k):
+    """멀티 게임 "분신 씅질이" 입구: 미니게임 아치와 같은 틀에 홀로그램 색, 간판 위에 씅질이 머리와 양옆의 분신 둘."""
+    p = k.body
+    for x in (-1.35, 1.35):
+        p.box((0.3, 0.3, 2.4), (x, 0, 1.2), "#43489c")
+        for z in (0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1):  # 주사선
+            p.box((0.33, 0.33, 0.06), (x, 0, z), "#7df3ff")
+        p.box((0.3, 0.9, 0.12), (x, 0, 0.06), "concrete")
+    quads = framed_panel(p, 3.0, 0.85, 0.32, (0.15, 0.1), (0, 0, 2.75), "#7a5cf0", "#c9f6ff")
+    for x, fur, eye, s in ((-0.85, "#6fe9fb", "#ffffff", 0.8), (0, "#26262c", "#7be04a", 1.0),
+                           (0.85, "#b59bff", "#ffffff", 0.8)):
+        z = 3.17 + 0.2 * s
+        p.box((0.56 * s, 0.3 * s, 0.42 * s), (x, 0, z), fur, bevel=0.07 * s)
+        for side in (-1, 1):
+            p.cyl(0.13 * s, 0.26 * s, (x + side * 0.17 * s, 0, z + 0.18 * s), fur, seg=4, r2=0, smooth=False)
+            for y in (-1, 1):  # 앞뒤 어느 쪽에서 봐도 얼굴
+                p.box((0.1 * s, 0.03, 0.1 * s), (x + side * 0.13 * s, y * 0.15 * s, z + 0.03 * s), eye)
+    k.face("clone_gate_sign", "CloneGateSign", quads)
+
+
 def build_arrow_sign(k, face_name, face_mat, board, tip_dir):
     """이동 표지판: 기둥 + 화살표 판. tip_dir=+1이면 화살표가 보는 사람의 오른쪽."""
     p = k.body
@@ -650,6 +671,7 @@ def build_parkseung(mats):
                      ("house_b", build_house_b), ("house_c", build_house_c), ("tree", build_tree),
                      ("lamp", build_lamp_box), ("bench", build_bench_pink), ("flowerbed", build_flowerbed),
                      ("fence", build_fence), ("minigame_gate", build_minigame_gate),
+                     ("clone_gate", build_clone_gate),
                      ("seungjil_statue", build_seungjil_statue)]:
         k = Kind(name, mats)
         fn(k)
@@ -1193,7 +1215,7 @@ def render_all(map_id, nodes, maps_data, out_dir):
         lineup_render(out("buildings"), nodes, by_name,
                       ["gate_arch", "house_a", "house_b", "house_c", "billboard"], gap=1.5)
         lineup_render(out("small"), nodes, by_name,
-                      ["tree", "lamp", "bench", "flowerbed", "fence", "minigame_gate", "sign_bugeo",
+                      ["tree", "lamp", "bench", "flowerbed", "fence", "minigame_gate", "clone_gate", "sign_bugeo",
                        "sign_dong101"], gap=0.8, az=24, el=14)
         lineup_render(out("deco"), nodes, by_name, [f"deco_{i}" for i in range(10)], gap=0.8, az=24, el=16)
         for view, az in (("statue", 0), ("statue-side", 40)):

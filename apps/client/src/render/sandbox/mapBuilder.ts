@@ -121,6 +121,7 @@ const CENTER_LINE_COLOR = '#f2c230';
 const ENTRANCE_COLOR = '#ffd23f';
 const PORTAL_COLOR = '#b57bff';
 const EVENT_PORTAL_COLOR = '#ff4b55';
+const CLONE_GATE_COLOR = '#3fdcff';
 
 /** 마을 맵과, 집·포털·장식이 없는 게임 맵 */
 type BuildableMap = MapDef | CloneMapDef;
@@ -637,10 +638,14 @@ const breathe = () => new Promise<void>((done) => setTimeout(done));
 
 export async function buildMap(
   engine: Engine,
-  map: BuildableMap,
-  /** housePlates = 주인이 있는 집에 문패와 문 앞 표시를 단다(집을 분양하는 친구 마을에서만) */
-  { housePlates = false }: { housePlates?: boolean } = {},
+  base: BuildableMap,
+  /** 친구 마을에만 있는 것(집의 문패와 문 앞 표시, 분신 씅질이 아치)을 함께 짓는다 */
+  { friendVillage = false }: { friendVillage?: boolean } = {},
 ): Promise<MapView> {
+  const cloneGate = friendVillage && 'cloneGate' in base ? base.cloneGate : undefined;
+  const map: BuildableMap = cloneGate
+    ? { ...base, props: [...base.props, { kind: 'clone_gate', ...cloneGate }] }
+    : base;
   const url = propsUrl(map);
   const village = 'portals' in map ? map : null;
   const [gltf, photo] = await Promise.all([
@@ -744,6 +749,7 @@ export async function buildMap(
   const entranceMat = markerMaterial(ENTRANCE_COLOR);
   const portalMat = markerMaterial(PORTAL_COLOR);
   const eventMat = markerMaterial(EVENT_PORTAL_COLOR);
+  const cloneMat = markerMaterial(CLONE_GATE_COLOR);
   const gates = village?.minigameEntrances ?? [];
   if (gates.length > 0) {
     const entrances = new InstancedMesh(markerGeo, entranceMat, gates.length);
@@ -754,6 +760,14 @@ export async function buildMap(
     entrances.renderOrder = 2;
     freeze(entrances);
     root.add(entrances);
+  }
+  if (cloneGate) {
+    const mark = new Mesh(markerGeo, cloneMat);
+    mark.name = 'CloneGateMarker';
+    mark.position.set(cloneGate.at.x, groundHeight(map, cloneGate.at), cloneGate.at.z);
+    mark.renderOrder = 2;
+    freeze(mark);
+    root.add(mark);
   }
   const eventMarks = new Map<PortalMap, Mesh>();
   for (const portal of village?.portals ?? []) {
@@ -780,7 +794,7 @@ export async function buildMap(
   });
 
   const plates =
-    housePlates && village && village.houses.length > 0
+    friendVillage && village && village.houses.length > 0
       ? createHousePlates(village, { geometry: markerGeo, material: portalMat }, anisotropy)
       : null;
   if (plates) {
@@ -863,6 +877,7 @@ export async function buildMap(
       entranceMat.opacity = k;
       portalMat.opacity = k;
       eventMat.opacity = k;
+      cloneMat.opacity = k;
     },
     dispose() {
       if (disposed) return;
@@ -873,6 +888,7 @@ export async function buildMap(
       disposeObject(root);
       markerGeo.dispose();
       eventMat.dispose();
+      cloneMat.dispose();
       // 이 맵에 그 층이 없으면 어느 메시에도 달리지 않은 재질이다
       for (const m of [...Object.values(layers), ...Object.values(repeated), leafy._body])
         m.dispose();

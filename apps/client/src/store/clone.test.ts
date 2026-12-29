@@ -325,4 +325,21 @@ describe('분신 씅질이 저장소', () => {
     await vi.waitFor(() => expect(useCloneStore.getState().stage).toBe('joined'));
     expect(mocks.joinClone).toHaveBeenCalledOnce();
   });
+
+  test('유예가 지난 뒤에 새로고침했으면 그 마을의 아치 앞으로 간다', async () => {
+    mocks.joinVillage.mockRejectedValueOnce(new Error('NETWORK'));
+    sessionStorage.setItem(
+      CLONE_TOKEN_KEY,
+      JSON.stringify({ token: 't', code: 'ABC234', playerId: 'p-1', savedAt: Date.now() - 21_000 }),
+    );
+    expect(resumeClone()).toBe(true);
+    await vi.waitFor(() =>
+      expect(mocks.joinVillage).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'ABC234', map: 'parkseung', fromClone: true }),
+      ),
+    );
+    expect(mocks.joinClone).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CLONE_TOKEN_KEY)).toBeNull();
+    await vi.waitFor(() => expect(useSessionStore.getState().screen).toBe('lobby'));
+  });
 });

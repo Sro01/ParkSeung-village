@@ -6,6 +6,7 @@ export const SIGN_FACE_NODES = [
   'gate_arch_sign',
   'sign_bugeo_face',
   'minigame_gate_sign',
+  'clone_gate_sign',
   'sign_dong101_face',
   'deco_2_face',
   'apt_101_sign',
@@ -82,6 +83,16 @@ export function signSpec(node: SignFaceNode, text?: string): SignSpec {
         background: { kind: 'gradient', from: '#ffd23f', to: '#ffb02e' },
         color: '#3a1d00',
         border: '#b06b00',
+        area: { u0: 0.05, u1: 0.95, v0: 0.1, v1: 0.9 },
+      };
+    case 'clone_gate_sign':
+      return {
+        aspect: 4.15,
+        lines: ['분신 씅질이'],
+        background: { kind: 'gradient', from: '#1d2266', to: '#5a35b8' },
+        color: '#d5fbff',
+        stroke: '#1fa9cf',
+        border: '#7df3ff',
         area: { u0: 0.05, u1: 0.95, v0: 0.1, v1: 0.9 },
       };
     case 'sign_dong101_face':

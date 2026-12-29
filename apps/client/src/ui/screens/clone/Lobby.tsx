@@ -14,6 +14,7 @@ import { GameButton } from '@/ui/components/GameButton';
 import { Panel } from '@/ui/components/Panel';
 import { SectionTitle } from '@/ui/components/SectionTitle';
 import { NETWORK_ERROR_MESSAGE } from '@/ui/screens/codeInput';
+import { Leaving } from './CloneBoundary';
 import { Tabs, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 const PROBLEMS: Record<CloneProblem, string> = {
@@ -63,9 +64,11 @@ function Gate() {
           <p role="alert" className="text-body break-keep text-danger">
             {PROBLEMS[problem]}
           </p>
+        ) : stage === 'leaving' ? (
+          <Leaving />
         ) : (
           <p role="status" className="text-body text-fg-dim">
-            {stage === 'leaving' ? '박승마을로 돌아가는 중…' : '들어가는 중…'}
+            들어가는 중…
           </p>
         )}
         {stage !== 'leaving' && (

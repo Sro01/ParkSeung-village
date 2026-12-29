@@ -345,6 +345,7 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
           ry: predictor.motion.ry,
           action: predictor.motion.action,
         },
+        myCat: handle.mine.self?.cat ?? null,
         cats: list.map(({ id, x, z, ry, action }) => ({ id, x, z, ry, action })),
         camera: { ...viewer.view, yaw: viewer.yaw, at: camera.position.toArray() },
         ghosts: mapView.fader.ghostCount,
@@ -385,6 +386,7 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
 interface CloneProbe {
   /** 예측한 내 씅질이(틱 단위). 구경 중이면 null */
   me: Omit<CloneCatView, 'id'> | null;
+  myCat: string | null;
   /** 지금 그리는 자리 */
   cats: CloneCatView[];
   camera: CloneHudStatus['camera'] & { yaw: number; at: number[] };

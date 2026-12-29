@@ -139,7 +139,7 @@ it('주인이 있는 집에만 문패와 문 앞 표시가 있고, 달라고 하
   expect(plain.root.getObjectByName('HousePlates')).toBeUndefined();
   plain.dispose();
 
-  const view = await buildMap(engine, map, { housePlates: true });
+  const view = await buildMap(engine, map, { friendVillage: true });
   view.setOpenPortals([]);
   const marks = view.root.getObjectByName('HouseMarkers') as InstancedMesh;
   expect(marks.visible).toBe(false);
@@ -155,7 +155,7 @@ it('주인이 있는 집에만 문패와 문 앞 표시가 있고, 달라고 하
 
 it('집이 반투명해지면 문패도 함께 바뀌었다가 돌아오고, 빈집은 문패 없이 바뀐다', async () => {
   const map = MAPS.parkseung;
-  const view = await buildMap(engine, map, { housePlates: true });
+  const view = await buildMap(engine, map, { friendVillage: true });
   view.setResidents(map.houses.flatMap((_, i) => (i % 2 ? [live(i)] : [])));
   const plates = () => view.root.getObjectsByProperty('name', 'HousePlate');
   const shown = () => plates().filter((p) => p.visible).length;
@@ -273,4 +273,15 @@ it('모닥불의 굳은 불꽃은 빼고 움직이는 불을 그 자리에 두�
   }
   view.dispose();
   expect(freed).toHaveBeenCalledTimes(4);
+});
+
+it('분신 씅질이 아치와 바닥 표시는 친구 마을로 지을 때만 있다', async () => {
+  const names = (root: Group) =>
+    ['Props_clone_gate', 'CloneGateMarker'].map((n) => root.getObjectByName(n) !== undefined);
+  const plain = await buildMap(engine, MAPS.parkseung);
+  expect(names(plain.root)).toEqual([false, false]);
+  plain.dispose();
+  const friend = await buildMap(engine, MAPS.parkseung, { friendVillage: true });
+  expect(names(friend.root)).toEqual([true, true]);
+  friend.dispose();
 });

@@ -87,7 +87,7 @@ const props: MapProp[] = [
   prop('flowerbed', 76.5, 34.5),
   prop('flowerbed', 96.5, 13.5, EAST),
   prop('tree', 79.5, 9.5),
-  prop('tree', 79.5, 30.5),
+  prop('tree', 77, 30.5),
   prop('tree', 97.5, 27.5),
   prop('lamp', 80.5, 15.5),
   prop('lamp', 80.5, 24.5),

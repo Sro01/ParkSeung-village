@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useXmasOpen } from '@/platform/xmasEvent';
-import { openPortals } from '@/render/sandbox/sandboxRules';
+import { cloneGateOf, openPortals } from '@/render/sandbox/sandboxRules';
 import { useCatStore } from '@/store/cat';
 import { leaveHome, useHomeStore } from '@/store/home';
 import { bindSandboxMinimap, hudRootRef, useSandboxHud } from '@/store/hud';
@@ -122,6 +122,7 @@ export function SandboxHud() {
           ref={minimapRef}
           map={MAPS[mapId]}
           portals={portals}
+          cloneGate={kind && cloneGateOf(MAPS[mapId], kind)}
           className="absolute top-(--edge) right-(--edge)"
         />
       )}

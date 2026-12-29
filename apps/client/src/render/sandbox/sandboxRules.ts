@@ -49,6 +49,10 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
   return best?.id ?? null;
 }
 
+/** "분신 씅질이" 아치가 서 있는 자리. 친구 마을에만 있다 */
+export const cloneGateOf = (map: MapDef, kind: RoomKind): Vec2 | null =>
+  (kind === 'friend' && map.cloneGate?.at) || null;
+
 /**
  * 지금 열린 포털이 가는 맵들. 이벤트 포털은 이벤트 동안에만, 나머지는 다른 맵에서는 늘(돌아가는 길),
  * 박승마을에서는 공개 채널(다 열린 마을)과 반전된 친구 마을에서 열린다
@@ -91,6 +95,8 @@ export function statueNear(map: MapDef, me: Vec2): boolean {
 export interface SceneStatus {
   /** 반경 안의 미니게임 입구 */
   entrance: MinigameId | null;
+  /** "분신 씅질이" 아치 앞 */
+  cloneGate: boolean;
   /** 씅질이 석상 곁 */
   statue: boolean;
   /** 반경 안의 열린 포털이 가는 맵 */
@@ -140,6 +146,7 @@ export function jumpUse(s: {
 
 export const EMPTY_STATUS: SceneStatus = {
   entrance: null,
+  cloneGate: false,
   statue: false,
   portal: null,
   house: null,
@@ -171,7 +178,8 @@ type PlaceUse =
   | { kind: 'treat'; target: TreatKind }
   | { kind: 'house'; target: number }
   | { kind: 'statue'; target: 'statue' }
-  | { kind: 'minigame'; target: MinigameId };
+  | { kind: 'minigame'; target: MinigameId }
+  | { kind: 'clone'; target: 'clone' };
 
 /** 물건·장소 버튼 하나가 무엇을 하는지 */
 export type FloatUse = ThingUse | PlaceUse;
@@ -283,6 +291,8 @@ export function floatsNear(
 // 장소마다 버튼 아래 끝의 높이(m). 간판·불꽃·석상을 가리지 않는 만큼 띄운다
 const PORTAL_FLOAT_Y = 2.9;
 const GATE_FLOAT_Y = 3.3;
+// 간판 위의 씅질이 머리까지 보이게
+const CLONE_GATE_FLOAT_Y = 3.9;
 const STATUE_FLOAT_Y = 2.7;
 const TREAT_FLOAT_Y: Readonly<Record<TreatKind, number>> = { marshmallow: 1.5, cocoa: 1.7 };
 // 문패 가운데에서 위로
@@ -331,6 +341,10 @@ export function placesNear(
   if (entrance) {
     const at = map.minigameEntrances.find((e) => e.minigame === entrance)?.at;
     over('place:entrance', { kind: 'minigame', target: entrance }, at, GATE_FLOAT_Y);
+  }
+  if (s.cloneGate) {
+    const use = { kind: 'clone', target: 'clone' } as const;
+    over('place:clone', use, map.cloneGate?.at, CLONE_GATE_FLOAT_Y);
   }
   return found;
 }

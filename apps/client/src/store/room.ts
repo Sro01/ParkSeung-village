@@ -59,6 +59,8 @@ export interface RoomRequest {
   fromHome?: string;
   /** 방금 떠나온 맵. 다시 붙거나 로비에서 들어올 때는 없다 */
   fromMap?: MapId;
+  /** "분신 씅질이"에서 돌아온다. 그 아치 앞에 선다 */
+  fromClone?: boolean;
 }
 
 /** 채팅 로그에 남기는 최근 대화 수 */
@@ -77,6 +79,7 @@ function joinOptionsFor(p: PlayerProgress, req: RoomRequest): JoinOptions {
     ...(req.home ? { home: req.home } : {}),
     ...(req.fromHome ? { fromHome: req.fromHome } : {}),
     ...(req.fromMap ? { fromMap: req.fromMap } : {}),
+    ...(req.fromClone ? { fromClone: true } : {}),
     playerId: p.playerId,
     nickname: p.nickname.trim(),
     gender: p.gender,

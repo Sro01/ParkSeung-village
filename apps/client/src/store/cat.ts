@@ -91,6 +91,8 @@ const DAY_CHECK_MS = 1000;
 let handle: RoomHandle | null = null;
 // 포털 버튼이 부르는 맵 이동(@/store/room이 bindCatFlow로 넘겨준다. 그쪽이 이 모듈을 가져오므로 거꾸로는 못 가져온다)
 let travel: ((map: PortalMap) => void) | null = null;
+// 분신 씅질이 아치 버튼이 부르는 입장. `@/store/clone`도 거꾸로 이 모듈에 기대고 있어 앱이 이어 준다
+let enterClone: ((code: string) => void) | null = null;
 // 씬이 찾은 물건·장소. 버튼 글자는 씅코인·이웃 등이 바뀔 때마다 여기서 다시 정한다
 let spots: readonly FloatSpot[] = [];
 let key = 0;
@@ -202,6 +204,10 @@ function onCoverChange(cb: () => void): () => void {
   };
 }
 
+export function setCloneEntry(fn: (code: string) => void): void {
+  enterClone = fn;
+}
+
 export const useFloatsCovered = (): boolean => useSyncExternalStore(onCoverChange, floatsCovered);
 
 /** 씬이 곁의 물건·장소가 바뀔 때 부른다 */
@@ -231,6 +237,9 @@ function runFloat(float: FloatAction): void {
       return;
     case 'minigame':
       useSessionStore.getState().startMinigame(float.target);
+      return;
+    case 'clone':
+      if (handle.code) enterClone?.(handle.code);
       return;
     case 'switchOn':
     case 'switchOff':

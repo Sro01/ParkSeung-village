@@ -37,6 +37,7 @@ const OUTLINE = 'rgba(18, 22, 36, 0.9)';
 const ENTRANCE_COLOR = '#ffc93c';
 const PORTAL_COLOR = '#b9a4ff';
 const EVENT_PORTAL_COLOR = '#ff4b55';
+const CLONE_COLOR = '#3fdcff';
 const STATUE_COLOR = '#ff8fb1';
 const ME_COLOR = '#5aa9ff';
 const CAT_RING = '#6bd96b';
@@ -69,15 +70,21 @@ export function isCatOnMinimap(me: Vec2 | null, cat: Vec2 | null): boolean {
 export type MinimapMarker =
   | { kind: 'entrance'; at: Vec2; minigame: MinigameId }
   | { kind: 'portal'; at: Vec2; to: PortalMap; event: boolean }
+  | { kind: 'clone'; at: Vec2 }
   | { kind: 'statue'; at: Vec2 };
 
-/** 늘 보이는 표시: 미니게임 입구, 씅질이 석상, 그리고 열린 출입구 */
-export function minimapMarkers(map: MapDef, open: readonly PortalMap[]): MinimapMarker[] {
+/** 늘 보이는 표시: 미니게임 입구, 씅질이 석상, 그리고 열린 출입구와 분신 씅질이 아치 */
+export function minimapMarkers(
+  map: MapDef,
+  open: readonly PortalMap[],
+  cloneGate: Vec2 | null,
+): MinimapMarker[] {
   const markers: MinimapMarker[] = map.minigameEntrances.map((e) => ({
     kind: 'entrance',
     at: e.at,
     minigame: e.minigame,
   }));
+  if (cloneGate) markers.push({ kind: 'clone', at: cloneGate });
   if (map.statue) markers.push({ kind: 'statue', at: map.statue });
   for (const { at, to, event = false } of map.portals)
     if (open.includes(to)) markers.push({ kind: 'portal', at, to, event });
@@ -100,6 +107,8 @@ export interface MinimapProps {
   map: MapDef;
   /** 열린 출입구(포털)가 가는 맵. 바뀔 때만 새 배열을 준다 */
   portals: readonly PortalMap[];
+  /** 분신 씅질이 아치 자리. 없으면 null */
+  cloneGate: Vec2 | null;
   className?: string;
   ref?: Ref<MinimapHandle>;
 }
@@ -144,7 +153,7 @@ function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fil
  * 샌드박스 미니맵(오른쪽 위에 두는 것을 전제로 한 크기). 탭하면 커지고 다시 탭하면 작아진다.
  * 점 위치는 React 상태가 아니라 ref의 draw()로 넘긴다.
  */
-export function Minimap({ map, portals, className, ref }: MinimapProps) {
+export function Minimap({ map, portals, cloneGate, className, ref }: MinimapProps) {
   const expanded = useSandboxHud((s) => s.minimapExpanded);
   const setExpanded = useSandboxHud((s) => s.setMinimapExpanded);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -194,7 +203,7 @@ export function Minimap({ map, portals, className, ref }: MinimapProps) {
       dot(ctx, p.x, p.y, 3 * unit, FIRE_COLOR);
     }
 
-    for (const m of minimapMarkers(map, portals)) {
+    for (const m of minimapMarkers(map, portals, cloneGate)) {
       const p = toMinimap(t, m.at);
       if (m.kind === 'statue') {
         // 입구·포털의 네모와 구별되게 마름모
@@ -211,9 +220,15 @@ export function Minimap({ map, portals, className, ref }: MinimapProps) {
         continue;
       }
       // 입구끼리 가까이 모인 맵에서도 작은 지도에서 맞닿지 않게 입구 표시는 포털보다 작게 그린다
-      const s = (m.kind === 'entrance' ? 3 : 4) * unit;
+      const s = (m.kind === 'portal' ? 4 : 3) * unit;
       ctx.fillStyle =
-        m.kind === 'entrance' ? ENTRANCE_COLOR : m.event ? EVENT_PORTAL_COLOR : PORTAL_COLOR;
+        m.kind === 'entrance'
+          ? ENTRANCE_COLOR
+          : m.kind === 'clone'
+            ? CLONE_COLOR
+            : m.event
+              ? EVENT_PORTAL_COLOR
+              : PORTAL_COLOR;
       ctx.fillRect(p.x - s, p.y - s, s * 2, s * 2);
       ctx.strokeRect(p.x - s, p.y - s, s * 2, s * 2);
     }
@@ -248,7 +263,7 @@ export function Minimap({ map, portals, className, ref }: MinimapProps) {
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     }
-  }, [map, portals, expanded]);
+  }, [map, portals, cloneGate, expanded]);
 
   useImperativeHandle(
     ref,

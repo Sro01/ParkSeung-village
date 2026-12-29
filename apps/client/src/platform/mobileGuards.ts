@@ -13,7 +13,8 @@ export function installMobileGuards(root: HTMLElement): () => void {
     if (!isEditable(e.target)) e.preventDefault();
   };
   const blockMultiTouch = (e: TouchEvent) => {
-    if (e.touches.length > 1) e.preventDefault();
+    // 스크롤이 이미 시작된 터치는 막을 수 없고, 막으려 하면 브라우저가 경고를 낸다
+    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
   };
   const blockCtrlWheel = (e: WheelEvent) => {
     if (e.ctrlKey) e.preventDefault();
