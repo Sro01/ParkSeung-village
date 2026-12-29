@@ -1,15 +1,16 @@
 import { CLONE_MAPS } from '@psv/shared';
-import { PerspectiveCamera } from 'three';
+import { BoxGeometry, Matrix4, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createCameraZoom } from '../followCamera';
-import { bulksOf, clearDistance, createCloneViewer, fly, nextWatched } from './camera';
+import { createBlocker, type Blocker } from '../sandbox/occlusion';
+import { bulksOf, clearDistance, createCloneViewer, fly, nearCover, nextWatched } from './camera';
 
 const map = CLONE_MAPS.cloneLiving;
 const NO_TURN = { yaw: 0, pitch: 0 };
-const viewer = () => {
+const viewer = (solids: Blocker[] = []) => {
   const camera = new PerspectiveCamera();
   const zoom = createCameraZoom({ load: () => 6.5, save: () => undefined }, 0.7);
-  return { camera, viewer: createCloneViewer(camera, map, zoom) };
+  return { camera, viewer: createCloneViewer(camera, map, zoom, () => solids) };
 };
 
 describe('구경 차례', () => {
@@ -65,5 +66,18 @@ describe('따라가는 카메라', () => {
     expect(v.view).toEqual({ kind: 'free' });
     v.update(16, null, { x: 0, z: 0 }, NO_TURN, 1);
     expect(camera.position.distanceTo(from)).toBeLessThan(0.01);
+  });
+
+  it('등 뒤에 서면 바로 앞의 소품이 화면을 덮을 때는 트인 쪽으로 돌아가 선다', () => {
+    const { camera, viewer: v } = viewer();
+    v.follow({ kind: 'me' }, { x: 20, z: 15 }, 0);
+    const plain = v.yaw;
+    const at = camera.position.clone().lerp({ x: 20, y: 0.7, z: 15 }, 0.3);
+    const box = createBlocker(new BoxGeometry(2, 2, 2), new Matrix4().setPosition(at));
+    expect(nearCover(camera, 6.5, [box])).toBeGreaterThan(0.2);
+    const other = viewer([box]);
+    other.viewer.follow({ kind: 'me' }, { x: 20, z: 15 }, 0);
+    expect(other.viewer.yaw).not.toBe(plain);
+    expect(nearCover(other.camera, 6.5, [box])).toBeLessThanOrEqual(0.02);
   });
 });

@@ -1,7 +1,8 @@
 import { propArea } from '@psv/game-core';
 import { PROP_FOOTPRINTS, type CloneMapDef, type Vec2 } from '@psv/shared';
-import { MathUtils, type PerspectiveCamera, type Vector3 } from 'three';
+import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import { cameraRelativeMove, createFollowCamera, type CameraZoom } from '../followCamera';
+import { createSightLine, type Blocker } from '../sandbox/occlusion';
 import type { CloneCamera } from './types';
 
 /** 바라보는 높이(씅질이 발밑 기준, m). 사람보다 낮은 고양이의 등쯤 */
@@ -71,6 +72,57 @@ export function clearDistance(
   return wanted;
 }
 
+/** 따라가기 시작할 때 트인 방향을 찾는 방식 */
+const OPEN = {
+  /** 화면을 가로·세로 이만큼의 점으로 나눠 본다 */
+  columns: 11,
+  rows: 6,
+  /** 카메라에서 씅질이까지의 이 비율 안쪽에 있는 것만 앞을 덮는 것으로 친다 */
+  depth: 0.95,
+  /** 등 뒤에서 반 바퀴 도는 것을 화면이 이만큼 덮이는 것과 같게 친다 */
+  turnCost: 0.1,
+  /** 가구 때문에 끝까지 당겨지는 것도 이만큼 덮인 것으로 친다 */
+  pullCost: 0.4,
+  /** 씅질이 앞을 가려 반투명한 것이 겹치는 것 */
+  hiddenCost: 0.2,
+  /** 등 뒤에서 양쪽으로 조금씩 돌려 본다 */
+  turn: Math.PI / 12,
+  turns: 12,
+};
+
+/** 카메라 바로 앞의 소품이 화면을 덮는 비율(0~1). 가운데일수록 크게 친다 */
+export function nearCover(
+  camera: PerspectiveCamera,
+  distance: number,
+  solids: readonly Blocker[],
+): number {
+  const line = createSightLine();
+  const point = new Vector3();
+  let covered = 0;
+  camera.updateMatrixWorld();
+  for (let i = 0; i < OPEN.columns; i++)
+    for (let j = 0; j < OPEN.rows; j++) {
+      // 줄마다 옆으로 조금씩 어긋나게 해 가는 기둥도 놓치지 않는다
+      const x = ((i + (j + 0.5) / OPEN.rows) / OPEN.columns) * 2 - 1;
+      point.set(x, ((j + 0.5) / OPEN.rows) * 2 - 1, 0.5);
+      point
+        .unproject(camera)
+        .sub(camera.position)
+        .setLength(distance * OPEN.depth);
+      if (line.blocked(camera.position, point.add(camera.position), solids))
+        covered += 1.5 - Math.abs(x);
+    }
+  return covered / (OPEN.columns * OPEN.rows);
+}
+
+/** 거실의 벽. 안쪽에서만 보여 카메라가 넘어가도 앞을 덮지 않는다 */
+function isWall(map: CloneMapDef, { box, toLocal }: Blocker): boolean {
+  if (!map.indoor) return false;
+  const { x, z } = box.getCenter(new Vector3()).applyMatrix4(toLocal.clone().invert());
+  const { cellSize } = map;
+  return Math.min(x, z, map.widthCells * cellSize - x, map.depthCells * cellSize - z) < cellSize;
+}
+
 type Flyer = { x: number; y: number; z: number };
 
 /** 자유시점 한 프레임: 조이스틱이 가리키는 쪽으로, 앞뒤는 보는 쪽(위아래 포함)으로 난다. 맵 밖으로는 못 나간다 */
@@ -99,7 +151,7 @@ export interface CloneViewer {
   readonly view: CloneCamera;
   /** 이동 입력의 기준이 되는 방향 */
   readonly yaw: number;
-  /** 씅질이를 따라간다. 처음부터 그 자리에 가 있는다. behind = 씅질이가 보는 쪽(주면 그 뒤에 선다) */
+  /** 씅질이를 따라간다. 처음부터 그 자리에 가 있는다. behind = 씅질이가 보는 쪽(주면 그 뒤나, 거기가 가려지면 가까운 트인 쪽에 선다) */
   follow(view: Exclude<CloneCamera, { kind: 'free' }>, at: Vec2, behind?: number): void;
   /** 지금 자리에서 자유시점으로 */
   free(): void;
@@ -117,6 +169,8 @@ export function createCloneViewer(
   camera: PerspectiveCamera,
   map: CloneMapDef,
   zoom: CameraZoom,
+  /** 지금 불투명하게 서 있는 것들 */
+  solids: () => readonly Blocker[],
 ): CloneViewer {
   const rig = createFollowCamera(camera, { pitch: START_PITCH });
   const focus = {
@@ -135,6 +189,29 @@ export function createCloneViewer(
     pulled += (zoom.distance - clearDistance(bulks, focus, rig, zoom.distance) - pulled) * k;
     rig.distance = zoom.distance - pulled;
   };
+  const standAt = (yaw: number) => {
+    rig.yaw = yaw;
+    fit(1);
+    rig.snap(focus);
+  };
+  const standOpen = (behind: number) => {
+    const near = solids().filter((b) => !isWall(map, b));
+    const line = createSightLine();
+    const cat = new Vector3(focus.x, CAT_LOOK_HEIGHT, focus.z);
+    let best = { yaw: behind, cost: Infinity };
+    for (let i = 0; i <= OPEN.turns * 2; i++) {
+      const turn = Math.ceil(i / 2) * OPEN.turn;
+      const turnCost = (OPEN.turnCost * turn) / Math.PI;
+      if (turnCost >= best.cost) break;
+      const yaw = behind + (i % 2 ? turn : -turn);
+      standAt(yaw);
+      const pullCost = (OPEN.pullCost * pulled) / zoom.distance;
+      const hiddenCost = line.blocked(camera.position, cat, near) ? OPEN.hiddenCost : 0;
+      const cost = nearCover(camera, rig.distance, near) + turnCost + pullCost + hiddenCost;
+      if (cost < best.cost) best = { yaw, cost };
+    }
+    standAt(best.yaw);
+  };
   const place = (at: Vector3) => {
     fly(map, at, { x: 0, z: 0 }, { yaw: rig.yaw, pitch }, 0);
     camera.rotation.set(-pitch, rig.yaw, 0, 'YXZ');
@@ -152,11 +229,10 @@ export function createCloneViewer(
     },
     follow(next, at, behind) {
       view = next;
-      if (behind !== undefined) rig.yaw = behind + Math.PI;
       focus.x = at.x;
       focus.z = at.z;
-      fit(1);
-      rig.snap(focus);
+      if (behind === undefined) standAt(rig.yaw);
+      else standOpen(behind + Math.PI);
     },
     free() {
       if (view.kind === 'free') return;

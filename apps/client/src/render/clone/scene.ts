@@ -83,7 +83,7 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
     { load: hooks.loadCameraDistance, save: hooks.saveCameraDistance },
     CAT_LOOK_HEIGHT,
   );
-  const viewer = createCloneViewer(camera, map, zoom);
+  const viewer = createCloneViewer(camera, map, zoom, () => mapView.solids());
 
   const clock = createTickClock();
   let predictor: ClonePredictor | null = null;
