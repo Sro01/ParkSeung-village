@@ -29,8 +29,8 @@ export type CloneMatchEvent =
   | { type: 'out'; key: string }
   /** 새 그릇을 다 먹었다(본인에게만 알린다. 이미 먹은 그릇이면 일어나지 않는다) */
   | { type: 'ate'; key: string }
-  /** 모두에게 "누군가 북어를 챙겼다!"를 지금 띄운다. 늦추는 시간은 규칙이 이미 셌다 */
-  | { type: 'bugeo' }
+  /** 모두에게 누군가 이 그릇의 북어를 챙겼다고 지금 알린다. 늦추는 시간은 규칙이 이미 셌다 */
+  | { type: 'bugeo'; bowl: number }
   /** 판이 끝났다. empty = 남은 사람이 한꺼번에 모두 나가 기록 없이 끝남 */
   | { type: 'end'; winner: string | null; way: CloneResultWay | 'empty' };
 
@@ -116,8 +116,8 @@ export function createCloneMatch({ map, players: keys, random }: CloneMatchOptio
   let events: CloneMatchEvent[] = [];
   let punches = 0;
   let pathTaken = false;
-  /** 늦춰 둔 북어 알림이 뜰 틱 */
-  let notices: number[] = [];
+  /** 늦춰 둔 북어 알림과 뜰 틱 */
+  let notices: { bowl: number; at: number }[] = [];
   let leaving: string[] = [];
   /** 분신이 모두 사라진 틱 */
   let clearedAt: number | null = null;
@@ -208,7 +208,7 @@ export function createCloneMatch({ map, players: keys, random }: CloneMatchOptio
       return;
     }
     const [min, max] = bugeo.noticeDelayMs;
-    notices.push(tick + cloneTicks(min + random() * (max - min)));
+    notices.push({ bowl, at: tick + cloneTicks(min + random() * (max - min)) });
   }
 
   /** 시간이 다 됐다: 북어를 가장 많이 챙긴 한 사람이 이긴다 */
@@ -247,12 +247,10 @@ export function createCloneMatch({ map, players: keys, random }: CloneMatchOptio
     for (const player of ate) if (!ended && !player.out) finishBowl(player);
     if (ended) return;
 
-    const due = notices.filter((at) => at <= tick);
-    notices = notices.filter((at) => at > tick);
-    due.forEach(() => events.push({ type: 'bugeo' }));
+    for (const { bowl, at } of notices) if (at <= tick) events.push({ type: 'bugeo', bowl });
+    notices = notices.filter(({ at }) => at > tick);
 
-    const since = tick - cloneTicks(match.dwindleAfterMs);
-    if (since >= 0 && since % cloneTicks(match.dwindleEveryMs) === 0) {
+    if (tick > 0 && tick % cloneTicks(match.dwindleEveryMs) === 0) {
       const standing = herd.filter((c) => !vanishing(c));
       const next = standing[Math.floor(random() * standing.length)];
       if (next) fadeOut(next, 'fade');

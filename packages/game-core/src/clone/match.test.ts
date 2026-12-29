@@ -266,7 +266,7 @@ describe('냥펀치', () => {
 });
 
 describe('북어', () => {
-  test('그릇마다 한 번만 세고, 늦춘 뒤 누구인지 없이 알린다', () => {
+  test('그릇마다 한 번만 세고, 늦춘 뒤 누구인지 없이 어느 그릇인지만 알린다', () => {
     for (let seed = 0; seed < 10; seed++) {
       const m = ready(['a', 'b'], 0, seed);
       const ate = eatAt(m, 'a', 0);
@@ -278,7 +278,7 @@ describe('북어', () => {
         events = m.step();
         waited++;
       }
-      expect(events).toEqual([{ type: 'bugeo' }]);
+      expect(events).toEqual([{ type: 'bugeo', bowl: 0 }]);
       expect(waited).toBeGreaterThanOrEqual(cloneTicks(min));
       expect(waited).toBeLessThanOrEqual(cloneTicks(max));
 
@@ -313,6 +313,14 @@ describe('북어', () => {
     expect(run(m, 100)).toEqual([]);
   });
 
+  test('두 사람이 다른 그릇을 먹으면 그릇마다 알린다', () => {
+    const m = ready(['a', 'b', 'c']);
+    eatAt(m, 'a', 3);
+    const events = [...eatAt(m, 'b', 1), ...run(m, cloneTicks(bugeo.noticeDelayMs[1]) + 1)];
+    const bowls = events.flatMap((e) => (e.type === 'bugeo' ? [e.bowl] : []));
+    expect(bowls.sort()).toEqual([1, 3]);
+  });
+
   test('알림을 기다리는 사이 그 사람이 탈락해도 알림은 뜬다', () => {
     const m = ready(['a', 'b', 'c']);
     eatAt(m, 'a', 0);
@@ -334,16 +342,16 @@ describe('북어', () => {
 });
 
 describe('시간', () => {
-  const dwindle = cloneTicks(flow.dwindleAfterMs);
   const every = cloneTicks(flow.dwindleEveryMs);
-  const cleared = dwindle + every * (clones.count - 1) + cloneTicks(vanish.cloneMs);
+  const cleared = every * clones.count + cloneTicks(vanish.cloneMs);
 
-  test('5분부터 하나씩 꺼지고, 다 꺼지고 1분 뒤 북어를 더 먹은 사람이 이긴다', () => {
+  test('시작하고 30초마다 하나씩 꺼지고, 다 꺼지고 1분 뒤 북어를 더 먹은 사람이 이긴다', () => {
     const m = start(['a', 'b']);
     countdown(m);
     m.step();
     expect(types(eatAt(m, 'b', 0))).toContain('ate');
-    run(m, dwindle - 1 - m.tick);
+    expect(every * tickMs).toBeCloseTo(30_000, -2);
+    run(m, every - 1 - m.tick);
     expect(m.cats.some((c) => c.action === 'fade')).toBe(false);
     for (let i = 1; i <= clones.count; i++) {
       m.step();
@@ -369,7 +377,7 @@ describe('시간', () => {
     const from = m.tick;
     const events = run(m, cloneTicks(flow.lastCallMs) + 2);
     expect(events).toEqual([{ type: 'end', winner: null, way: 'draw' }]);
-    expect(m.tick - from).toBeLessThan(dwindle);
+    expect(m.tick - from).toBeLessThan(every * clones.count);
   });
 
   test('탈락한 사람의 북어는 세지 않는다', () => {
@@ -535,10 +543,11 @@ describe('여러 판을 끝까지', () => {
     (map) => {
       const ways = new Set<string>();
       const latest =
-        cloneTicks(flow.dwindleAfterMs) +
         cloneTicks(flow.dwindleEveryMs) * clones.count +
         cloneTicks(flow.lastCallMs) +
-        cloneTicks(vanish.cloneMs);
+        cloneTicks(vanish.cloneMs) +
+        // 마지막 분신이 빠진 것은 다음 틱에 본다
+        1;
       for (let seed = 0; seed < 12; seed++) {
         const keys = ['a', 'b', 'c', 'd', 'e'].slice(0, 2 + (seed % 4));
         const m = start(keys, `판${seed}`, map);

@@ -102,8 +102,13 @@ for (const id of CLONE_MAP_IDS) {
 
     test('그릇 소품이 그릇 좌표에 있고 길을 막지 않는다', () => {
       const bowls = map.props.filter((p) => p.kind === 'clone_bowl');
-      expect(bowls.map((p) => p.at)).toEqual([...map.bowls]);
+      expect(bowls.map((p) => p.at)).toEqual(map.bowls.map(({ x, z }) => ({ x, z })));
       expect(PROP_FOOTPRINTS.clone_bowl.walkable).toBe(true);
+    });
+
+    test('그릇마다 알림에 쓸 이름이 다르다', () => {
+      const names = map.bowls.map((b) => b.name.trim()).filter(Boolean);
+      expect(new Set(names).size).toBe(4);
     });
 
     test('시작 자리가 가장 많은 인원의 몇 곱절이다', () => {

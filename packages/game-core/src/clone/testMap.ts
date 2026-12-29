@@ -18,10 +18,10 @@ export const TEST_MAP: CloneMapDef = {
     }).join(''),
   ),
   bowls: [
-    { x: 3.5, z: 3.5 },
-    { x: 36.5, z: 3.5 },
-    { x: 3.5, z: 26.5 },
-    { x: 36.5, z: 26.5 },
+    { x: 3.5, z: 3.5, name: '북서' },
+    { x: 36.5, z: 3.5, name: '북동' },
+    { x: 3.5, z: 26.5, name: '남서' },
+    { x: 36.5, z: 26.5, name: '남동' },
   ],
   noSpawn: [{ min: { x: 10, z: 10 }, max: { x: 14, z: 14 } }],
 };

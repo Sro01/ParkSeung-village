@@ -142,6 +142,12 @@ export function fly(
   at.y = MathUtils.clamp(at.y + move.z * Math.sin(look.pitch) * step, FLY.low, FLY.high);
 }
 
+/** 화면에서 to가 있는 쪽(라디안, 0 = 앞, 시계 방향). 조이스틱을 그쪽으로 밀면 그리로 간다 */
+export function screenWay(from: Vec2, to: Vec2, yaw: number): number {
+  const { x, z } = cameraRelativeMove({ x: to.x - from.x, z: to.z - from.z }, -yaw);
+  return Math.atan2(x, -z);
+}
+
 /** 다음으로 따라갈 씅질이. 보던 것이 목록에 없으면 처음부터. 아무도 없으면 null */
 export function nextWatched(cats: readonly string[], current: string | null): string | null {
   return cats[(cats.indexOf(current ?? '') + 1) % cats.length] ?? null;

@@ -302,7 +302,7 @@ export abstract class CloneRoom
         this.sendSelf(event.key, match);
         break;
       case 'bugeo':
-        this.broadcast('bugeo', {} satisfies CloneServerMessages['bugeo'], {
+        this.broadcast('bugeo', { bowl: event.bowl } satisfies CloneServerMessages['bugeo'], {
           afterNextPatch: true,
         });
         break;

@@ -39,6 +39,10 @@ export interface CloneSceneHooks {
   setStatus(status: CloneHudStatus): void;
   /** 냥펀치를 다시 할 수 있기까지 남은 비율(1 → 0). 매 프레임 */
   drawPunchWait(ratio: number): void;
+  /** 알림이 떠 있는 그릇 번호들(매 프레임 읽는다) */
+  noticedBowls(): readonly number[];
+  /** 알림이 떠 있는 그릇이 지금 화면에서 어느 쪽인지(`screenWay`). 매 프레임 */
+  drawBowlWay(bowl: number, way: number): void;
   loadCameraDistance(): number;
   saveCameraDistance(distance: number): void;
 }

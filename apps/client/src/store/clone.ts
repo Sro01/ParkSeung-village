@@ -34,6 +34,8 @@ export interface CloneState {
   selfId: string | null;
   phase: ClonePhase;
   matchId: string;
+  /** 이번(또는 방금 끝난) 판의 맵 */
+  map: CloneMapId | '';
   /** 다음 판에 고른 맵. '' = 무작위 */
   pick: CloneMapId | '';
   members: readonly CloneMemberView[];
@@ -45,8 +47,8 @@ export interface CloneState {
   doing: 'eat' | 'stun' | null;
   /** 탈락한 뒤에만: 남은 사람들의 씅질이 */
   identities: readonly Identity[];
-  /** "북어를 챙겼다" 알림이 온 횟수 */
-  notices: number;
+  /** "북어를 챙겼다" 알림이 떠 있는 그릇 번호. 새로 온 것이 앞이다 */
+  noticed: readonly number[];
   scene: 'idle' | 'loading' | 'ready' | 'error';
   status: CloneHudStatus | null;
   /** 띄운 결과 카드 */
@@ -69,13 +71,14 @@ const INITIAL: CloneState = {
   selfId: null,
   phase: 'lobby',
   matchId: '',
+  map: '',
   pick: '',
   members: [],
   countdown: null,
   eaten: 0,
   doing: null,
   identities: [],
-  notices: 0,
+  noticed: [],
   scene: 'idle',
   status: null,
   result: null,
@@ -107,6 +110,8 @@ let unbind: (() => void)[] = [];
 let joinSeq = 0;
 let joining: Promise<void> | null = null;
 let resultTimer: ReturnType<typeof setTimeout> | undefined;
+/** 그릇 번호 → 그 알림을 거둘 타이머 */
+const noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 // ---- 장면: 판이 시작하면 만들고 대기실로 돌아가면 해제한다 ----
 
@@ -116,6 +121,7 @@ let sceneMatch = '';
 let offKeys: (() => void)[] = [];
 let punchEl: HTMLElement | null = null;
 let punchWait = 0;
+let waysEl: HTMLElement | null = null;
 
 /** 냥펀치 버튼의 대기 표시 요소를 건다. 장면이 프레임마다 `--wait`(1→0)를 직접 쓴다 */
 export function bindPunchWait(el: HTMLElement | null): void {
@@ -129,6 +135,11 @@ function drawPunchWait(ratio: number): void {
   punchEl?.style.setProperty('--wait', String(ratio));
 }
 
+/** 그릇 알림의 화살표들을 감싼 요소를 건다. 장면이 프레임마다 그릇의 방향 `--bowl-번호`를 직접 쓴다 */
+export function bindBowlWays(el: HTMLElement | null): void {
+  waysEl = el;
+}
+
 const hooks: CloneSceneHooks = {
   isActive() {
     const { screen, settingsOpen } = useSessionStore.getState();
@@ -137,6 +148,8 @@ const hooks: CloneSceneHooks = {
   },
   setStatus: (status) => useCloneStore.setState({ status }),
   drawPunchWait,
+  noticedBowls: () => useCloneStore.getState().noticed,
+  drawBowlWay: (bowl, way) => waysEl?.style.setProperty(`--bowl-${bowl}`, `${way}rad`),
   loadCameraDistance: () => usePrefsStore.getState().cameraDistance,
   saveCameraDistance: (d) => usePrefsStore.getState().set('cameraDistance', d),
 };
@@ -236,6 +249,8 @@ function sync(h: CloneRoomHandle): void {
   // 내가 카드를 보는 사이 새 판이 시작했으면 옛 결과는 치운다
   const stale = playing && prev.matchId !== s.matchId;
   if (stale) clearTimeout(resultTimer);
+  // 끝난 판의 알림은 다음 판까지 남기지 않는다
+  if (!playing || stale) clearNotices();
   // 판은 늘 결과를 거쳐 끝난다. 바로 대기실이면 서버가 다시 켜져 판이 사라진 것이다
   const cut =
     prev.phase === 'playing' && s.phase === 'lobby' && !prev.result && !prev.resultPending;
@@ -243,6 +258,7 @@ function sync(h: CloneRoomHandle): void {
     selfId: h.sessionId,
     phase: s.phase,
     matchId: s.matchId,
+    map: s.map,
     pick: s.pick,
     members: memberKey(members) === memberKey(prev.members) ? prev.members : members,
     countdown,
@@ -254,6 +270,20 @@ function sync(h: CloneRoomHandle): void {
     ...(stale && { result: null, resultPending: false, confirmLeave: false }),
   });
   updateScene(h);
+}
+
+function onBugeo({ bowl }: CloneServerMessages['bugeo']): void {
+  const others = () => useCloneStore.getState().noticed.filter((b) => b !== bowl);
+  clearTimeout(noticeTimers.get(bowl));
+  useCloneStore.setState({ noticed: [bowl, ...others()] });
+  const hide = () => useCloneStore.setState({ noticed: others() });
+  noticeTimers.set(bowl, setTimeout(hide, CLONE_TUNING.bugeo.noticeShowMs));
+}
+
+function clearNotices(): void {
+  for (const timer of noticeTimers.values()) clearTimeout(timer);
+  noticeTimers.clear();
+  if (useCloneStore.getState().noticed.length > 0) useCloneStore.setState({ noticed: [] });
 }
 
 /** 판마다 한 번만 더하고 이번에 새로 더한 몫을 돌려준다. 받은 판은 코인과 함께 진행에 남아 백업된다 */
@@ -289,7 +319,7 @@ function bind(h: CloneRoomHandle): void {
   unbind = [
     h.onPatch(() => sync(h)),
     h.onEvent('result', onResult),
-    h.onEvent('bugeo', () => useCloneStore.setState((s) => ({ notices: s.notices + 1 }))),
+    h.onEvent('bugeo', onBugeo),
     h.onStatus((status, reason) => {
       if (status === 'closed') {
         detach();
@@ -326,6 +356,7 @@ function detach(): void {
   unbind = [];
   handle = null;
   clearTimeout(resultTimer);
+  clearNotices();
   closeScene();
 }
 

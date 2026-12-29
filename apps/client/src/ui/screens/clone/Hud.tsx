@@ -1,8 +1,9 @@
-import { CLONE_TUNING, type CloneAct } from '@psv/shared';
-import { Croissant, DoorOpen, Fish, PawPrint, Sparkles, Users, Wind } from 'lucide-react';
+import { CLONE_MAPS, CLONE_TUNING, type CloneAct } from '@psv/shared';
+import { ArrowUp, Croissant, DoorOpen, Fish, PawPrint, Sparkles, Users, Wind } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { RUN_KEYS } from '@/input/keyboard';
 import {
+  bindBowlWays,
   bindPunchWait,
   cloneAct,
   cloneRun,
@@ -16,7 +17,6 @@ import { GameButton } from '@/ui/components/GameButton';
 import { HudChip } from '@/ui/components/HudChip';
 import { IconButton } from '@/ui/components/IconButton';
 import { ActionButton } from '@/ui/components/ActionButton';
-import { toast } from '@/ui/components/Toast';
 import { FanButton, type FanButtonProps } from '@/ui/screens/FanButton';
 import {
   Dialog,
@@ -33,16 +33,6 @@ export function CloneHud() {
   const alive = role === 'playing';
   const left = useCloneStore((s) => s.members.filter((m) => m.role === 'playing').length);
   const eaten = useCloneStore((s) => s.eaten);
-
-  useEffect(
-    () =>
-      useCloneStore.subscribe((now, prev) => {
-        // 가운데 위는 왼쪽 위 칩을 덮는다
-        if (now.notices > prev.notices)
-          toast('🐟 누군가 북어를 챙겼다!', { position: 'top-right' });
-      }),
-    [],
-  );
 
   return (
     <div data-testid="clone-hud" className="pointer-events-none relative h-full w-full select-none">
@@ -64,11 +54,44 @@ export function CloneHud() {
           <HudChip aria-label={`북어 ${eaten}개, 4개를 모으면 승리`}>🐟 {eaten}/4</HudChip>
         )}
       </div>
+      <BowlNotice />
       <Countdown />
       <SceneNote />
       {alive ? <Controls /> : <Spectator out={role === 'out'} />}
       <Reconnecting />
       <LeaveConfirm />
+    </div>
+  );
+}
+
+/** 누군가 북어를 챙긴 그릇. 가운데 위는 왼쪽 위 칩을 덮어 오른쪽 위에 띄운다 */
+function BowlNotice() {
+  const noticed = useCloneStore((s) => s.noticed);
+  const map = useCloneStore((s) => s.map);
+  // 화살표는 장면이 돌린다. 없으면 아무 데나 가리킨다
+  const drawn = useCloneStore((s) => s.scene === 'ready');
+  if (noticed.length === 0 || !map) return null;
+  return (
+    <div
+      ref={bindBowlWays}
+      role="status"
+      data-testid="bowl-notice"
+      className="absolute top-(--edge) right-(--edge) flex animate-fade-in flex-col gap-1 rounded-ui border border-line bg-glass-strong px-3 py-2 text-fg"
+    >
+      <p className="text-caption">🐟 누군가 북어를 챙겼다!</p>
+      {noticed.map((bowl) => (
+        <p key={bowl} className="flex items-center gap-2 text-body font-extrabold">
+          {drawn && (
+            <ArrowUp
+              aria-hidden
+              strokeWidth={3.5}
+              className="size-5 shrink-0 text-accent"
+              style={{ transform: `rotate(var(--bowl-${bowl}, 0rad))` }}
+            />
+          )}
+          {CLONE_MAPS[map].bowls[bowl]?.name} 쪽 그릇
+        </p>
+      ))}
     </div>
   );
 }

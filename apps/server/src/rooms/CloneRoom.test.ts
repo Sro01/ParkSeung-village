@@ -391,27 +391,28 @@ describe('판', () => {
     expect(lastOf(b, 'self')?.eaten).toEqual([]);
     expect(of(b, 'bugeo')).toHaveLength(0);
     await go(room, cloneTicks(bugeo.noticeDelayMs[1]) + 1);
-    expect(of(b, 'bugeo')).toHaveLength(1);
+    // 그릇 번호 말고는 아무것도 싣지 않는다
+    expect(of(b, 'bugeo')).toEqual([{ bowl: 0 }]);
     for (const bowl of [1, 2, 3]) await eat(bowl);
     expect(lastOf(b, 'result')).toMatchObject({ way: 'bugeo', winner: a.client.sessionId });
     expect(winsOf(db, a.playerId)).toBe(1);
   });
 
-  test('5분 뒤 분신이 차례로 꺼지고, 1분 더 지나 북어 수가 같으면 무승부', async () => {
+  test('30초마다 분신이 차례로 꺼지고, 다 꺼진 뒤 1분이 지나 북어 수가 같으면 무승부', async () => {
     const code = newVillage();
     const [a, b] = [await sit(code), await sit(code)];
     const room = await playing(2, a, b);
     place(room, a, { x: 20, z: 3 });
     place(room, b, { x: 20, z: 27 });
     const run = (ms: number) => go(room, cloneTicks(ms));
-    await run(rules.dwindleAfterMs - 1000);
+    await run(rules.dwindleEveryMs - 1000);
     expect(clonesOf(room)).toHaveLength(2);
-    await run(1000 + vanish.cloneMs);
+    // 시간을 틱으로 바꾸며 반올림한 만큼 넉넉히
+    await run(1000 + vanish.cloneMs + 3 * tickMs);
     expect(clonesOf(room)).toHaveLength(1);
     await run(rules.dwindleEveryMs);
     expect(clonesOf(room)).toHaveLength(0);
     expect(room.state.phase).toBe('playing');
-    // 시간을 틱으로 바꾸며 반올림한 만큼 넉넉히
     await run(rules.lastCallMs + 3 * tickMs);
     expect(lastOf(a, 'result')).toMatchObject({ way: 'draw', winner: null, coin: 0 });
     expect(winsOf(db, a.playerId) + winsOf(db, b.playerId)).toBe(0);

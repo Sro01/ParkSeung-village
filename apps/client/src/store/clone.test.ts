@@ -259,6 +259,34 @@ describe('분신 씅질이 저장소', () => {
     expect(mocks.disposed).toHaveBeenCalledOnce();
   });
 
+  test('북어 알림은 그릇마다 정해진 시간만 떠 있고, 판이 끝나면 거둔다', async () => {
+    const show = CLONE_TUNING.bugeo.noticeShowMs;
+    const noticed = () => useCloneStore.getState().noticed;
+    const room = await entered();
+    room.patch({ phase: 'playing', matchId: 'm1', map: 'cloneLiving' });
+    await vi.waitFor(() => expect(useCloneStore.getState().scene).toBe('ready'));
+    vi.useFakeTimers();
+    room.event('bugeo', { bowl: 2 });
+    await vi.advanceTimersByTimeAsync(show / 2);
+    room.event('bugeo', { bowl: 0 });
+    expect(noticed()).toEqual([0, 2]);
+    // 같은 그릇이 또 오면 두 줄이 되지 않고 시간만 새로 센다
+    room.event('bugeo', { bowl: 2 });
+    await vi.advanceTimersByTimeAsync(show / 2);
+    expect(noticed()).toEqual([2, 0]);
+    await vi.advanceTimersByTimeAsync(show / 2);
+    expect(noticed()).toEqual([]);
+
+    room.event('bugeo', { bowl: 1 });
+    room.patch({ phase: 'result' });
+    expect(noticed()).toEqual([]);
+    room.patch({ phase: 'playing', matchId: 'm2' });
+    room.event('bugeo', { bowl: 1 });
+    // 앞 판에서 걸어 둔 타이머가 새 판의 알림을 일찍 거두지 않는다
+    await vi.advanceTimersByTimeAsync(show - 1);
+    expect(noticed()).toEqual([1]);
+  });
+
   test('결과는 연출 뒤에 띄우고, 코인은 다시 와도·다시 들어와도 판마다 한 번만', async () => {
     const room = await entered();
     room.patch({ phase: 'playing', matchId: 'm1' });

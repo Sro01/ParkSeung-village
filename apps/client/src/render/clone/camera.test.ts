@@ -1,9 +1,17 @@
 import { CLONE_MAPS } from '@psv/shared';
 import { BoxGeometry, Matrix4, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
-import { createCameraZoom } from '../followCamera';
+import { cameraRelativeMove, createCameraZoom } from '../followCamera';
 import { createBlocker, type Blocker } from '../sandbox/occlusion';
-import { bulksOf, clearDistance, createCloneViewer, fly, nearCover, nextWatched } from './camera';
+import {
+  bulksOf,
+  clearDistance,
+  createCloneViewer,
+  fly,
+  nearCover,
+  nextWatched,
+  screenWay,
+} from './camera';
 
 const map = CLONE_MAPS.cloneLiving;
 const NO_TURN = { yaw: 0, pitch: 0 };
@@ -19,6 +27,30 @@ describe('구경 차례', () => {
     expect(nextWatched(['a', 'b'], 'b')).toBe('a');
     expect(nextWatched(['a', 'b'], 'c')).toBe('a');
     expect(nextWatched([], 'a')).toBeNull();
+  });
+});
+
+describe('알림 화살표', () => {
+  it('보는 쪽을 기준으로 앞은 위, 등 뒤는 아래, 오른쪽은 오른쪽이다', () => {
+    const me = { x: 20, z: 15 };
+    // yaw 0이면 북쪽(-Z)을 본다
+    expect(screenWay(me, { x: 20, z: 3 }, 0)).toBeCloseTo(0);
+    expect(screenWay(me, { x: 36, z: 15 }, 0)).toBeCloseTo(Math.PI / 2);
+    expect(Math.abs(screenWay(me, { x: 20, z: 27 }, 0))).toBeCloseTo(Math.PI);
+    // 서쪽을 보게 돌리면 북쪽은 오른쪽이다
+    expect(screenWay(me, { x: 20, z: 3 }, Math.PI / 2)).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('조이스틱을 화살표대로 밀면 그릇 쪽으로 간다', () => {
+    const me = { x: 20, z: 15 };
+    for (const bowl of map.bowls)
+      for (let yaw = -3; yaw < 3; yaw += 0.7) {
+        const way = screenWay(me, bowl, yaw);
+        const step = cameraRelativeMove({ x: Math.sin(way), z: -Math.cos(way) }, yaw);
+        const far = Math.hypot(bowl.x - me.x, bowl.z - me.z);
+        expect(step.x).toBeCloseTo((bowl.x - me.x) / far);
+        expect(step.z).toBeCloseTo((bowl.z - me.z) / far);
+      }
   });
 });
 

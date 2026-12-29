@@ -19,7 +19,8 @@ import { residentUrl } from '../sandbox/avatars';
 import { CAT_URL } from '../sandbox/catView';
 import { buildMap, propsUrl } from '../sandbox/mapBuilder';
 import { getStage } from '../stage';
-import { CAT_LOOK_HEIGHT, createCloneViewer, nextWatched } from './camera';
+import { createBowlMarks } from './bowlMarks';
+import { CAT_LOOK_HEIGHT, createCloneViewer, nextWatched, screenWay } from './camera';
 import { createCloneCats } from './cats';
 import { createClonePredictor, createTickClock, type ClonePredictor } from './predict';
 import type { CloneHudStatus, CreateCloneScene, PreloadCloneScene } from './types';
@@ -75,7 +76,8 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 300);
-  scene.add(mapView.root, cats.root);
+  const marks = createBowlMarks(map);
+  scene.add(mapView.root, cats.root, marks.root);
   scene.background = mapView.background;
   scene.fog = mapView.fog;
   setMood(scene, mapView.mood);
@@ -253,6 +255,15 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
     hooks.setStatus(status);
   };
 
+  const showNoticed = (now: number, from: Vec2) => {
+    const noticed = hooks.noticedBowls();
+    marks.update(noticed, now, camera.position);
+    for (const bowl of noticed) {
+      const at = map.bowls[bowl];
+      if (at) hooks.drawBowlWay(bowl, screenWay(from, at, viewer.yaw));
+    }
+  };
+
   const tick = (dt: number) => {
     // 콜백이 불린 때는 프레임마다 몇 ms씩 흔들린다. 화면이 바뀌는 간격(dt)으로 재야 걸음이 고르다
     frameAt += dt;
@@ -284,6 +295,7 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
     mapView.update(dt);
     setListener(seen ? feet : camera.position);
     cats.update(list, dt, camera);
+    showNoticed(now, seen ? feet : camera.position);
 
     if (!started && handle.state.tick >= 0) {
       started = true;
@@ -323,6 +335,7 @@ export const createCloneScene: CreateCloneScene = async (handle, hooks) => {
     for (const off of offs) off();
     document.removeEventListener('visibilitychange', onHidden);
     zoom.flush();
+    marks.dispose();
     cats.dispose();
     mapView.dispose();
   };

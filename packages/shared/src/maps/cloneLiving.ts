@@ -10,10 +10,10 @@ const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 
 const BOWLS = [
-  { x: 3.5, z: 3.5 },
-  { x: 36.5, z: 3.5 },
-  { x: 3.5, z: 26.5 },
-  { x: 36.5, z: 26.5 },
+  { x: 3.5, z: 3.5, name: '캣타워' },
+  { x: 36.5, z: 3.5, name: '택배 상자' },
+  { x: 3.5, z: 26.5, name: '머그컵' },
+  { x: 36.5, z: 26.5, name: '스탠드 조명' },
 ] as const;
 
 const TABLE: Rect = { min: { x: 16, z: 12 }, max: { x: 24, z: 18 } };

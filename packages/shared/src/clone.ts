@@ -158,8 +158,11 @@ export interface CloneServerMessages {
   };
   /** 모두에게: 탈락한 씅질이 안의 주민. 그 씅질이의 action이 reveal로 바뀐 틱에 온다. 꺼지는 동안 (다시) 들어온 사람에게도 준다 */
   reveal: { cat: string; member: string; nickname: string; gender: Gender; outfit: Outfit };
-  /** 모두에게: 누군가 북어를 챙겼다. 다 먹은 때보다 늦게 온다 */
-  bugeo: Record<string, never>;
+  /**
+   * 모두에게: 누군가 이 그릇(`CloneMapDef.bowls`의 인덱스)의 북어를 챙겼다. 다 먹은 때보다 늦게 온다.
+   * 누구인지 짐작할 수 있는 것은 더 싣지 않는다
+   */
+  bugeo: { bowl: number };
   /**
    * 모두에게, 그리고 result 단계에 새로 들어온 사람에게도: 판이 끝났다.
    * 결과를 못 본 승자는 대기실이 된 뒤에 들어와도 다음 판 전까지 받는다. 다시 온 것을 두 번 셈하지 않게 코인은 matchId로 한 번만 준다

@@ -417,6 +417,14 @@ test('세 폰으로 아치부터 두 판: 냥펀치로 이기고, 끊겼다 이�
       await expect(a.page.getByText('냠냠… 움직이면 멈춰요')).toBeVisible();
       if (eaten === 1) await shot(a, 'eat');
       if (eaten < map.bowls.length) await expect(hud(a)).toContainText(`🐟 ${eaten}/4`);
+      // 다른 사람에게는 늦게, 어느 그릇인지만 알린다
+      if (eaten === 1) {
+        const notice = b.page.getByTestId('bowl-notice');
+        await expect(notice).toHaveText(`🐟 누군가 북어를 챙겼다!${bowl.name} 쪽 그릇`, {
+          timeout: 10_000,
+        });
+        await shot(b, 'notice');
+      }
     }
     await all(phones, (phone) =>
       expect(result(phone)).toContainText('네 구석 북어를 다 먹었어요', { timeout: 15_000 }),

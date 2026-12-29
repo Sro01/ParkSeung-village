@@ -10,10 +10,10 @@ const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 
 const BOWLS = [
-  { x: 3.5, z: 3.5 },
-  { x: 36.5, z: 3.5 },
-  { x: 3.5, z: 26.5 },
-  { x: 36.5, z: 26.5 },
+  { x: 3.5, z: 3.5, name: '나무숲' },
+  { x: 36.5, z: 3.5, name: '북어 간판' },
+  { x: 3.5, z: 26.5, name: '북어 덕장' },
+  { x: 36.5, z: 26.5, name: '풍선' },
 ] as const;
 
 const prop = (kind: PropKind, x: number, z: number, rotY = SOUTH): MapProp => ({

@@ -39,12 +39,14 @@ const MAP_LABELS: Record<CloneMapId | 'random', string> = {
 };
 
 const { minPlayers, maxPlayers } = CLONE_TUNING.room;
+const seconds = (ms: number) => ms / 1000;
 
 const RULES = [
   '분신 틈에 숨어, 진짜 사람을 찾아 냥펀치!',
-  `맞은 사람은 탈락. 분신을 때리면 ${CLONE_TUNING.punch.stunMs / 1000}초 동안 얼어요.`,
+  `맞은 사람은 탈락. 분신을 때리면 ${seconds(CLONE_TUNING.punch.stunMs)}초 동안 얼어요.`,
   '끝까지 남거나, 네 구석 북어를 다 먹으면 이겨요.',
-  '분신은 안 뛰어요. 티 나지 않게 굴어요.',
+  '북어를 먹으면 조금 뒤 어느 그릇인지 모두에게 알려져요.',
+  `분신은 안 뛰어요. ${seconds(CLONE_TUNING.match.dwindleEveryMs)}초마다 한 마리씩 사라져요.`,
 ];
 
 /** 게임 대기실. 들어가는 중·실패·나가는 중의 안내도 여기가 맡는다 */
