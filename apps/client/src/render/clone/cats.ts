@@ -4,6 +4,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   DoubleSide,
+  Frustum,
   Group,
   InstancedMesh,
   LoopOnce,
@@ -15,6 +16,7 @@ import {
   ShapeGeometry,
   Skeleton,
   SkinnedMesh,
+  Sphere,
   Vector3,
   type AnimationAction,
   type AnimationClip,
@@ -65,6 +67,8 @@ const VANISHING: ReadonlySet<CloneAction> = new Set(['hiss', 'fade', 'reveal']);
 const VANISH_MS = vanish.cloneMs - tickMs;
 const FADE_MS = 160;
 const LOW_FADE_MS = 320;
+// 화면 바로 밖에 선 씅질이의 그림자와 드러난 주민은 화면 안으로 들어온다
+const VIEW_REACH_M = 4;
 const BLOB_SIZE = 0.6 * CAT_VIEW_SCALE;
 // 드러난 주민(1번)보다 뒤에 그려야 그 위에 비친다
 const HOLOGRAM_ORDER = 2;
@@ -236,6 +240,8 @@ interface Cat {
   action: CloneAction;
   /** 지금 동작을 시작한 뒤 지난 시간 */
   ms: number;
+  /** 몸이나 그림자가 화면에 들어온다. 아니어도 동작은 계속 흘러 돌아올 때 튀지 않는다 */
+  inView: boolean;
   hologram: Dissolve | null;
   resident: Reveal | 'loading' | null;
 }
@@ -312,6 +318,9 @@ export const createCloneCats: CreateCloneCats = async (capacity) => {
   const free = rigs.map((_, i) => i).reverse();
   const head = new Vector3();
   const spot = new Object3D();
+  const viewProjection = new Matrix4();
+  const frustum = new Frustum();
+  const reach = new Sphere(new Vector3(), VIEW_REACH_M);
   let clock = 0;
   let herdChanged = false;
   let disposed = false;
@@ -330,7 +339,15 @@ export const createCloneCats: CreateCloneCats = async (capacity) => {
     const rig = rigs[slot ?? -1];
     if (slot === undefined || !rig) return null;
     rig.reset(phaseOf(id));
-    const cat: Cat = { slot, rig, action: 'idle', ms: 0, hologram: null, resident: null };
+    const cat: Cat = {
+      slot,
+      rig,
+      action: 'idle',
+      ms: 0,
+      inView: false,
+      hologram: null,
+      resident: null,
+    };
     cats.set(id, cat);
     herdChanged = true;
     return cat;
@@ -371,8 +388,12 @@ export const createCloneCats: CreateCloneCats = async (capacity) => {
 
   return {
     root,
-    update(list, dtMs) {
+    update(list, dtMs, camera) {
       clock += dtMs;
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(
+        viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      );
       known.clear();
       for (const { id } of list) known.add(id);
       for (const [id, cat] of cats) if (!known.has(id)) remove(id, cat);
@@ -404,12 +425,22 @@ export const createCloneCats: CreateCloneCats = async (capacity) => {
         rig.body.updateMatrixWorld();
 
         const gone = cat.hologram ? Math.min(1, cat.ms / VANISH_MS) : 0;
-        cat.hologram?.update(gone, dtMs);
+        reach.center.set(x, 0.5, z);
+        const inView = frustum.intersectsSphere(reach);
+        if (inView !== cat.inView) {
+          cat.inView = inView;
+          herdChanged = true;
+        }
+        if (cat.hologram) {
+          cat.hologram.update(gone, dtMs);
+          cat.hologram.root.visible &&= inView;
+        }
         showResident(id, cat);
         if (cat.resident && cat.resident !== 'loading') {
           cat.resident.root.position.set(x, 0, z);
           cat.resident.root.rotation.y = ry;
           cat.resident.update(cat.ms, dtMs);
+          cat.resident.root.visible &&= inView;
         }
 
         if (gone < 1) {
@@ -432,7 +463,7 @@ export const createCloneCats: CreateCloneCats = async (capacity) => {
 
       if (!herdChanged) return;
       herdChanged = false;
-      const slots = [...cats.values()].filter((c) => !c.hologram).map((c) => c.slot);
+      const slots = [...cats.values()].filter((c) => c.inView && !c.hologram).map((c) => c.slot);
       for (const { herd, geometry } of parts) drawSlots(herd, geometry, slots);
     },
     reveal(resident) {

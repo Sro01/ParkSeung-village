@@ -4,6 +4,7 @@ import {
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
+  PerspectiveCamera,
   PlaneGeometry,
   SkinnedMesh,
   Vector3,
@@ -52,6 +53,10 @@ const { residentGone } = await import('./reveal');
 const { loadGltf } = await import('../assets');
 const { CAT_URL } = await import('../sandbox/catView');
 
+// 원점을 남쪽에서 바라본다. 화면은 z = 0에서 좌우로 약 9m
+const camera = new PerspectiveCamera(50, 2, 0.1, 300);
+camera.position.set(0, 2, 10);
+
 const { cloneMs, residentMs } = CLONE_TUNING.vanish;
 const view = (id: string, action: CloneAction = 'idle', x = 0): CloneCatView => ({
   id,
@@ -65,7 +70,7 @@ const run = (
   list: CloneCatView[],
   ms: number,
 ) => {
-  for (let t = 0; t < ms; t += 16) cats.update(list, 16);
+  for (let t = 0; t < ms; t += 16) cats.update(list, 16, camera);
 };
 const fur = (root: Object3D) => root.getObjectByName('HerdSeungjilFur') as SkinnedMesh;
 const holograms = (root: Object3D) =>
@@ -89,17 +94,18 @@ describe('createCloneCats', () => {
   it('목록에 맞춰 만들고 지우며, 몇 마리든 메시 수가 같고 판이 통째로 바뀌어도 자리가 모자라지 않는다', async () => {
     const cats = await createCloneCats(4);
     const meshes = cats.root.children.length;
-    cats.update([view('a'), view('b', 'walk'), view('c', 'loaf')], 16);
+    cats.update([view('a'), view('b', 'walk'), view('c', 'loaf')], 16, camera);
     expect(drawn(cats.root)).toBe(3);
-    cats.update([view('b'), view('c')], 16);
+    cats.update([view('b'), view('c')], 16, camera);
     expect(drawn(cats.root)).toBe(2);
     cats.update(
       ['w', 'x', 'y', 'z'].map((id) => view(id)),
       16,
+      camera,
     );
     expect(drawn(cats.root)).toBe(4);
     expect(cats.root.children).toHaveLength(meshes);
-    cats.update([], 16);
+    cats.update([], 16, camera);
     expect(drawn(cats.root)).toBe(0);
     cats.dispose();
   });
@@ -118,7 +124,7 @@ describe('createCloneCats', () => {
     const stand = height();
     let top = 0;
     for (let t = 0; t < CLONE_TUNING.punch.swingMs; t += 16) {
-      cats.update([view('a', 'punch')], 16);
+      cats.update([view('a', 'punch')], 16, camera);
       top = Math.max(top, height());
     }
     expect(top).toBeGreaterThan(stand + 0.4);
@@ -135,7 +141,7 @@ describe('createCloneCats', () => {
     head.getWorldPosition(before);
     const order: CloneAction[] = ['walk', 'idle', 'loaf', 'walk', 'groom', 'idle', 'eat', 'stun'];
     for (let i = 0; i < 160; i++) {
-      cats.update([view('a', order[Math.floor(i / 5) % order.length])], 16);
+      cats.update([view('a', order[Math.floor(i / 5) % order.length])], 16, camera);
       head.getWorldPosition(now);
       expect(now.distanceTo(before)).toBeLessThan(0.12);
       before.copy(now);
@@ -148,12 +154,12 @@ describe('createCloneCats', () => {
     const idle = cats.root.children.length;
     run(cats, [view('a'), view('b')], 200);
     const list = [view('a'), view('b', 'hiss')];
-    cats.update(list, 16);
+    cats.update(list, 16, camera);
     expect(drawn(cats.root)).toBe(1);
     expect(holograms(cats.root)).toBe(1);
     run(cats, list, cloneMs);
     expect(holograms(cats.root)).toBe(0);
-    cats.update([view('a')], 16);
+    cats.update([view('a')], 16, camera);
     expect(cats.root.children).toHaveLength(idle);
     cats.dispose();
   });
@@ -163,26 +169,63 @@ describe('createCloneCats', () => {
     async (when) => {
       const cats = await createCloneCats(2);
       const idle = cats.root.children.length;
-      cats.update([view('a')], 16);
+      cats.update([view('a')], 16, camera);
       if (when === '먼저') cats.reveal(who('a'));
-      cats.update([view('a', 'reveal', 3)], 16);
+      cats.update([view('a', 'reveal', 3)], 16, camera);
       if (when === '나중에') cats.reveal(who('a'));
-      cats.update([view('a', 'reveal', 3)], 16);
+      cats.update([view('a', 'reveal', 3)], 16, camera);
       await vi.waitFor(() => expect(cats.root.getObjectByName('Reveal')).toBeDefined());
       run(cats, [view('a', 'reveal', 3)], cloneMs);
       const shown = cats.root.getObjectByName('Reveal')!;
       expect(shown.visible).toBe(true);
       expect(shown.position.x).toBe(3);
-      cats.update([], 16);
+      cats.update([], 16, camera);
       expect(cats.root.children).toHaveLength(idle);
       cats.dispose();
     },
   );
 
+  it('화면 밖이면 그리지 않되 그림자가 걸치는 곳까지는 그리고, 안 보이는 동안에도 동작은 흐른다', async () => {
+    const [seen, away] = [await createCloneCats(1), await createCloneCats(1)];
+    const far = view('a', 'walk', 40);
+    run(seen, [view('a', 'walk')], 400);
+    run(away, [far], 400);
+    expect(drawn(seen.root)).toBe(1);
+    expect(drawn(away.root)).toBe(0);
+    away.update([view('a', 'walk', 12)], 16, camera);
+    expect(drawn(away.root)).toBe(1);
+    // 돌아온 바로 그 프레임부터, 줄곧 보이던 것과 같은 자세다
+    seen.update([view('a', 'walk')], 16, camera);
+    away.update([view('a', 'walk')], 16, camera);
+    seen.update([view('a', 'walk')], 16, camera);
+    const paw = (c: typeof seen) =>
+      fur(c.root).skeleton.getBoneByName('FrontPawL')!.getWorldPosition(new Vector3());
+    expect(paw(away).distanceTo(paw(seen))).toBeLessThan(1e-4);
+    seen.dispose();
+    away.dispose();
+  });
+
+  it('꺼지는 중에 화면을 벗어났다 돌아와도 이어서 꺼지고, 주민도 같은 때에 보인다', async () => {
+    const cats = await createCloneCats(2);
+    cats.reveal(who('b'));
+    const at = (x: number) => [view('a', 'hiss', x), view('b', 'reveal', x)];
+    cats.update(at(40), 16, camera);
+    await vi.waitFor(() => expect(cats.root.getObjectByName('Reveal')).toBeDefined());
+    run(cats, at(40), cloneMs / 2);
+    expect(holograms(cats.root)).toBe(0);
+    expect(cats.root.getObjectByName('Reveal')!.visible).toBe(false);
+    cats.update(at(0), 16, camera);
+    expect(holograms(cats.root)).toBe(2);
+    expect(cats.root.getObjectByName('Reveal')!.visible).toBe(true);
+    run(cats, at(0), cloneMs / 2);
+    expect(holograms(cats.root)).toBe(0);
+    cats.dispose();
+  });
+
   it('해제하면 만든 것은 모두 풀리고 glb 원본은 남는다', async () => {
     const cats = await createCloneCats(3);
     cats.reveal(who('b'));
-    cats.update([view('a'), view('b', 'reveal'), view('c', 'stun')], 16);
+    cats.update([view('a'), view('b', 'reveal'), view('c', 'stun')], 16, camera);
     await vi.waitFor(() => expect(cats.root.getObjectByName('Reveal')).toBeDefined());
     const left = new Set<BufferGeometry | Material>();
     cats.root.traverse((o) => {

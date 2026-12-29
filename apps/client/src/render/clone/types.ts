@@ -1,5 +1,5 @@
 import type { CloneAct, CloneCatView, CloneServerMessages } from '@psv/shared';
-import type { Object3D } from 'three';
+import type { Camera, Object3D } from 'three';
 import type { CloneRoomHandle } from '@/net/cloneRoom';
 
 /** 화면의 씅질이 전부(cats.ts의 `createCloneCats`) */
@@ -8,9 +8,10 @@ export interface CloneCats {
   /**
    * 매 프레임: 지금 있는 씅질이 전부의 자리와 동작. 처음 보는 id는 만들고 빠진 id는 바로 지운다.
    * 동작 재생과 홀로그램 꺼짐(hiss·fade·reveal)은 action이 바뀐 것을 보고 스스로 한다.
-   * 배열과 객체는 다음 프레임에 다시 쓰이므로 들고 있지 않는다
+   * 배열과 객체는 다음 프레임에 다시 쓰이므로 들고 있지 않는다.
+   * camera 화면에 몸도 그림자도 들어오지 않는 씅질이는 그리지 않는다. 이번 프레임의 자리로 카메라를 옮긴 뒤에 부른다
    */
-  update(cats: readonly Readonly<CloneCatView>[], dtMs: number): void;
+  update(cats: readonly Readonly<CloneCatView>[], dtMs: number, camera: Camera): void;
   /** 그 씅질이의 홀로그램 안에서 주민이 보이게 한다. action이 reveal로 바뀌기 전이나 뒤 어느 쪽에 불려도 된다 */
   reveal(resident: CloneServerMessages['reveal']): void;
   dispose(): void;
