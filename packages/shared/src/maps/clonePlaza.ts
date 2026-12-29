@@ -33,8 +33,7 @@ const props: MapProp[] = [
   prop('clone_statue', 20, 15),
   prop('billboard', 20, 1.5),
   // 석상 둘레: 앞뒤는 꽃밭, 좌우는 회양목, 대각선에는 석상을 보는 벤치
-  prop('flowerbed_pink', 20, 8),
-  prop('flowerbed_pink', 20, 22),
+  ...[18.5, 21.5].flatMap((x) => [prop('flowerbed', x, 8.5), prop('flowerbed', x, 21.5)]),
   prop('hedge', 13, 15, EAST),
   prop('hedge', 27, 15, WEST),
   prop('bench', 14, 9.5),
@@ -49,8 +48,8 @@ const props: MapProp[] = [
   prop('sign_bugeo', 29.5, 5.5),
   prop('tree', 33.5, 11.5),
   // 남서: 북어 덕장
-  prop('clone_rack', 7.5, 18.5),
-  prop('clone_rack', 10.5, 23.5),
+  prop('clone_rack', 7, 18.5),
+  prop('clone_rack', 11, 23.5),
   // 남동: 돗자리와 풍선
   prop('clone_picnic', 31, 20),
   prop('clone_balloons', 34.5, 17.5),

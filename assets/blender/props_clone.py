@@ -44,17 +44,23 @@ def disc(p, x, z, r, y, color, seg=14, sz=1.0):
     p.poly(pts, [tuple(range(seg))], color)
 
 
-def fish(p, center, length, color=FISH, axis="x", tilt=0.0, thick=1.0):
+def fish(p, center, length, color=FISH, axis="x", tilt=0.0, thick=1.0, yaw=0.0, roll=0.0):
     """북어 한 마리: 납작한 몸통 + 갈라진 꼬리 + 눈. axis="x"면 옆으로 눕고 "z"면 머리를 위로 매단다."""
     cx, cy, cz = center
     a = math.radians(tilt)
+    turn = math.radians(yaw)
+    lean = math.radians(roll)
+
+    def place(x, y, z):
+        y, z = y * math.cos(lean) - z * math.sin(lean), y * math.sin(lean) + z * math.cos(lean)
+        return (cx + x * math.cos(turn) - y * math.sin(turn), cy + x * math.sin(turn) + y * math.cos(turn), cz + z)
 
     def at(u, v, w=0.0):
         # u = 머리→꼬리, v = 등→배, w = 두께
         u, v = u * math.cos(a) - v * math.sin(a), u * math.sin(a) + v * math.cos(a)
         if axis == "x":
-            return (cx + u * length, cy + w, cz + v * length)
-        return (cx + v * length, cy + w, cz - u * length)
+            return place(u * length, w, v * length)
+        return place(v * length, w, -u * length)
 
     body = [(-0.5, 0.0), (-0.34, 0.12), (0.0, 0.14), (0.3, 0.045), (0.3, -0.045), (0.0, -0.13),
             (-0.34, -0.11)]
@@ -62,15 +68,12 @@ def fish(p, center, length, color=FISH, axis="x", tilt=0.0, thick=1.0):
     for shape, c, t in ((body, color, length * 0.07 * thick), (tail, FISH_DARK, length * 0.035 * thick)):
         n = len(shape)
         verts = [at(u, v, -t) for u, v in shape] + [at(u, v, t) for u, v in shape]
-        flip = axis == "z"
         faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
         faces += [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
-        if flip:
-            faces = [tuple(reversed(f)) for f in faces]
-        p.poly(verts, faces, c)
-    ex, ey, ez = at(-0.37, 0.03)
+        p.poly(verts, [tuple(reversed(f)) for f in faces], c)
     for s in (-1, 1):
-        p.box((length * 0.05, 0.012, length * 0.05), (ex, ey + s * length * 0.072 * thick, ez), "#5a3b26")
+        eye = at(-0.37, 0.03, s * length * 0.072 * thick)
+        p.box((length * 0.05, 0.012, length * 0.05), eye, "#5a3b26", rot=(roll, 0, yaw))
 
 
 def ring(p, x, y, z, r0, r1, color, seg=20):
@@ -93,12 +96,15 @@ def build_bowl(k):
     p = k.body
     ring(p, 0, 0, 0.022, 0.8, 1.0, YELLOW, seg=28)
     ring(p, 0, 0, 0.018, 0.72, 0.8, WHITE, seg=28)
-    p.cyl(0.4, 0.24, (0, 0, 0.02), RED, seg=14, r2=0.55, smooth=False, caps=False)
-    ring(p, 0, 0, 0.26, 0.43, 0.56, WHITE, seg=14)
-    p.cyl(0.46, 0.02, (0, 0, 0.17), "#f6d58a", seg=14, smooth=False)
-    fish(p, (-0.06, -0.14, 0.36), 0.92, tilt=8, thick=1.5)
-    fish(p, (0.08, 0.14, 0.4), 0.86, color="#ffd45e", tilt=-14, thick=1.5)
-    fish(p, (0.0, 0.01, 0.5), 0.8, tilt=24, thick=1.5)
+    # 코앞에서 먹는 씅질이의 앞발·가슴이 덜 뚫리도록 낮고 좁게 둔다
+    p.cyl(0.24, 0.15, (0, 0, 0.02), RED, seg=14, r2=0.34, smooth=False, caps=False)
+    ring(p, 0, 0, 0.17, 0.27, 0.36, WHITE, seg=14)
+    p.cyl(0.29, 0.02, (0, 0, 0.11), "#f6d58a", seg=14, smooth=False)
+    # 셋을 둥글게 두고 옆구리를 바깥 위로 눕혀 어느 쪽에서 와도 물고기 모양이 보인다
+    for i, color in enumerate((FISH, "#ffd45e", "#eaa92c")):
+        a = i * 120 + 90
+        at = (0.11 * math.cos(math.radians(a)), 0.11 * math.sin(math.radians(a)), 0.23 + i * 0.012)
+        fish(p, at, 0.52, color=color, tilt=10, thick=1.5, yaw=a + 90, roll=-50)
     # 머리 위에 뜬 큰 북어(씅질이 키보다 높다)
     fish(p, (0, 0, 2.3), 1.25, color="#ffcf3f", thick=1.4)
     p.cyl(0.0, 0.2, (0, 0, 1.68), "#ff9d2e", seg=4, r2=0.14, smooth=False)
@@ -149,6 +155,23 @@ def build_statue(k):
     p.beam((0.1, 0.7, z + 0.2), (0.85, 0.7, z + 0.3), 0.24, cat)
     p.beam((0.85, 0.7, z + 0.3), (0.95, 0.2, z + 1.0), 0.22, cat)
     p.beam((0.95, 0.2, z + 1.0), (0.82, 0.05, z + 1.5), 0.2, dim)
+
+
+def build_hedge_round(k):
+    """둥근 덤불 여럿을 겹친 회양목(발자국 4x2). 마을 것은 각져서 멀리서 상자로 보인다."""
+    p = k.body
+    for x, y, z, r, color in (
+        (-1.28, 0.0, 0.42, 0.6, "#5aa84f"), (-0.45, 0.14, 0.46, 0.66, "#6fbd63"),
+        (0.45, -0.12, 0.45, 0.66, "#5aa84f"), (1.28, 0.02, 0.42, 0.6, "#6fbd63"),
+        (-0.9, -0.34, 0.42, 0.46, "#80c96b"), (0.02, -0.38, 0.4, 0.46, "#80c96b"),
+        (0.88, 0.34, 0.42, 0.46, "#80c96b"), (-0.05, 0.36, 0.5, 0.48, "#5aa84f"),
+    ):
+        p.sphere(r, (x, y, z - 0.08), color, subdiv=2, scale=(1, 1, 0.82))
+    for i, (x, y, z) in enumerate((
+        (-1.45, -0.3, 0.82), (-0.6, -0.42, 0.8), (-0.3, 0.3, 0.99), (0.5, -0.45, 0.86),
+        (1.05, 0.2, 0.88), (1.6, -0.25, 0.66), (0.1, -0.74, 0.58), (-1.0, -0.66, 0.62),
+    )):
+        p.sphere(0.09, (x, y, z - 0.08), WHITE if i % 2 else YELLOW, subdiv=1)
 
 
 def build_stall(k):
@@ -297,18 +320,18 @@ def cat_portrait(p, x, z, s, y):
     """액자 속 씅질이: 검정 얼굴, 크고 뾰족한 귀, 초록 눈, 흰 수염."""
     fur, eye = "#2b2933", "#8dff5a"
     disc(p, x, z - s * 0.75, s * 0.62, y, fur, sz=0.75)
-    disc(p, x, z, s * 0.62, y - 0.004, fur, sz=0.86)
+    disc(p, x, z, s * 0.62, y - 0.006, fur, sz=0.86)
     for d in (-1, 1):
         tri = [(x + d * s * 0.62, z + s * 0.1), (x + d * s * 0.58, z + s * 0.98), (x + d * s * 0.08, z + s * 0.46)]
         if d < 0:
             tri = list(reversed(tri))
-        p.poly([(a, y - 0.006, b) for a, b in tri], [(0, 1, 2)], fur)
-        disc(p, x + d * s * 0.25, z + s * 0.06, s * 0.14, y - 0.01, eye, seg=10)
-        disc(p, x + d * s * 0.25, z + s * 0.06, s * 0.04, y - 0.012, fur, seg=6, sz=2.4)
+        p.poly([(a, y - 0.009, b) for a, b in tri], [(0, 1, 2)], fur)
+        disc(p, x + d * s * 0.25, z + s * 0.06, s * 0.14, y - 0.012, eye, seg=10)
+        disc(p, x + d * s * 0.25, z + s * 0.06, s * 0.04, y - 0.018, fur, seg=6, sz=2.4)
         for dz in (-0.14, -0.28):
             panel(p, min(x + d * s * 0.3, x + d * s * 0.85), max(x + d * s * 0.3, x + d * s * 0.85),
-                  z + s * dz, z + s * (dz + 0.035), y - 0.012, WHITE)
-    disc(p, x, z - s * 0.17, s * 0.07, y - 0.012, PINK, seg=6)
+                  z + s * dz, z + s * (dz + 0.035), y - 0.018, WHITE)
+    disc(p, x, z - s * 0.17, s * 0.07, y - 0.018, PINK, seg=6)
 
 
 def build_wall_photo(k):
@@ -355,7 +378,7 @@ def seat(k, w, cushions, body, soft):
     p = k.body
     d = 3.6
     legs(p, w / 2 - 0.45, d / 2 - 0.45, 0.45, 0.2)
-    p.box((w, d, 0.95), (0, 0, 0.9), body, bevel=0.22)
+    p.box((w - 0.06, d - 0.06, 0.95), (0, 0, 0.9), body, bevel=0.22)
     p.box((w - 0.2, 0.95, 3.0), (0, d / 2 - 0.5, 2.7), body, bevel=0.42, smooth=True)
     arm = 0.95
     for s in (-1, 1):
@@ -391,7 +414,7 @@ def build_tv(k):
         p.box((2.6, 0.1, 1.0), (x, -0.83, 1.2), WOOD_LIGHT, bevel=0.04)
         p.sphere(0.13, (x, -0.93, 1.2), YELLOW, subdiv=2)
     panel(p, -1.55, 1.55, 0.7, 1.7, -0.81, "#8a5e3f")
-    p.box((2.4, 0.5, 0.35), (0, -0.55, 0.9), CREAM, bevel=0.06)
+    p.box((2.4, 0.5, 0.35), (0, -0.6, 0.9), CREAM, bevel=0.06)
     p.box((2.2, 0.6, 0.2), (0, 0.1, 2.25), "#6b6577", bevel=0.05)
     p.box((0.6, 0.3, 0.6), (0, 0.15, 2.55), "#6b6577")
     p.box((8.4, 0.45, 4.3), (0, 0.15, 4.75), "#6b6577", bevel=0.12)
@@ -418,19 +441,22 @@ def build_tv(k):
 def build_bookshelf(k):
     p = k.body
     w, d, h = 5.7, 1.5, 7.4
-    p.box((w, 0.16, h), (0, d / 2 - 0.08, h / 2), WOOD_DARK)
+    # 뒤판·선반은 옆판보다 조금 들여 겹친 면이 깜빡이지 않게 한다
+    p.box((w - 0.1, 0.16, h - 0.1), (0, d / 2 - 0.11, h / 2), WOOD_DARK)
     for s in (-1, 1):
         p.box((0.25, d, h), (s * (w / 2 - 0.125), 0, h / 2), WOOD, bevel=0.06)
-    shelves = (0.15, 2.0, 3.85, 5.65, h - 0.12)
+    shelves = (0.15, 2.0, 3.85, 5.65, h - 0.15)
     for z in shelves:
-        p.box((w, d, 0.24), (0, 0, z), WOOD_LIGHT, bevel=0.05)
+        p.box((w - 0.06, d - 0.08, 0.24), (0, 0, z), WOOD_LIGHT, bevel=0.05)
     for row, z in enumerate(shelves[:-1]):
         x = -w / 2 + 0.35
-        end = [2.3, 0.4, 1.7, 0.9][row]
+        end = [1.1, 0.4, 1.35, 0.9][row]  # 장식 앞에서 끝낸다
         i = 0
-        while x < end:
+        while True:
             n = i * 7 + row * 5
             bw = 0.24 + (n % 3) * 0.07
+            if x + bw > end:
+                break
             bh = 1.05 + (n % 4) * 0.13
             p.box((bw, 1.0, bh), (x + bw / 2, -0.05, z + 0.12 + bh / 2), BOOKS[(i * 3 + row) % len(BOOKS)])
             x += bw + 0.03
@@ -447,12 +473,12 @@ def build_shelf(k):
     """낮은 칸막이 선반. 앞뒤 어느 쪽에서 봐도 칸이 있다."""
     p = k.body
     w, d, h = 5.7, 0.82, 3.3
-    p.box((w, 0.1, h - 0.2), (0, 0, h / 2), MINT)
+    p.box((w - 0.1, 0.1, h - 0.2), (0, 0, h / 2), MINT)
     for i in range(4):
         x = -w / 2 + 0.1 + i * (w - 0.2) / 3
         p.box((0.2, d, h), (x, 0, h / 2), WOOD_LIGHT, bevel=0.05)
     for z in (0.12, 1.65, h - 0.1):
-        p.box((w, d, 0.2), (0, 0, z), WOOD_LIGHT, bevel=0.05)
+        p.box((w - 0.06, d - 0.04, 0.2), (0, 0, z), WOOD_LIGHT, bevel=0.05)
     items = [RED, YELLOW, BLUE, PINK, "#a98bd6", GREEN]
     for s in (-1, 1):
         y = s * 0.24
@@ -489,7 +515,7 @@ def build_bed(k):
 
 
 def build_table(k):
-    """유리 탁자: 다리 넷 + 테두리. 가운데가 비어 있어 위에서도 밑의 씅질이가 보인다."""
+    """높은 탁자: 다리 넷 + 테두리. 가운데가 비어 있어 위에서도 밑의 씅질이가 보인다."""
     p = k.body
     for x in (-3.5, 3.5):
         for y in (-2.5, 2.5):
@@ -499,11 +525,8 @@ def build_table(k):
         p.box((7.8, 0.42, 0.24), (0, y, 2.86), WOOD_LIGHT, bevel=0.08)
     for x in (-3.69, 3.69):
         p.box((0.42, 4.9, 0.24), (x, 0, 2.86), WOOD_LIGHT, bevel=0.08)
-    # 유리의 반짝임 두 줄
-    for x, y, length in ((-1.6, 0.9, 2.2), (-0.9, 0.3, 1.3)):
-        p.box((length, 0.08, 0.02), (x, y, 2.94), "#e9fbff", rot=(0, 0, 38))
     p.cyl(0.34, 0.42, (3.0, -2.0, 2.98), BLUE, seg=12, r2=0.42, smooth=False)
-    p.cyl(0.36, 0.02, (3.0, -2.0, 3.38), "#8bbf6a", seg=12, smooth=False)
+    p.cyl(0.36, 0.02, (3.0, -2.0, 3.395), "#8bbf6a", seg=12, smooth=False)
 
 
 def build_cattower(k):
@@ -642,7 +665,7 @@ def build_slipper(k):
 
 PLAZA = [
     ("fence", P.build_fence), ("tree", P.build_tree), ("bench", P.build_bench_pink),
-    ("hedge", P.build_hedge), ("flowerbed_pink", P.build_flowerbed_pink), ("lamp", P.build_lamp_box),
+    ("hedge", build_hedge_round), ("flowerbed", P.build_flowerbed), ("lamp", P.build_lamp_box),
     ("billboard", P.build_billboard), ("sign_bugeo", P.build_sign_bugeo),
     ("clone_bowl", build_bowl), ("clone_statue", build_statue), ("clone_stall", build_stall),
     ("clone_rack", build_rack), ("clone_crates", build_crates), ("clone_balloons", build_balloons),

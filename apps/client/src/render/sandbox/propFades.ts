@@ -118,4 +118,12 @@ export const VANISH_NEAR: ReadonlySet<PropKind> = new Set([
   'clone_armchair',
   'clone_bed',
   'clone_bookshelf',
+  // 30% 막으로만 남아도 검은 씅질이가 흐려진다
+  'clone_statue',
+  'clone_tv',
+  'clone_cattower',
+  'clone_box',
+  'clone_mug',
+  'clone_plant',
+  'clone_crates',
 ]);

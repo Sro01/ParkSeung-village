@@ -134,6 +134,21 @@ for (const id of CLONE_MAP_IDS) {
       }
     });
 
+    test('칸 단위 길이의 막는 소품은 끝이 칸 경계에 맞는다', () => {
+      // 어긋나면 씅질이가 보이는 끝보다 앞에서 멈춘다. 울타리 두께처럼 칸보다 얇은 쪽은 뺀다
+      for (const prop of map.props) {
+        if (PROP_FOOTPRINTS[prop.kind].walkable) continue;
+        const { min, max } = propRect(prop);
+        for (const [from, to] of [
+          [min.x, max.x],
+          [min.z, max.z],
+        ] as const) {
+          if (to - from < 1 || !Number.isInteger(to - from)) continue;
+          expect(Number.isInteger(from), `${prop.kind} @ ${prop.at.x},${prop.at.z}`).toBe(true);
+        }
+      }
+    });
+
     test('바닥이 맵 전체를 덮는다', () => {
       for (const p of openCells(map)) expect(surfaceAt(map, p)).not.toBeNull();
     });
