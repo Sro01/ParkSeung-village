@@ -8,8 +8,8 @@ import {
   transferResponseSchema,
   villageInfoSchema,
   type HttpError,
-  type MinigameId,
   type PlayerProgress,
+  type RankedGameId,
   type RankingPeriod,
   type RankingScope,
   type ScoreSubmission,
@@ -101,7 +101,7 @@ export const api = {
   submitScore: (score: ScoreSubmission) => post('/api/scores', scoreResultSchema, score),
 
   getRankings: (
-    game: MinigameId,
+    game: RankedGameId,
     scope: RankingScope,
     playerId: string,
     period: RankingPeriod = 'all',

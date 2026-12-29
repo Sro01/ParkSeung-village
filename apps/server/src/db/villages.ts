@@ -1,5 +1,5 @@
-import { generateCode, VILLAGE_CODE_LENGTH } from '@psv/shared';
-import type { VillageProgress } from '@psv/game-core';
+import { recordPlay, type VillageProgress } from '@psv/game-core';
+import { generateCode, VILLAGE_CODE_LENGTH, type VillagePlay } from '@psv/shared';
 import type { Db } from './database';
 
 export interface Village extends VillageProgress {
@@ -54,6 +54,22 @@ export function saveVillageProgress(db: Db, code: string, v: VillageProgress): v
   db.prepare<[number, number | null, string]>(
     'UPDATE villages SET plays = ?, revealed_at = ? WHERE code = ?',
   ).run(v.plays, v.revealedAt, code);
+}
+
+// 마을 발전도를 한 판 올리는 곳은 이 함수 하나다. 없는 마을이면 null.
+// 읽고 더하고 쓰기를 한 트랜잭션으로 묶어, 같은 마을에 동시에 온 판도 하나씩 쌓이고 반전은 한 번만 난다.
+export function addVillagePlay(db: Db, code: string, nowMs: number): VillagePlay | null {
+  return db.transaction(() => {
+    const village = getVillage(db, code);
+    if (!village) return null;
+    const result = recordPlay(village, nowMs);
+    saveVillageProgress(db, code, result.next);
+    return {
+      plays: result.next.plays,
+      revealedNow: result.revealedNow,
+      decorationIndex: result.decorationIndex,
+    };
+  })();
 }
 
 // 다시 들어오면 마지막으로 들어온 시각만 바뀐다.

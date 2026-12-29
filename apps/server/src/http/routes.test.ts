@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createProgress, type PlayerProgress } from '@psv/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { finishCloneMatch, winsOf } from '../db/cloneMatches';
 import { getDb, type Db } from '../db/database';
 import { claimHouse, housesOf } from '../db/houses';
 import { getPlayerProgress } from '../db/players';
@@ -316,6 +317,35 @@ describe('이전 코드', () => {
     expect(villageCodesOf(db, 'local')).toEqual([]);
   });
 
+  test('승수는 두 기기 것을 더하고, 응답을 못 받아 같은 코드로 다시 보내거나 자기 코드를 넣어도 두 배가 되지 않는다', async () => {
+    const [remote, local] = [progress('remote'), progress('local')];
+    await backup(remote);
+    await backup(local);
+    const win = (matchId: string, playerId: string) =>
+      finishCloneMatch(db, {
+        matchId,
+        code: 'ABC234',
+        winner: { playerId, nickname: '고양이집사' },
+        nowMs: 1,
+      });
+    win('m1', 'remote');
+    win('m2', 'local');
+    win('m3', 'local');
+    const code = ((await post('/api/players/remote/transfer-code', {})).body as { code: string })
+      .code;
+    const transfer = async (localProgress: PlayerProgress) =>
+      expect((await post('/api/transfer', { code, localProgress })).status).toBe(200);
+    await transfer(local);
+    expect([winsOf(db, 'local'), winsOf(db, 'remote')]).toEqual([0, 3]);
+    await transfer(local);
+    await transfer(remote);
+    expect(winsOf(db, 'remote')).toBe(3);
+    // 응답을 못 받은 기기가 옛 ID로 더 이겨도 다음 합치기 때 따라온다
+    win('m4', 'local');
+    await transfer(local);
+    expect([winsOf(db, 'local'), winsOf(db, 'remote')]).toEqual([0, 4]);
+  });
+
   test('같은 기기 ID의 진행을 넣어도 지우지 않는다', async () => {
     const p = progress('p1', { bugeo: 4 });
     await backup(p);
@@ -520,6 +550,16 @@ describe('POST /api/scores', () => {
     expect((await post('/api/scores', score('p1', 'patChallenge', 10, 10_000))).status).toBe(200);
   });
 
+  test('서버가 직접 세는 분신 씅질이 승수는 받지 않는다', async () => {
+    expect(
+      await post('/api/scores', {
+        ...score('p1', 'patChallenge', 5, 10_000),
+        game: 'cloneSeungjil',
+      }),
+    ).toMatchObject({ status: 400, body: BAD });
+    expect((await get('/api/rankings/cloneSeungjil?playerId=p1')).body).toEqual({ entries: [] });
+  });
+
   test('모르는 게임·숫자 아닌 점수·허용 안 되는 닉네임은 400', async () => {
     expect(
       await post('/api/scores', { ...score('p1', 'patChallenge', 1, 10_000), game: 'golf' }),
@@ -606,6 +646,41 @@ describe('GET /api/rankings', () => {
       10, 20,
     ]);
     expect((await rankings('findSeungjil')).entries.map((e) => e.score)).toEqual([10, 20]);
+  });
+
+  test('분신 씅질이는 누적 승수: 전체·친구, 꼬리표만, 오늘을 물어도 누적', async () => {
+    const code = (
+      (await post('/api/villages', { playerId: 'me00-secret' })).body as { code: string }
+    ).code;
+    addVillageMember(db, code, 'frnd-secret', 1);
+    ['strg-secret', 'strg-secret', 'frnd-secret', 'me00-secret'].forEach((playerId, i) =>
+      finishCloneMatch(db, {
+        matchId: `m${i}`,
+        code,
+        winner: { playerId, nickname: playerId.slice(0, 4) },
+        nowMs: i,
+      }),
+    );
+    const me = { nickname: 'me00', playerId: 'me00', score: 1 };
+    const friend = { nickname: 'frnd', playerId: 'frnd', score: 1 };
+    const all = {
+      entries: [
+        { nickname: 'strg', playerId: 'strg', score: 2, rank: 1 },
+        { ...friend, rank: 2 },
+        { ...me, rank: 3 },
+      ],
+      me: { ...me, rank: 3 },
+    };
+    expect(await rankings('cloneSeungjil?playerId=me00-secret')).toEqual(all);
+    expect(await rankings('cloneSeungjil?playerId=me00-secret&period=today')).toEqual(all);
+    expect(await rankings('cloneSeungjil?scope=friends&playerId=me00-secret')).toEqual({
+      entries: [
+        { ...friend, rank: 1 },
+        { ...me, rank: 2 },
+      ],
+      me: { ...me, rank: 2 },
+    });
+    expect(await get('/api/rankings/cloneSeungjil?scope=friends')).toMatchObject({ status: 400 });
   });
 
   test('잘못된 질의는 400', async () => {

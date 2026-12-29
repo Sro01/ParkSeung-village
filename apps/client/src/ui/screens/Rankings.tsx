@@ -1,4 +1,4 @@
-import { MINIGAME_IDS, MINIGAMES, type MinigameId } from '@psv/shared';
+import { RANKED_GAME_IDS, RANKED_GAMES, type RankedGameId } from '@psv/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { RankingEntry, RankingPeriod, RankingScope } from '@/net/api';
@@ -12,23 +12,23 @@ import { Tabs, TabsList, TabsTrigger } from '@/ui/shadcn/tabs';
 
 const SCOPE_LABEL: Record<RankingScope, string> = { global: '전체', friends: '친구' };
 
-export function formatScore(game: MinigameId, score: number): string {
+export function formatScore(game: RankedGameId, score: number): string {
   const text = Number.isInteger(score) ? String(score) : score.toFixed(2);
-  return `${text}${MINIGAMES[game].scoreUnit}`;
+  return `${text}${RANKED_GAMES[game].scoreUnit}`;
 }
 
-function isMinigameId(v: string): v is MinigameId {
-  return (MINIGAME_IDS as readonly string[]).includes(v);
+function isRankedGameId(v: string): v is RankedGameId {
+  return (RANKED_GAME_IDS as readonly string[]).includes(v);
 }
 
 function isScope(v: string): v is RankingScope {
   return v === 'global' || v === 'friends';
 }
 
-/** 랭킹 화면: 게임 3종 × 전체/친구, 씅질이 찾기는 누적/오늘 */
+/** 랭킹 화면: 게임 4종 × 전체/친구, 씅질이 찾기만 누적/오늘 */
 export function Rankings() {
   const close = useSessionStore((s) => s.closeRankings);
-  const [game, setGame] = useState<MinigameId>('flee366');
+  const [game, setGame] = useState<RankedGameId>('flee366');
   const [scope, setScope] = useState<RankingScope>('global');
   const [today, setToday] = useState(false);
   const period: RankingPeriod = game === 'findSeungjil' && today ? 'today' : 'all';
@@ -36,39 +36,42 @@ export function Rankings() {
   return (
     <div className="flex h-full items-stretch justify-center p-(--edge)">
       <Panel data-ui className="min-h-0 w-full max-w-3xl gap-2 p-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="text-title font-extrabold">랭킹</h2>
-          <Tabs value={game} onValueChange={(v) => isMinigameId(v) && setGame(v)}>
-            <TabsList aria-label="게임">
-              {MINIGAME_IDS.map((id) => (
-                <TabsTrigger key={id} value={id} className="px-3">
-                  {MINIGAMES[id].name}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <Tabs value={scope} onValueChange={(v) => isScope(v) && setScope(v)}>
-            <TabsList aria-label="범위">
-              {(['global', 'friends'] as const).map((s) => (
-                <TabsTrigger key={s} value={s} className="px-3">
-                  {SCOPE_LABEL[s]}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          {game === 'findSeungjil' && (
-            <Tabs value={today ? 'today' : 'all'} onValueChange={(v) => setToday(v === 'today')}>
-              <TabsList aria-label="기간">
-                <TabsTrigger value="all" className="px-3">
-                  누적
-                </TabsTrigger>
-                <TabsTrigger value="today" className="px-3">
-                  오늘
-                </TabsTrigger>
+        {/* 좁은 폰에서 탭이 두 줄이 되어도 닫기 버튼은 제자리에 둔다 */}
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-title font-extrabold">랭킹</h2>
+            <Tabs value={game} onValueChange={(v) => isRankedGameId(v) && setGame(v)}>
+              <TabsList aria-label="게임">
+                {RANKED_GAME_IDS.map((id) => (
+                  <TabsTrigger key={id} value={id} className="px-3">
+                    {RANKED_GAMES[id].name}
+                  </TabsTrigger>
+                ))}
               </TabsList>
             </Tabs>
-          )}
-          <IconButton label="닫기" variant="ghost" onClick={close} className="ml-auto">
+            <Tabs value={scope} onValueChange={(v) => isScope(v) && setScope(v)}>
+              <TabsList aria-label="범위">
+                {(['global', 'friends'] as const).map((s) => (
+                  <TabsTrigger key={s} value={s} className="px-3">
+                    {SCOPE_LABEL[s]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {game === 'findSeungjil' && (
+              <Tabs value={today ? 'today' : 'all'} onValueChange={(v) => setToday(v === 'today')}>
+                <TabsList aria-label="기간">
+                  <TabsTrigger value="all" className="px-3">
+                    누적
+                  </TabsTrigger>
+                  <TabsTrigger value="today" className="px-3">
+                    오늘
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            )}
+          </div>
+          <IconButton label="닫기" variant="ghost" onClick={close} className="mt-1">
             <X aria-hidden />
           </IconButton>
         </div>
@@ -86,7 +89,7 @@ export function RankingList({
   limit,
   className,
 }: {
-  game: MinigameId;
+  game: RankedGameId;
   scope: RankingScope;
   period?: RankingPeriod;
   limit?: number;
@@ -128,7 +131,7 @@ export function RankingList({
 
   return (
     <ol
-      aria-label={`${MINIGAMES[game].name} ${SCOPE_LABEL[scope]} 랭킹`}
+      aria-label={`${RANKED_GAMES[game].name} ${SCOPE_LABEL[scope]} 랭킹`}
       className={cn(
         'flex flex-col gap-1 overflow-y-auto overscroll-contain touch-pan-y',
         className,
@@ -149,7 +152,7 @@ export function RankingList({
   );
 }
 
-function Row({ game, entry, me }: { game: MinigameId; entry: RankingEntry; me: boolean }) {
+function Row({ game, entry, me }: { game: RankedGameId; entry: RankingEntry; me: boolean }) {
   return (
     <li
       data-me={me || undefined}

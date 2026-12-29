@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS village_snowmen (
   code TEXT PRIMARY KEY,
   snowmen TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS clone_matches (
+  match_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL,
+  winner_id TEXT,
+  nickname TEXT,
+  ended_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS clone_matches_winner ON clone_matches (winner_id);
 `;
 
 export function getDb(path: string): Db {

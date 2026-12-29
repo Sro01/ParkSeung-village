@@ -1,4 +1,4 @@
-import type { MinigameId } from '@psv/shared';
+import type { RankedGameId } from '@psv/shared';
 import { create } from 'zustand';
 import { api, type RankingPeriod, type RankingScope, type Rankings } from '@/net/api';
 import { useProgressStore } from './progress';
@@ -12,13 +12,13 @@ interface RankingsState {
 
 export const useRankingsStore = create<RankingsState>()(() => ({ slots: {} }));
 
-export function rankingKey(game: MinigameId, scope: RankingScope, period: RankingPeriod): string {
+export function rankingKey(game: RankedGameId, scope: RankingScope, period: RankingPeriod): string {
   return `${game}:${scope}:${period}`;
 }
 
 /** 랭킹을 불러온다. 이미 받았거나 받는 중이면 force일 때만 다시 받는다(받는 동안 이전 목록을 그대로 보여 준다) */
 export function loadRankings(
-  game: MinigameId,
+  game: RankedGameId,
   scope: RankingScope,
   period: RankingPeriod = 'all',
   force = false,
@@ -41,9 +41,9 @@ export function loadRankings(
 }
 
 /** 점수를 낸 뒤: 이 게임의 이미 받아 둔 목록을 모두 새로 받는다 */
-export function refreshRankings(game: MinigameId): void {
+export function refreshRankings(game: RankedGameId): void {
   for (const key of Object.keys(useRankingsStore.getState().slots)) {
-    const [g, scope, period] = key.split(':') as [MinigameId, RankingScope, RankingPeriod];
+    const [g, scope, period] = key.split(':') as [RankedGameId, RankingScope, RankingPeriod];
     if (g === game) loadRankings(g, scope, period, true);
   }
 }

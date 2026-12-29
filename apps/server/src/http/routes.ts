@@ -1,12 +1,13 @@
 import { randomInt } from 'node:crypto';
-import { dayKey, isPlausibleScore, mergeBackup, mergeProgress, recordPlay } from '@psv/game-core';
+import { dayKey, isPlausibleScore, mergeBackup, mergeProgress } from '@psv/game-core';
 import {
   backupRequestSchema,
+  CLONE_GAME_ID,
   createVillageRequestSchema,
   isNicknameAllowed,
-  MINIGAME_IDS,
   normalizeCode,
   playerIdSchema,
+  RANKED_GAME_IDS,
   rankingQuerySchema,
   scoreRequestSchema,
   SHARED_VERSION,
@@ -14,6 +15,7 @@ import {
   transferRequestSchema,
   VILLAGE_CODE_LENGTH,
   type HttpError,
+  type MinigameId,
   type PlayerProgress,
   type VillagePlay,
 } from '@psv/shared';
@@ -25,6 +27,7 @@ import express, {
 } from 'express';
 import { z } from 'zod';
 import { allowedOrigin } from '../config';
+import { moveWins, winRankings } from '../db/cloneMatches';
 import type { Db } from '../db/database';
 import { moveHouses } from '../db/houses';
 import {
@@ -37,12 +40,12 @@ import {
 import { moveRankings, rankOf, recordScore, topRankings, type RankingEntry } from '../db/rankings';
 import { moveSnowmen } from '../db/snowmen';
 import {
+  addVillagePlay,
   createVillage,
   friendIdsOf,
   getVillage,
   isVillageMember,
   moveVillageMemberships,
-  saveVillageProgress,
 } from '../db/villages';
 import { clientAddress, CODE_GUESS_RULES, KeyedLimiter, type RateRule } from '../rateLimit';
 
@@ -208,6 +211,7 @@ export function createApp({
       putPlayerProgress(db, merged);
       if (local.playerId !== merged.playerId) {
         moveRankings(db, local.playerId, merged.playerId);
+        moveWins(db, local.playerId, merged.playerId);
         moveVillageMemberships(db, local.playerId, merged.playerId);
         moveHouses(db, local.playerId, merged.playerId);
         moveSnowmen(db, local.playerId, merged.playerId);
@@ -242,24 +246,11 @@ export function createApp({
     res.json({ code: village.code, plays: village.plays, revealedAt: village.revealedAt });
   });
 
-  // 읽고 더하고 쓰기를 한 트랜잭션으로 묶어, 같은 마을에 동시에 온 판도 하나씩 쌓이고 반전은 한 번만 난다.
-  const recordVillagePlay = db.transaction((code: string, nowMs: number): VillagePlay | null => {
-    const village = getVillage(db, code);
-    if (!village) return null;
-    const result = recordPlay(village, nowMs);
-    saveVillageProgress(db, code, result.next);
-    return {
-      plays: result.next.plays,
-      revealedNow: result.revealedNow,
-      decorationIndex: result.decorationIndex,
-    };
-  });
-
-  // 마을 발전도를 바꾸는 곳은 이 함수 하나다. 그 마을의 구성원이 한 판만 쌓는다.
+  // 점수를 낸 사람이 그 마을의 구성원일 때만 한 판을 쌓는다.
   function applyVillagePlay(rawCode: string, playerId: string, nowMs: number) {
     const code = normalizeCode(rawCode, VILLAGE_CODE_LENGTH);
     if (code === null || !isVillageMember(db, code, playerId)) return null;
-    const play = recordVillagePlay(code, nowMs);
+    const play = addVillagePlay(db, code, nowMs);
     if (play === null) return null;
     try {
       onVillagePlay?.(code, play);
@@ -291,21 +282,32 @@ export function createApp({
   });
 
   app.get('/api/rankings/:game', (req, res) => {
-    const game = z.enum(MINIGAME_IDS).safeParse(req.params.game);
+    const game = z.enum(RANKED_GAME_IDS).safeParse(req.params.game);
     const query = rankingQuerySchema.safeParse(req.query);
     if (!game.success || !query.success) return badRequest(res);
     const { scope, playerId, period } = query.data;
     if (scope === 'friends' && playerId === undefined) return badRequest(res);
 
-    const range = {
-      game: game.data,
-      dayKey: period === 'today' ? dayKey(Date.now()) : undefined,
-      playerIds:
-        scope === 'friends' && playerId !== undefined ? friendIdsOf(db, playerId) : undefined,
+    const playerIds =
+      scope === 'friends' && playerId !== undefined ? friendIdsOf(db, playerId) : undefined;
+    const bestScores = (id: MinigameId) => {
+      const range = {
+        game: id,
+        dayKey: period === 'today' ? dayKey(Date.now()) : undefined,
+        playerIds,
+      };
+      return {
+        entries: topRankings(db, { ...range, limit: RANKING_SIZE }),
+        me: playerId === undefined ? null : rankOf(db, range, playerId),
+      };
     };
-    const me = playerId === undefined ? null : rankOf(db, range, playerId);
+    // 승수는 누적만 있어 period를 보지 않는다
+    const { entries, me } =
+      game.data === CLONE_GAME_ID
+        ? winRankings(db, { playerId, playerIds, limit: RANKING_SIZE })
+        : bestScores(game.data);
     res.json({
-      entries: topRankings(db, { ...range, limit: RANKING_SIZE }).map(publicEntry),
+      entries: entries.map(publicEntry),
       ...(me && { me: publicEntry(me) }),
     });
   });
