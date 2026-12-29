@@ -85,6 +85,9 @@ const BODY_ROWS = [1.55, 1.2, 0.8, 0.4] as const;
 const BODY_COLUMNS = [-0.2, 0, 0.2] as const;
 // 머리 바로 위. 이름표가 뜨고 앞길이 보이는 곳이다
 export const HEADROOM_ROWS = [3, 2.3] as const;
+/** 씅질이의 몸. 사람보다 낮고 길다. 점 수는 사람과 같다 */
+export const CAT_ROWS = [0.7, 0.5, 0.3, 0.1] as const;
+export const CAT_COLUMNS = [-0.4, 0, 0.4] as const;
 export const BODY_POINTS = BODY_ROWS.length * BODY_COLUMNS.length;
 
 export interface BodySight {
@@ -94,9 +97,12 @@ export interface BodySight {
   hiddenBy(blockers: readonly Blocker[], limit?: number): number;
 }
 
-export function createBodySight(rows: readonly number[] = BODY_ROWS): BodySight {
+export function createBodySight(
+  rows: readonly number[] = BODY_ROWS,
+  columns: readonly number[] = BODY_COLUMNS,
+): BodySight {
   const eye = new Vector3();
-  const points = Array.from({ length: rows.length * BODY_COLUMNS.length }, () => new Vector3());
+  const points = Array.from({ length: rows.length * columns.length }, () => new Vector3());
   const line = createSightLine();
 
   return {
@@ -109,7 +115,7 @@ export function createBodySight(rows: readonly number[] = BODY_ROWS): BodySight 
       const sz = flat > 1e-6 ? -dx / flat : 0;
       let i = 0;
       for (const y of rows)
-        for (const side of BODY_COLUMNS)
+        for (const side of columns)
           points[i++]?.set(feet.x + sx * side, feet.y + y, feet.z + sz * side);
     },
     hiddenBy(blockers, limit = points.length) {

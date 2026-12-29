@@ -5,7 +5,6 @@ import {
   createHomeMaps,
   guestSpotByKey,
   homeSeats,
-  isPortalArrival,
   mapSeats,
   moveBody,
   onIce,
@@ -93,6 +92,7 @@ import { createRevealCutscene, type RevealCutscene, type RevealPhase } from './r
 import {
   EMPTY_STATUS,
   INTERACTION_CLIPS,
+  arrivalYaw,
   catInReach,
   cloneGateOf,
   createCatPresence,
@@ -910,7 +910,7 @@ export async function createSandbox(
       focus.x = pos.x;
       focus.y = ground(pos);
       focus.z = pos.z;
-      if (arriving && isPortalArrival(map, self)) rig.yaw = ry + Math.PI;
+      if (arriving) rig.yaw = arrivalYaw(map, self) ?? rig.yaw;
       arriving = false;
       rig.snap(focus);
     }

@@ -1,4 +1,5 @@
 import {
+  isPortalArrival,
   nearSeats,
   nearSwitches,
   SEAT_REACH_M,
@@ -52,6 +53,18 @@ export function entranceNear(map: MapDef, me: Vec2): MinigameId | null {
 /** "분신 씅질이" 아치가 서 있는 자리. 친구 마을에만 있다 */
 export const cloneGateOf = (map: MapDef, kind: RoomKind): Vec2 | null =>
   (kind === 'friend' && map.cloneGate?.at) || null;
+
+// 게임에서 돌아오면 아치 앞쪽에서 비스듬히 본다. 등 뒤에서 보면 아치 너머로 보여 이름표·간판·버튼이 한데 겹친다
+const CLONE_ARRIVAL_TURN = 0.87;
+
+/** 포털이나 게임 아치로 막 넘어왔을 때 카메라를 둘 쪽(yaw). 그런 자리가 아니면 null */
+export function arrivalYaw(map: MapDef, me: Vec2 & { ry: number }): number | null {
+  if (!isPortalArrival(map, me)) return null;
+  const gate = map.cloneGate;
+  if (!gate || Math.hypot(me.x - gate.at.x, me.z - gate.at.z) > ENTRANCE_RADIUS)
+    return me.ry + Math.PI;
+  return me.ry - CLONE_ARRIVAL_TURN;
+}
 
 /**
  * 지금 열린 포털이 가는 맵들. 이벤트 포털은 이벤트 동안에만, 나머지는 다른 맵에서는 늘(돌아가는 길),

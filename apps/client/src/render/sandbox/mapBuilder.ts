@@ -789,7 +789,8 @@ export async function buildMap(
   const fadeTargets: FadeTarget[] = [...fadeParts].map(([prop, parts]) => {
     const parent = batches.portal.includes(prop) ? portalGroup : root;
     const overhead = OVERHEAD.has(prop.kind);
-    const vanishNear = VANISH_NEAR.has(prop.kind);
+    // 게임 맵에서는 옅게만 남아도 검은 씅질이가 흐려진다. 벽은 바깥에서 안 보여 그대로 둔다
+    const vanishNear = village ? VANISH_NEAR.has(prop.kind) : !prop.kind.startsWith('clone_wall');
     return { parent, blockers: blockersOf(parent, parts), parts, overhead, vanishNear };
   });
 
@@ -833,7 +834,7 @@ export async function buildMap(
     decoGroup.add(deco);
   }
   root.add(decoGroup);
-  const fader = createPropFader(fadeTargets);
+  const fader = createPropFader(fadeTargets, !village);
   const steadyBlockers = map.props
     .filter((p) => !PROP_FADES[p.kind])
     .flatMap((p) => propBlockers(gltf, map, p));

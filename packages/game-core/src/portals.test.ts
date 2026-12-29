@@ -1,7 +1,7 @@
 import { isWalkable, MAPS, type MapDef, type MapId } from '@psv/shared';
 import { describe, expect, test } from 'vitest';
 import { findPath } from './pathfinding';
-import { gateArrival, isPortalArrival, portalArrival } from './portals';
+import { cloneArrival, isPortalArrival, portalArrival } from './portals';
 import { SNOWMAN_KEEP_CLEAR_M } from './snowmen';
 
 const routes = Object.values(MAPS).flatMap((map) => map.portals.map((p) => ({ map, p })));
@@ -36,13 +36,14 @@ describe.each(routes.map((r) => [`${r.p.to} → ${r.map.id}`, r] as const))('%s'
   });
 });
 
-test('게임에서 돌아오면 게임 아치를 등지고 선다', () => {
+test('게임에서 돌아오면 게임 아치 앞 한쪽 옆에 등지고 선다', () => {
   const map = MAPS.parkseung;
-  const gate = map.cloneGate!;
   for (let i = 0; i < 50; i++) {
-    const s = gateArrival(map, gate, Math.random);
+    const s = cloneArrival(map, Math.random);
     expect(s).not.toBeNull();
-    if (s) expect(isPortalArrival(map, s)).toBe(true);
+    if (!s) continue;
+    expect(isPortalArrival(map, s)).toBe(true);
+    expect(map.cloneGate!.at.x - s.x).toBeGreaterThanOrEqual(0.8);
   }
 });
 

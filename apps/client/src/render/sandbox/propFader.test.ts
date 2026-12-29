@@ -93,6 +93,21 @@ describe('createPropFader', () => {
     expect(visibleGhost(root).map((g) => colorOf(g).opacity)).toEqual([FADED_OPACITY]);
   });
 
+  it('씅질이를 따라갈 때는 가리지 않아도 카메라에 바짝 다가온 소품을 미리 치운다', () => {
+    const { root, targets } = row(1);
+    const near = [{ ...(targets[0] as FadeTarget), vanishNear: true }];
+    // 소품은 카메라 옆이라 몸을 가리지 않는다
+    const eye = { x: 1.2, y: 1, z: 0 };
+    const feet = { x: 8, y: 0, z: 0 };
+    const person = createPropFader(near);
+    person.update(300, eye, feet);
+    expect(person.ghostCount).toBe(0);
+    const cat = createPropFader(near, true);
+    cat.update(300, eye, feet);
+    expect(cat.ghostCount).toBe(1);
+    expect(ghostsIn(root).some((g) => g.visible)).toBe(false);
+  });
+
   it('100ms마다 판정한다', () => {
     const { targets } = row(1);
     const fader = createPropFader(targets);

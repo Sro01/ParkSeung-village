@@ -102,6 +102,7 @@ function WaitingRoom() {
   const selfId = useCloneStore((s) => s.selfId);
   const pick = useCloneStore((s) => s.pick);
   const reconnecting = useCloneStore((s) => s.connection === 'reconnecting');
+  const interrupted = useCloneStore((s) => s.interrupted);
   const ready = members.find((m) => m.id === selfId)?.ready ?? false;
   // 판이 시작한 뒤에 받다가 실패하지 않게 게임·결과 화면을 미리 받는다(못 받으면 띄울 때 오류 화면이 안내한다)
   useEffect(() => {
@@ -130,6 +131,11 @@ function WaitingRoom() {
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 [@media(min-height:560px)]:max-h-[30rem]">
         <Panel title={`모인 주민 ${members.length}명`} className="min-h-0 min-w-0 gap-2 p-3">
+          {interrupted && (
+            <p role="status" className="text-center text-caption break-keep text-accent">
+              앗, 판이 끊겼어요. 다시 준비하면 새 판을 시작해요
+            </p>
+          )}
           <ul
             aria-label="모인 주민"
             className="flex min-h-0 flex-1 touch-pan-y flex-col gap-1 overflow-y-auto overscroll-contain"

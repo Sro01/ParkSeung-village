@@ -9,7 +9,14 @@ import {
   type Object3D,
   Vector3,
 } from 'three';
-import { createBlocker, createBodySight, HEADROOM_ROWS, type Blocker } from './occlusion';
+import {
+  CAT_COLUMNS,
+  CAT_ROWS,
+  createBlocker,
+  createBodySight,
+  HEADROOM_ROWS,
+  type Blocker,
+} from './occlusion';
 
 export const FADED_OPACITY = 0.3;
 /** 동시에 반투명할 수 있는 소품 수. 넘치면 되돌아가던 것을 바로 되돌려 자리를 내고, 그래도 없으면 불투명한 채로 둔다 */
@@ -19,6 +26,8 @@ const JUDGE_MS = 100;
 // 카메라에서 이 거리(m) 안이면 vanishNear 소품이 다 사라지고, 멀어지며 FADED_OPACITY까지 돌아온다
 const VANISH_M = 3;
 const VANISH_END_M = 5;
+// 카메라가 잎 속으로 들어간 뒤에 옅어지면 잎 없는 줄기 토막이 잠깐 앞을 막는다. 이만큼 다가오면 미리 치운다
+const NEAR_EYE_M = 1;
 // 나무 사이를 걸을 때 깜빡이지 않게, 이만큼 이어서 가리지 않아야 되돌린다
 const CLEAR_JUDGES = 2;
 // 몸의 점 12개 가운데 이만큼(머리 전체, 또는 몸을 세로로 가르는 줄기) 가려져야 옅어진다
@@ -126,9 +135,12 @@ interface Slot {
   materials: Map<Material, Material>;
 }
 
-/** 카메라와 캐릭터 사이의 소품을 원본 대신 반투명한 유령으로 바꿔 그린다 */
-export function createPropFader(targets: readonly FadeTarget[]): PropFader {
-  const sight = createBodySight();
+/**
+ * 카메라와 캐릭터 사이의 소품을 원본 대신 반투명한 유령으로 바꿔 그린다.
+ * forCat = 따라가는 것이 씅질이다. 몸을 그 크기로 재고, 카메라에 바짝 다가온 vanishNear 소품도 치운다
+ */
+export function createPropFader(targets: readonly FadeTarget[], forCat = false): PropFader {
+  const sight = forCat ? createBodySight(CAT_ROWS, CAT_COLUMNS) : createBodySight();
   const headroom = createBodySight(HEADROOM_ROWS);
   const slots: Slot[] = [];
   const depthOnly = new Map<Material, Material>();
@@ -144,9 +156,13 @@ export function createPropFader(targets: readonly FadeTarget[]): PropFader {
     return FADED_OPACITY * MathUtils.smoothstep(box.distanceToPoint(eyeAt), VANISH_M, VANISH_END_M);
   };
 
+  const nearEye = (t: FadeTarget) =>
+    forCat && (vanishBoxes.get(t)?.distanceToPoint(eyeAt) ?? Infinity) < NEAR_EYE_M;
+
   const hides = (t: FadeTarget, points: number) =>
     t.parent.visible &&
-    (sight.hiddenBy(t.blockers, points) >= points ||
+    (nearEye(t) ||
+      sight.hiddenBy(t.blockers, points) >= points ||
       (t.overhead === true && headroom.hiddenBy(t.blockers, points) >= points));
 
   const addGhost = (slot: Slot, target: FadeTarget, part: FadePart, material: Material) => {

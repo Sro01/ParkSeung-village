@@ -55,6 +55,8 @@ export interface CloneState {
   resultPending: boolean;
   /** 결과 카드를 닫은 판 */
   dismissed: string;
+  /** 결과 없이 판이 끊겨 대기실로 돌아왔다(서버 재시작) */
+  interrupted: boolean;
   /** 판 중 "마을로"의 확인 대화상자 */
   confirmLeave: boolean;
 }
@@ -79,6 +81,7 @@ const INITIAL: CloneState = {
   result: null,
   resultPending: false,
   dismissed: '',
+  interrupted: false,
   confirmLeave: false,
 };
 
@@ -233,6 +236,9 @@ function sync(h: CloneRoomHandle): void {
   // 내가 카드를 보는 사이 새 판이 시작했으면 옛 결과는 치운다
   const stale = playing && prev.matchId !== s.matchId;
   if (stale) clearTimeout(resultTimer);
+  // 판은 늘 결과를 거쳐 끝난다. 바로 대기실이면 서버가 다시 켜져 판이 사라진 것이다
+  const cut =
+    prev.phase === 'playing' && s.phase === 'lobby' && !prev.result && !prev.resultPending;
   useCloneStore.setState({
     selfId: h.sessionId,
     phase: s.phase,
@@ -243,6 +249,8 @@ function sync(h: CloneRoomHandle): void {
     eaten: self?.eaten.length ?? 0,
     doing: action === 'eat' || action === 'stun' ? action : null,
     identities: identities?.players ?? INITIAL.identities,
+    ...(cut && { interrupted: true, confirmLeave: false }),
+    ...(playing && { interrupted: false }),
     ...(stale && { result: null, resultPending: false, confirmLeave: false }),
   });
   updateScene(h);
@@ -263,6 +271,8 @@ function onResult(message: CloneResult): void {
   const { matchId } = result;
   if (s.dismissed === matchId || s.result?.matchId === matchId || s.resultPending) return;
   refreshRankings(CLONE_GAME_ID);
+  // 끊긴 사이 끝난 판의 결과가 뒤늦게 왔다
+  if (s.interrupted) useCloneStore.setState({ interrupted: false });
   const show = () =>
     useCloneStore.setState({ result, resultPending: false, confirmLeave: false, countdown: null });
   // 마지막 홀로그램이 꺼지는 것을 보여 준 뒤에 띄운다. 장면 없이 들어온 사람은 바로 본다

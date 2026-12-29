@@ -151,6 +151,13 @@ async function steer(
 const { reach, halfAngle } = CLONE_TUNING.punch;
 const GONE = new Set(['hiss', 'fade', 'reveal']);
 
+/** 때렸을 때 닿을 수도 있는 거리의 남들 */
+const around = ({ cats, myCat }: Seen, me: At) =>
+  cats
+    .filter((c) => c.id !== myCat && !GONE.has(c.action))
+    .filter((c) => Math.hypot(c.x - me.x, c.z - me.z) < reach + 1)
+    .map((c) => c.id);
+
 /** 지금 때리면 맞을 씅질이. 화면의 남들은 조금 늦으므로 사거리 언저리에서는 때리지 않는다 */
 function inFront({ cats, myCat }: Seen, me: NonNullable<Seen['me']>): string | null {
   const near = cats
@@ -180,6 +187,8 @@ async function punch(
   const finger = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
   for (let tries = 0; tries < 12; tries++) {
     let target = '';
+    let others: string[] = [];
+    let wrong: string | undefined;
     await steer(
       phone,
       map,
@@ -187,6 +196,7 @@ async function punch(
         const front = inFront(seen, me);
         if (front && isTarget(front)) {
           target = front;
+          others = around(seen, me).filter((id) => id !== front);
           return null;
         }
         const [to] = seen.cats
@@ -208,8 +218,10 @@ async function punch(
     const hit = await expect
       .poll(
         async () => {
-          const cat = (await see(phone)).cats.find((c) => c.id === target);
-          return !cat || GONE.has(cat.action);
+          const { cats } = await see(phone);
+          const gone = (id: string) => GONE.has(cats.find((c) => c.id === id)?.action ?? 'fade');
+          wrong = others.find(gone);
+          return wrong !== undefined || gone(target);
         },
         { timeout: 1_200, intervals: [60] },
       )
@@ -218,6 +230,7 @@ async function punch(
         () => true,
         () => false,
       );
+    if (wrong) throw new Error(`${phone.name}이 겨눈 ${target} 대신 옆의 ${wrong}이 맞았다`);
     if (hit) return target;
     await expect(phone.page.getByTestId('punch-wait')).toHaveAttribute('style', /--wait: 0;/);
   }

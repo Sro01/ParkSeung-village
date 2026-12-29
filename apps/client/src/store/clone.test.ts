@@ -300,6 +300,21 @@ describe('분신 씅질이 저장소', () => {
     expect(coin()).toBe(before + 6);
   });
 
+  test('결과 없이 판이 사라지면(서버 재시작) 대기실에서 알리고, 새 판이 시작하면 지운다', async () => {
+    const room = await entered();
+    room.patch({ phase: 'playing', matchId: 'm1' });
+    expect(useCloneStore.getState().interrupted).toBe(false);
+    room.patch({ phase: 'lobby', matchId: '' });
+    expect(view()).toBe('lobby');
+    expect(useCloneStore.getState().interrupted).toBe(true);
+    room.patch({ phase: 'playing', matchId: 'm2' });
+    expect(useCloneStore.getState().interrupted).toBe(false);
+    // 결과를 거쳐 돌아온 것은 끊긴 것이 아니다
+    room.patch({ phase: 'result' });
+    room.patch({ phase: 'lobby' });
+    expect(useCloneStore.getState().interrupted).toBe(false);
+  });
+
   test('연결이 끊겨 닫히면 이유를 안내하고 장면을 해제한다', async () => {
     const room = await entered();
     room.patch({ phase: 'playing', matchId: 'm1' });

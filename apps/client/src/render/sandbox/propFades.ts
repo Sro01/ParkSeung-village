@@ -99,7 +99,8 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
   clone_books: true,
   clone_yarn: true,
   clone_mug: true,
-  clone_bowl: false,
+  // 머리 위에 뜬 큰 북어가 카메라 앞을 막는다
+  clone_bowl: true,
   clone_picnic: false,
   clone_cushion: false,
   clone_slipper: false,
@@ -109,22 +110,4 @@ export const PROP_FADES: Readonly<Record<PropKind, boolean>> = {
 export const OVERHEAD: ReadonlySet<PropKind> = new Set(['gate_arch', 'xmas_arch']);
 
 /** 카메라가 바짝 붙으면 아예 안 보이는 것. 입장 자리의 카메라 바로 앞이라 옅어도 가로대가 화면을 가로지르는 띠로 남는다 */
-export const VANISH_NEAR: ReadonlySet<PropKind> = new Set([
-  'gate_arch',
-  // 게임 맵의 덩치 큰 소품: 옅게만 남으면 화면 전체가 뿌옇게 덮여 씅질이가 흐려진다
-  'clone_stall',
-  'clone_rack',
-  'clone_shelf',
-  'clone_sofa',
-  'clone_armchair',
-  'clone_bed',
-  'clone_bookshelf',
-  // 30% 막으로만 남아도 검은 씅질이가 흐려진다
-  'clone_statue',
-  'clone_tv',
-  'clone_cattower',
-  'clone_box',
-  'clone_mug',
-  'clone_plant',
-  'clone_crates',
-]);
+export const VANISH_NEAR: ReadonlySet<PropKind> = new Set(['gate_arch']);

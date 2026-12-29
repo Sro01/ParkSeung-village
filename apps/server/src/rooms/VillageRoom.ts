@@ -45,7 +45,7 @@ import {
   createHomeMaps,
   createRng,
   findPath,
-  gateArrival,
+  cloneArrival,
   homeSeats,
   JUMP_MS,
   mapSeats,
@@ -1071,10 +1071,10 @@ export abstract class VillageRoom
     // 이벤트가 끝나면 그 포털도 사라진다
     const gone = fromMap === EVENT_MAP && !isXmasOpen(this.now(), this.eventPeriod.endsAt);
     // 게임 아치는 친구 마을에만 있다
-    const gate = fromClone && this.code !== null ? map.cloneGate : undefined;
-    const arrival = gate
-      ? gateArrival(map, gate, Math.random)
-      : fromMap && !gone && portalArrival(map, fromMap, Math.random);
+    const arrival =
+      fromClone && this.code !== null
+        ? cloneArrival(map, Math.random)
+        : fromMap && !gone && portalArrival(map, fromMap, Math.random);
     if (arrival) return { ...arrival, ...snapToState(arrival) };
     for (let i = 0; i < SPAWN_TRIES; i++) {
       const angle = Math.random() * Math.PI * 2;

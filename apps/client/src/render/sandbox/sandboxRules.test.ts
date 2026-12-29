@@ -19,6 +19,7 @@ import {
   type Vec2,
 } from '@psv/shared';
 import {
+  arrivalYaw,
   EMPTY_STATUS,
   INTERACTION_CLIPS,
   catInReach,
@@ -52,6 +53,23 @@ describe('entranceNear', () => {
     expect(entranceNear(map, { x: 50, z: 20 })).toBeNull();
     expect(entranceNear(map, { x: 95, z: 33.5 - ENTRANCE_RADIUS - 0.1 })).toBeNull();
     expect(entranceNear(MAPS.dong101, { x: 24, z: 58 })).toBeNull();
+  });
+});
+
+describe('arrivalYaw', () => {
+  it('게임에서 돌아온 자리는 아치 앞쪽에서 비스듬히, 포털은 등 뒤에서 본다', () => {
+    const { at } = map.cloneGate!;
+    const back = { x: at.x - 1, z: at.z - 1.3, ry: Math.PI };
+    const yaw = arrivalYaw(map, back)!;
+    // 화면에서 옆으로 벌어진 아치와 나의 간격
+    const apart = (at.x - back.x) * Math.cos(yaw) - (at.z - back.z) * Math.sin(yaw);
+    expect(Math.abs(apart)).toBeGreaterThan(1.3);
+    expect(Math.cos(yaw)).toBeLessThan(0);
+    const portal = MAPS.dong101.portals[0]!;
+    const { at: p, rotY } = portal;
+    const me = { x: p.x + Math.sin(rotY) * 1.2, z: p.z + Math.cos(rotY) * 1.2, ry: rotY };
+    expect(arrivalYaw(MAPS.dong101, me)).toBeCloseTo(rotY + Math.PI);
+    expect(arrivalYaw(map, { ...map.spawn, ry: 0 })).toBeNull();
   });
 });
 
