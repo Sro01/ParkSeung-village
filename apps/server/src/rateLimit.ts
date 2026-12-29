@@ -46,6 +46,21 @@ export class TokenBucket {
   }
 }
 
+/** 메시지 종류마다 버킷 하나 */
+export function createLimits<K extends string>(
+  rates: Readonly<Record<K, RateRule>>,
+  nowMs: number,
+): Record<K, TokenBucket> {
+  const entries = Object.entries<RateRule>(rates).map(([type, rule]) => [
+    type,
+    new TokenBucket(rule, nowMs),
+  ]);
+  return Object.fromEntries(entries) as Record<K, TokenBucket>;
+}
+
+/** 방에서 한 연결이 이 이상 보내면 Colyseus가 연결을 끊는다(메시지별 제한보다 한참 위) */
+export const MAX_MESSAGES_PER_SEC = 60;
+
 /** 키(주소·playerId)마다 규칙 여러 개(예: 1분·1시간)를 함께 거는 토큰 버킷. 모두 남아야 통과한다. */
 export class KeyedLimiter {
   readonly #rules: readonly RateRule[];

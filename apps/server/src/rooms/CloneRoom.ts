@@ -1,11 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   ClientState,
+  CloseCode,
   defineRoom,
   Room,
   type AuthContext,
   type Client,
-  type Deferred,
 } from '@colyseus/core';
 import {
   CLONE_STILL,
@@ -23,6 +23,7 @@ import {
   cloneMessageSchemas,
   RECONNECT_GRACE_SEC,
   ROOM_CLOSE_REPLACED,
+  type CloneAction,
   type CloneJoinOptions,
   type CloneMapId,
   type CloneResultWay,
@@ -31,27 +32,35 @@ import {
 import type { z } from 'zod';
 import { finishCloneMatch, winsOf } from '../db/cloneMatches';
 import type { Db } from '../db/database';
-import { CODE_GUESS_RULES, KeyedLimiter, TokenBucket, type RateRule } from '../rateLimit';
+import {
+  CODE_GUESS_RULES,
+  createLimits,
+  KeyedLimiter,
+  MAX_MESSAGES_PER_SEC,
+  type RateRule,
+  type TokenBucket,
+} from '../rateLimit';
 import { enterRoom, exitRoom, type ResidentRoom } from './activeRooms';
 import { CloneMemberState, CloneState, showCats } from './cloneState';
+import { HeldSeats } from './heldSeats';
+import { checkResident, checkVillageCode, joinError, type CodeGuard } from './joinChecks';
 import { notifyVillagePlay } from './VillageRoom';
-import { checkResident, checkVillageCode, joinError, type CodeGuard } from './villageCode';
 
-const { tickMs, room: seats, match: rules, move, vanish } = CLONE_TUNING;
-
-// 이 이상 보내면 Colyseus가 연결을 끊는다(메시지별 제한보다 한참 위).
-const MAX_MESSAGES_PER_SEC = 60;
+const { tickMs, room: seats, match: rules, move } = CLONE_TUNING;
 
 type MessageType = keyof typeof cloneMessageSchemas;
 type Received<K extends MessageType> = z.output<(typeof cloneMessageSchemas)[K]>;
 
 const RATES: Record<MessageType, RateRule> = {
-  // 신호가 막혔다 풀리면 밀린 입력이 한꺼번에 온다. 마지막 것(멈춤)을 버리면 혼자 계속 걷게 되므로 넉넉히 받는다
+  // 신호가 막혔다 풀리면 밀린 입력이 한꺼번에 온다
   input: { burst: 30, perSec: 20 },
   ready: { burst: 5, perSec: 2 },
   pickMap: { burst: 5, perSec: 3 },
   again: { burst: 3, perSec: 1 },
 };
+
+/** 새로 시키지 않으면 더 바뀌지 않는 동작 */
+const RESTING: ReadonlySet<CloneAction> = new Set(['idle', 'groom', 'loaf']);
 
 /** 씅질이 id와 자리가 여기서 나온다. 씨앗이 짧은 난수는 밖에 보이는 id로 되짚어 사람을 알아낼 수 있다 */
 const secureRandom = () => randomInt(0, 2 ** 32) / 2 ** 32;
@@ -79,10 +88,12 @@ interface Member extends Pick<CloneAuth, 'playerId' | 'nickname' | 'gender' | 'o
   limits: Record<MessageType, TokenBucket>;
 }
 
-function createLimits(nowMs: number): Record<MessageType, TokenBucket> {
-  const entries = Object.entries(RATES).map(([type, rule]) => [type, new TokenBucket(rule, nowMs)]);
-  return Object.fromEntries(entries) as Record<MessageType, TokenBucket>;
-}
+type Handler<K extends MessageType> = (
+  id: string,
+  member: Member,
+  row: CloneMemberState,
+  msg: Received<K>,
+) => void;
 
 // 친구 마을 코드 → 열려 있는 게임 방. 마을마다 하나다
 const cloneRooms = new Map<string, CloneRoom>();
@@ -125,11 +136,10 @@ export abstract class CloneRoom
   #code = '';
   /** 이번 판에 나온 사람(중간에 나간 사람 포함) */
   #roster: ReadonlyMap<string, Member> = new Map();
-  #result: { winner: Member | null; message: Omit<Result, 'coin'> } | null = null;
-  /** 판이 끝난 뒤 마지막 연출이 끝나기까지 남은 틱 */
-  #outro = 0;
+  /** 방금 끝난 판. seen = 이긴 사람이 결과를 보고 대기실로 가거나 나갔다 */
+  #result: { winner: Member | null; seen: boolean; message: Omit<Result, 'coin'> } | null = null;
   #timer: NodeJS.Timeout | undefined;
-  readonly #reconnections = new Map<string, Deferred<Client>>();
+  readonly #held = new HeldSeats(this);
 
   override onCreate({ code }: { code: string }) {
     // 정원·잠금 때문에 빈 방을 못 찾아도 같은 마을의 두 번째 방은 만들지 않는다
@@ -142,12 +152,12 @@ export abstract class CloneRoom
 
     // 모르는 메시지 종류는 연결을 끊지 않고 조용히 버린다.
     this.onMessage('*', () => undefined);
-    this.handle('input', (id, member, row, { seq, ...input }) => {
-      if (this.state.phase !== 'playing' || row.role !== 'playing') return;
-      this.match?.input(id, input);
-      member.newSeq = seq;
-      member.walkLeft = input.x || input.z ? cloneTicks(move.inputExpireMs) : null;
-    });
+    this.handle(
+      'input',
+      (id, member, row, msg) => this.takeInput(id, member, row, msg),
+      // 마지막 방향(멈춤)까지 버리면 혼자 계속 걷게 된다. 동작만 버린다
+      (id, member, row, msg) => this.takeInput(id, member, row, { ...msg, act: null }),
+    );
     this.handle('ready', (_id, member, row, { on }) => {
       if (!this.backToLobby(member)) return;
       const others = this.rows().filter((r) => r.ready && r !== row).length;
@@ -172,9 +182,12 @@ export abstract class CloneRoom
     const member: Member = {
       ...{ playerId, nickname, gender, outfit, wins },
       ...{ leaving: false, fresh: true, newSeq: null, walkLeft: null, ack: null, result: null },
-      limits: createLimits(this.now()),
+      limits: createLimits(RATES, this.now()),
     };
-    if (this.state.phase === 'result') member.result = this.resultFor(member);
+    const { phase } = this.state;
+    // 결과를 못 본 승자가 새로 들어왔으면 대기실이 된 뒤에도 준다
+    if (phase === 'result' || (phase === 'lobby' && this.isWinner(member) && !this.#result?.seen))
+      member.result = this.resultFor(member);
     this.members.set(sessionId, member);
     const row = new CloneMemberState();
     row.id = sessionId;
@@ -192,21 +205,25 @@ export abstract class CloneRoom
     if (row) row.ready = false;
     this.match?.input(sessionId, CLONE_STILL);
     member.newSeq = member.walkLeft = null;
-    const reconnection = this.allowReconnection(client, this.reconnectGraceSec);
-    // 아직 완전히 들어오기 전이면 거절된 약속이 온다. 그 경우는 onLeave가 정리한다.
-    reconnection.catch(() => undefined);
-    this.#reconnections.set(sessionId, reconnection);
+    this.#held.hold(client, this.reconnectGraceSec, () => this.removeSeat(sessionId));
   }
 
   override onReconnect(client: CloneClient) {
-    this.#reconnections.delete(client.sessionId);
+    this.#held.resume(client);
     const member = this.members.get(client.sessionId);
     // 유예 중에 같은 사람이 다른 연결로 들어와 자리가 정리됐다.
     if (!member || member.leaving) client.leave(ROOM_CLOSE_REPLACED);
     else member.fresh = true;
   }
 
-  override onLeave(client: CloneClient) {
+  override onLeave(client: CloneClient, code?: number) {
+    // 다시 붙는 도중에 끊긴 것은 스스로 나간 것이 아니다
+    if (code === CloseCode.FAILED_TO_RECONNECT) {
+      this.onDrop(client);
+      return;
+    }
+    const member = this.members.get(client.sessionId);
+    if (code === CloseCode.CONSENTED && member) this.sawResult(member);
     this.removeSeat(client.sessionId);
   }
 
@@ -224,7 +241,7 @@ export abstract class CloneRoom
     for (const [id, member] of this.members) {
       if (member.fresh && this.clients.get(id)?.state === ClientState.JOINED) {
         member.fresh = false;
-        this.sendPrivate(id, member);
+        this.sendCurrent(id, member);
       }
     }
   }
@@ -238,7 +255,6 @@ export abstract class CloneRoom
   evict(playerId: string): void {
     for (const [id, member] of [...this.members]) {
       if (member.playerId !== playerId || member.leaving) continue;
-      this.#reconnections.get(id)?.reject(new Error('kicked'));
       this.removeSeat(id);
       this.clients.get(id)?.leave(ROOM_CLOSE_REPLACED);
     }
@@ -262,7 +278,7 @@ export abstract class CloneRoom
   /** 판 한 틱. 이 안에서만 씅질이와 판의 상태가 바뀌고, 끝에서 한 번에 보낸다 */
   tick(): void {
     const { match } = this;
-    if (!match) return;
+    if (!match || !this.ticking) return;
     this.stopSilent(match);
     const events = match.step();
     showCats(this.state, match.cats);
@@ -271,7 +287,9 @@ export abstract class CloneRoom
     if (events.some((e) => e.type === 'out'))
       for (const player of match.players) if (player.out) this.sendIdentities(player.key, match);
     this.acknowledge(match.tick);
-    if (this.state.phase === 'result' && --this.#outro <= 0) this.stopTicking();
+    // 끝난 판은 모두 하던 동작을 마치고 꺼지던 씅질이가 목록에서 빠질 때까지 돌린다
+    if (this.state.phase === 'result' && match.cats.every((c) => RESTING.has(c.action)))
+      this.stopTicking();
     this.broadcastPatch();
   }
 
@@ -297,18 +315,7 @@ export abstract class CloneRoom
     const member = this.#roster.get(id);
     const player = match.players.find((p) => p.key === id);
     if (!member || !player) return;
-    const { nickname, gender, outfit } = member;
-    this.broadcast(
-      'reveal',
-      {
-        cat: player.cat,
-        member: id,
-        nickname,
-        gender,
-        outfit,
-      } satisfies CloneServerMessages['reveal'],
-      { afterNextPatch: true },
-    );
+    for (const to of this.members.keys()) this.sendReveal(to, player);
     if (member.leaving) this.forget(id);
     else {
       const row = this.state.members.get(id);
@@ -329,20 +336,27 @@ export abstract class CloneRoom
       return { member: key, nickname, cat, wins };
     });
     const { matchId } = this.state;
-    this.#result = { winner, message: { matchId, way, winner: winnerId, players } };
+    this.#result = { winner, seen: false, message: { matchId, way, winner: winnerId, players } };
     this.state.phase = 'result';
-    this.#outro = cloneTicks(vanish.residentMs);
     for (const [id, member] of this.members) {
       member.result = this.resultFor(member);
       if (member.result) this.tell(id, 'result', member.result);
     }
   }
 
+  private isWinner({ playerId }: Member): boolean {
+    return this.#result?.winner?.playerId === playerId;
+  }
+
+  private sawResult(member: Member): void {
+    member.result = null;
+    if (this.#result && this.isWinner(member)) this.#result.seen = true;
+  }
+
   /** 이긴 사람이 새로 들어와도 코인을 받는다. 클라이언트가 matchId로 한 번만 준다 */
   private resultFor(member: Member): Result | null {
     if (!this.#result) return null;
-    const { winner, message } = this.#result;
-    return { ...message, coin: winner?.playerId === member.playerId ? rules.winnerCoin : 0 };
+    return { ...this.#result.message, coin: this.isWinner(member) ? rules.winnerCoin : 0 };
   }
 
   /** 승리와 마을 발전도를 남긴다. DB가 틀어져도 결과 화면은 가야 한다 */
@@ -397,7 +411,7 @@ export abstract class CloneRoom
   private backToLobby(member: Member): boolean {
     if (this.state.phase === 'playing') return false;
     if (this.state.phase === 'result') this.openLobby();
-    member.result = null;
+    this.sawResult(member);
     return true;
   }
 
@@ -418,6 +432,7 @@ export abstract class CloneRoom
       due += tickMs;
       // 한 틱 넘게 밀렸으면 몰아서 돌리지 않고 그만큼 늦춘다
       if (due < performance.now()) due = performance.now() + tickMs;
+      // tick()이 판을 끝내며 stopTicking으로 지울 수 있게 다음 타이머를 먼저 건다
       this.#timer = setTimeout(run, due - performance.now());
       if (this.autoTick) this.tick();
     };
@@ -429,6 +444,18 @@ export abstract class CloneRoom
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.patchRate = tickMs;
+  }
+
+  private takeInput(
+    id: string,
+    member: Member,
+    row: CloneMemberState,
+    { seq, ...input }: Received<'input'>,
+  ): void {
+    if (this.state.phase !== 'playing' || row.role !== 'playing') return;
+    this.match?.input(id, input);
+    member.newSeq = seq;
+    member.walkLeft = input.x || input.z ? cloneTicks(move.inputExpireMs) : null;
   }
 
   /** 전파만 끊겨 소식이 없는 사람을 멈춰 세운다. 끊긴 것을 소켓이 알아채기까지는 더 걸린다 */
@@ -450,8 +477,12 @@ export abstract class CloneRoom
     }
   }
 
-  private sendPrivate(id: string, { ack, result }: Member): void {
+  /** 막 붙은 사람에게 공개 상태만으로는 모르는 지금 값을 통째로 */
+  private sendCurrent(id: string, { ack, result }: Member): void {
     const { match } = this;
+    for (const player of match?.players ?? [])
+      if (match?.cats.some((c) => c.id === player.cat && c.action === 'reveal'))
+        this.sendReveal(id, player);
     if (match?.players.some((p) => p.key === id)) {
       this.sendSelf(id, match);
       if (ack) this.tell(id, 'ack', ack);
@@ -467,6 +498,14 @@ export abstract class CloneRoom
     this.tell(id, 'self', { matchId: this.state.matchId, cat, eaten, out });
   }
 
+  /** 탈락한 씅질이 안의 주민. 모두에게 공개된 것이다 */
+  private sendReveal(to: string, { key, cat }: ClonePlayer): void {
+    const member = this.#roster.get(key);
+    if (!member) return;
+    const { nickname, gender, outfit } = member;
+    this.tell(to, 'reveal', { cat, member: key, nickname, gender, outfit });
+  }
+
   private sendIdentities(id: string, { players }: CloneMatch): void {
     const seen = ({ key, cat }: ClonePlayer) => ({
       member: key,
@@ -479,7 +518,7 @@ export abstract class CloneRoom
     });
   }
 
-  /** 본인에게만. 아직 덜 붙은 사람에게는 붙은 뒤 onBeforePatch가 한꺼번에 보낸다 */
+  /** 한 사람에게. 아직 덜 붙은 사람에게는 붙은 뒤 onBeforePatch가 한꺼번에 보낸다 */
   private tell<K extends keyof CloneServerMessages>(
     id: string,
     type: K,
@@ -494,7 +533,7 @@ export abstract class CloneRoom
   private removeSeat(id: string): void {
     const member = this.members.get(id);
     if (!member || member.leaving) return;
-    this.#reconnections.delete(id);
+    this.#held.release(id);
     exitRoom(member.playerId, this);
     if (this.state.phase === 'playing' && this.state.members.get(id)?.role === 'playing') {
       member.leaving = true;
@@ -518,15 +557,18 @@ export abstract class CloneRoom
 
   private handle<K extends MessageType>(
     type: K,
-    fn: (id: string, member: Member, row: CloneMemberState, msg: Received<K>) => void,
+    fn: Handler<K>,
+    /** 빈도 제한에 걸렸을 때(없으면 조용히 버린다) */
+    limited?: Handler<K>,
   ): void {
     this.onMessage(type, ({ sessionId }: CloneClient, raw: unknown) => {
       const member = this.members.get(sessionId);
       const row = this.state.members.get(sessionId);
       if (!member || member.leaving || !row) return;
       const parsed = cloneMessageSchemas[type].safeParse(raw);
-      if (!parsed.success || !member.limits[type].take(this.now())) return;
-      fn(sessionId, member, row, parsed.data as Received<K>);
+      if (!parsed.success) return;
+      const take = member.limits[type].take(this.now()) ? fn : limited;
+      take?.(sessionId, member, row, parsed.data as Received<K>);
     });
   }
 }

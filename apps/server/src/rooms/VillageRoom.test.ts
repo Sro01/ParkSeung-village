@@ -94,6 +94,19 @@ async function joinError(patch: Partial<JoinOptions> & Record<string, unknown>):
   return 'joined';
 }
 
+/** 다시 붙다가 입장 확인을 보내기 전에 또 끊긴다 */
+function halfReconnect(client: Client): Promise<void> {
+  const { port } = (colyseus.sdk as unknown as { settings: { port: number } }).settings;
+  const token = client.reconnectionToken.split(':')[1];
+  const query = `sessionId=${client.sessionId}&reconnectionToken=${token}`;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/x/${client.roomId}?${query}`);
+  return new Promise((resolve, reject) => {
+    ws.onmessage = () => ws.close();
+    ws.onclose = () => resolve();
+    ws.onerror = () => reject(new Error('붙지 못했다'));
+  });
+}
+
 function received<T>(client: Client, type: string): T[] {
   const list: T[] = [];
   client.onMessage(type, (m: T) => list.push(m));
@@ -591,6 +604,23 @@ describe('재접속·중복 입장', () => {
     expect(back.sessionId).toBe(a.sessionId);
     expect(room.state.players.size).toBe(1);
     expect(room.state.players.get(back.sessionId)).toBe(me);
+  });
+
+  test('다시 붙다가 입장 확인 전에 또 끊겨도 자리가 남는다', async () => {
+    const a = await join();
+    a.reconnection.enabled = false;
+    const room = serverRoom(a);
+    const me = room.state.players.get(a.sessionId)!;
+    await a.leave(false);
+    await sleep(100);
+    await halfReconnect(a);
+    await sleep(100);
+    expect(room.reconnecting).toBe(1);
+    const back = await colyseus.sdk.reconnect(a.reconnectionToken);
+    await sleep(100);
+    expect(room.state.players.get(back.sessionId)).toBe(me);
+    expect(room.members.get(back.sessionId)?.connected).toBe(true);
+    expect(room.reconnecting).toBe(0);
   });
 
   test('유예가 지나면 제거', async () => {

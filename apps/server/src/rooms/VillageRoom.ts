@@ -1,4 +1,4 @@
-import { defineRoom, Room, type AuthContext, type Client, type Deferred } from '@colyseus/core';
+import { CloseCode, defineRoom, Room, type AuthContext, type Client } from '@colyseus/core';
 import {
   AFFINITY_LEVELS,
   CHANNEL_CAPACITY,
@@ -70,19 +70,25 @@ import { getPlayerProgress } from '../db/players';
 import { saveVillageSnowmen, villageSnowmen } from '../db/snowmen';
 import { addVillageMember, getVillage, isVillageMember } from '../db/villages';
 import { homeIdOf } from '../homeId';
-import { CODE_GUESS_RULES, KeyedLimiter, TokenBucket, type RateRule } from '../rateLimit';
+import {
+  CODE_GUESS_RULES,
+  createLimits,
+  KeyedLimiter,
+  MAX_MESSAGES_PER_SEC,
+  type RateRule,
+  type TokenBucket,
+} from '../rateLimit';
 import { enterRoom, exitRoom, roomOf, type ResidentRoom } from './activeRooms';
 import { CAT_TICK_MS, CatController } from './catController';
 import { EventClock } from './eventClock';
+import { HeldSeats } from './heldSeats';
+import { checkResident, checkVillageCode, joinError, type CodeGuard } from './joinChecks';
 import { SnowController, type SnowmanStore } from './snowController';
 import { HouseResidentState, PlayerState, RoomState, snapToState } from './state';
 import { TreatController } from './treatController';
-import { checkResident, checkVillageCode, joinError, type CodeGuard } from './villageCode';
 
 // 클라이언트는 원격 주민을 100ms 버퍼로 보간한다. 15Hz면 버퍼 안에 패치가 늘 들어온다.
 export const PATCH_RATE_MS = 66;
-// 이 이상 보내면 Colyseus가 연결을 끊는다(메시지별 제한보다 한참 위).
-const MAX_MESSAGES_PER_SEC = 60;
 
 // 이동 검증: 걷는 속도에 지연·떨림 여유를 곱해 거리 예산을 채우고, 이동한 만큼 쓴다.
 const MOVE_SPEED_SLACK = 1.25;
@@ -287,11 +293,6 @@ function pathIsWalkable(map: MapDef, from: Vec2, to: Vec2): boolean {
   return true;
 }
 
-function createLimits(nowMs: number): Record<MessageType, TokenBucket> {
-  const entries = Object.entries(RATES).map(([type, rule]) => [type, new TokenBucket(rule, nowMs)]);
-  return Object.fromEntries(entries) as Record<MessageType, TokenBucket>;
-}
-
 /** 공개 채널·친구 마을 공용 방. DB가 필요하므로 `defineVillageRoom(db, guard)`로 등록한다. */
 export abstract class VillageRoom
   extends Room<{ state: RoomState; client: VillageClient }>
@@ -325,7 +326,7 @@ export abstract class VillageRoom
   /** 이 맵에서 앉을 수 있는 자리 전부. 마이룸은 배치가 바뀔 때 다시 만든다 */
   #seats: readonly SeatSpot[] = [];
   #channel = 0;
-  readonly #reconnections = new Map<string, Deferred<Client>>();
+  readonly #held = new HeldSeats(this);
   #catTimer: NodeJS.Timeout | undefined;
 
   override onCreate(options: unknown) {
@@ -789,7 +790,7 @@ export abstract class VillageRoom
 
   /** 재접속을 기다리는 자리 수 */
   get reconnecting(): number {
-    return this.#reconnections.size;
+    return this.#held.waiting;
   }
 
   get catTicking(): boolean {
@@ -880,7 +881,7 @@ export abstract class VillageRoom
       budgetAt: now,
       jumpedAt: 0,
       hopping: false,
-      limits: createLimits(now),
+      limits: createLimits(RATES, now),
     });
     this.snow?.renameMaker(auth.playerId, auth.nickname);
     this.snow?.membersChanged();
@@ -913,14 +914,11 @@ export abstract class VillageRoom
       this.removeMember(client.sessionId);
       return;
     }
-    const reconnection = this.allowReconnection(client, this.reconnectGraceSec);
-    // 아직 완전히 들어오기 전이면 거절된 약속이 온다. 그 경우는 onLeave가 정리한다.
-    reconnection.catch(() => undefined);
-    this.#reconnections.set(client.sessionId, reconnection);
+    this.#held.hold(client, this.reconnectGraceSec, () => this.removeMember(client.sessionId));
   }
 
   override onReconnect(client: VillageClient) {
-    this.#reconnections.delete(client.sessionId);
+    this.#held.resume(client);
     const member = this.members.get(client.sessionId);
     // 유예 중에 같은 플레이어가 새로 들어와 자리가 정리됐다.
     if (!member) {
@@ -932,8 +930,10 @@ export abstract class VillageRoom
     this.presenceChanged();
   }
 
-  override onLeave(client: VillageClient) {
-    this.removeMember(client.sessionId);
+  override onLeave(client: VillageClient, code?: number) {
+    // 다시 붙는 도중에 끊긴 것은 스스로 나간 것이 아니다
+    if (code === CloseCode.FAILED_TO_RECONNECT) this.onDrop(client);
+    else this.removeMember(client.sessionId);
   }
 
   override onDispose() {
@@ -983,7 +983,6 @@ export abstract class VillageRoom
 
   /** 자리를 바로 정리하고 연결을 끊는다(재접속을 기다리는 자리 포함) */
   private kick(sessionId: string, closeCode: number): void {
-    this.#reconnections.get(sessionId)?.reject(new Error('kicked'));
     this.removeMember(sessionId);
     this.clients.get(sessionId)?.leave(closeCode);
   }
@@ -991,7 +990,7 @@ export abstract class VillageRoom
   private removeMember(sessionId: string): void {
     const member = this.members.get(sessionId);
     if (!member) return;
-    this.#reconnections.delete(sessionId);
+    this.#held.release(sessionId);
     this.cat.playerLeft(sessionId, this.now());
     this.treats.stow(sessionId);
     this.members.delete(sessionId);

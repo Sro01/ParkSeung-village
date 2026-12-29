@@ -111,6 +111,24 @@ async function joinError(code: string, patch: object = {}): Promise<string> {
 }
 const roomOf = (seat: Seat) => colyseus.getRoomById(seat.client.roomId) as unknown as CloneRoom;
 
+const portOf = () => (colyseus.sdk as unknown as { settings: { port: number } }).settings.port;
+
+/** 소켓만 붙었다가 입장 확인을 보내기 전에 끊긴다 */
+function halfConnect(roomId: string, query: string): Promise<void> {
+  const ws = new WebSocket(`ws://127.0.0.1:${portOf()}/x/${roomId}?${query}`);
+  return new Promise((resolve, reject) => {
+    ws.onmessage = () => ws.close();
+    ws.onclose = () => resolve();
+    ws.onerror = () => reject(new Error('붙지 못했다'));
+  });
+}
+
+/** 다시 붙다가 입장 확인을 보내기 전에 또 끊긴다 */
+function halfReconnect(client: Client): Promise<void> {
+  const token = client.reconnectionToken.split(':')[1];
+  return halfConnect(client.roomId, `sessionId=${client.sessionId}&reconnectionToken=${token}`);
+}
+
 /** 다시 붙은 자리. 끊기 전과 같은 사람이다 */
 async function drop(seat: Seat): Promise<() => Promise<Seat>> {
   const token = seat.client.reconnectionToken;
@@ -315,10 +333,14 @@ describe('판', () => {
     expect(winsOf(db, a.playerId)).toBe(1);
     expect(getVillage(db, code)?.plays).toBe(1);
 
-    // 마지막 연출까지만 돌고 멈춘다
-    await go(room, cloneTicks(vanish.residentMs));
+    // 마지막 연출까지만 돌고 멈춘다. 멈춘 판은 더 돌리지 못한다
+    for (let i = 0; room.ticking && i < 1000; i++) room.tick();
     expect(room.ticking).toBe(false);
     expect(room.state.cats.has(cat)).toBe(false);
+    const { tick } = room.state;
+    room.tick();
+    expect(room.state.tick).toBe(tick);
+    expect(tick).toBeLessThan(cloneTicks(vanish.residentMs) + 5);
 
     // 한 판 더: 대기실로 갔다가 다시 이기면 승수가 쌓인다
     b.client.send('again');
@@ -510,6 +532,110 @@ describe('나가기와 끊김', () => {
     await press(a, { act: 'loaf' });
     await go(room, hold * 2);
     expect(action()).toBe('loaf');
+  });
+
+  test('밀린 입력이 한꺼번에 와도 마지막 멈춤은 반영한다', async () => {
+    const code = newVillage();
+    const [a, b] = [await sit(code), await sit(code)];
+    const room = await playing(0, a, b);
+    place(room, a, { x: 2, z: 15 });
+    const now = Date.now();
+    room.now = () => now;
+    for (let i = 0; i < 44; i++) a.client.send('input', { ...CLONE_STILL, x: 1, seq: ++seq });
+    await press(a, {});
+    await go(room, 1);
+    expect(room.state.cats.get(catOf(room, a))?.action).toBe('idle');
+    expect(lastOf(a, 'ack')?.seq).toBe(seq);
+  });
+
+  test('다시 붙다가 또 끊겨도 첫 끊김부터 센 유예가 끝날 때까지 자리를 지킨다', async () => {
+    const code = newVillage();
+    const [a, b, c] = [await sit(code), await sit(code), await sit(code)];
+    const room = await playing(0, a, b, c);
+    room.reconnectGraceSec = 0.8;
+    const cat = catOf(room, b);
+    const reconnect = await drop(b);
+    for (let i = 0; i < 2; i++) await halfReconnect(b.client);
+    await settle();
+    await go(room, 1);
+    expect(roles(room)).toEqual(['playing', 'playing', 'playing']);
+    const back = await reconnect();
+    await go(room, 1);
+    expect(lastOf(back, 'self')?.cat).toBe(cat);
+
+    // 완전히 돌아왔으니 유예를 새로 센다. 붙다 끊기기를 되풀이해도 늘어나지는 않는다
+    const from = performance.now();
+    await drop(back);
+    while (performance.now() - from < 600) {
+      await halfReconnect(back.client);
+      await sleep(100);
+    }
+    await go(room, 1);
+    expect(roles(room)).toEqual(['playing', 'playing', 'playing']);
+    await sleep(900 - (performance.now() - from));
+    await go(room, 1);
+    expect(lastOf(a, 'reveal')?.cat).toBe(cat);
+    expect(room.state.members.size).toBe(2);
+  });
+
+  test('처음 들어오다가 입장 확인 전에 끊기면 자리를 바로 비운다', async () => {
+    const code = newVillage();
+    const a = await sit(code);
+    const res = await fetch(`http://127.0.0.1:${portOf()}/matchmake/joinOrCreate/${CLONE_ROOM}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(options(code)),
+    });
+    const { roomId, sessionId } = (await res.json()) as { roomId: string; sessionId: string };
+    expect(roomId).toBe(a.client.roomId);
+    await halfConnect(roomId, `sessionId=${sessionId}`);
+    await settle();
+    expect([...roomOf(a).members.keys()]).toEqual([a.client.sessionId]);
+    expect(roomOf(a).state.members.size).toBe(1);
+  });
+
+  test('결과를 못 본 승자는 대기실이 된 뒤 새로 들어와도 받고, 본 뒤에는 다시 받지 않는다', async () => {
+    const code = newVillage();
+    const [a, b] = [await sit(code), await sit(code)];
+    const room = roomOf(a);
+    await playing(0, a, b);
+    const watcher = await sit(code);
+    await drop(a);
+    await b.client.leave();
+    await settle();
+    await go(room, 1);
+    watcher.client.send('again');
+    await sleep(100);
+    expect(room.state.phase).toBe('lobby');
+    const again = await sit(code, { playerId: a.playerId });
+    const other = await sit(code, { playerId: b.playerId });
+    await sleep(tickMs + 40);
+    expect(of(again, 'result')).toMatchObject([{ way: 'last', coin: rules.winnerCoin }]);
+    expect(of(other, 'result')).toEqual([]);
+    await again.client.leave();
+    const third = await sit(code, { playerId: a.playerId });
+    await sleep(tickMs + 40);
+    expect(of(third, 'result')).toEqual([]);
+  });
+
+  test('주민이 드러나는 동안 다시 붙거나 새로 들어온 사람도 누구인지 받는다', async () => {
+    const code = newVillage();
+    const [a, b, c, d] = [await sit(code), await sit(code), await sit(code), await sit(code)];
+    const room = await playing(0, a, b, c, d);
+    const reconnect = await drop(b);
+    await hit(room, c, a);
+    const back = await reconnect();
+    const late = await sit(code);
+    await go(room, 1);
+    for (const s of [back, late, d])
+      expect(of(s, 'reveal')).toMatchObject([
+        { cat: catOf(room, a), member: a.client.sessionId, gender: 'female' },
+      ]);
+    // 다 꺼진 뒤에 온 사람에게는 보내지 않는다
+    await go(room, cloneTicks(vanish.residentMs));
+    const after = await sit(code);
+    await go(room, 1);
+    expect(after.heard).toEqual([]);
   });
 
   test('유예가 지나면 탈락해 남은 사람이 이긴다', async () => {

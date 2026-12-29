@@ -53,7 +53,9 @@ const noBody = z.object({}).nullish();
 /** 클라→서버 메시지. 모양이 틀린 메시지는 서버가 조용히 버린다 */
 export const cloneMessageSchemas = {
   /**
-   * 지금 누르고 있는 것. 다음 input이 올 때까지 서버가 틱마다 이대로 움직인다. 바뀌었을 때만, 틱마다 한 번까지만 보낸다.
+   * 지금 누르고 있는 것. 다음 input이 올 때까지 서버가 틱마다 이대로 움직인다. 바뀌었을 때 틱마다 한 번까지만 보내고,
+   * 방향이 0이 아닌 동안은 바뀌지 않아도 `move.inputRepeatMs`마다 act 없이 다시 보낸다(시작을 세는 동안에도).
+   * 서버는 방향을 밀던 사람에게서 `move.inputExpireMs` 동안 아무것도 안 오면 멈춘 것으로 본다.
    * x·z는 월드 방향이고 세기는 버린다(0,0 = 멈춤).
    * act는 한 번 눌린 동작이다. 받은 뒤 다음 틱 한 번에만 쓰고, 먹혔든 아니든 지운다. 시작을 세는 동안의 act는 버린다.
    * 한 틱 안에 여럿이 오면 punch가 먼저고, 없으면 마지막 것이다. 나중에 온 null은 앞의 act를 지우지 않는다.
@@ -154,17 +156,20 @@ export interface CloneServerMessages {
     matchId: string;
     players: readonly { member: string; nickname: string; cat: string }[];
   };
-  /** 모두에게: 탈락한 씅질이 안의 주민. 그 씅질이의 action이 reveal로 바뀐 틱에 온다 */
+  /** 모두에게: 탈락한 씅질이 안의 주민. 그 씅질이의 action이 reveal로 바뀐 틱에 온다. 꺼지는 동안 (다시) 들어온 사람에게도 준다 */
   reveal: { cat: string; member: string; nickname: string; gender: Gender; outfit: Outfit };
   /** 모두에게: 누군가 북어를 챙겼다. 다 먹은 때보다 늦게 온다 */
   bugeo: Record<string, never>;
-  /** 모두에게, 그리고 result 단계에 새로 들어온 사람에게도(coin 0): 판이 끝났다. 다시 온 것을 두 번 셈하지 않게 코인은 matchId로 한 번만 준다 */
+  /**
+   * 모두에게, 그리고 result 단계에 새로 들어온 사람에게도: 판이 끝났다.
+   * 결과를 못 본 승자는 대기실이 된 뒤에 들어와도 다음 판 전까지 받는다. 다시 온 것을 두 번 셈하지 않게 코인은 matchId로 한 번만 준다
+   */
   result: {
     matchId: string;
     way: CloneResultWay;
     /** 이긴 사람의 `CloneMemberView.id`. 무승부면 null */
     winner: string | null;
-    /** 받는 사람이 얻는 씅코인. 이긴 사람이 아니면 0 */
+    /** 받는 사람이 얻는 씅코인. 이긴 사람이면 새로 들어왔어도 받고, 아니면 0 */
     coin: number;
     /** 이번 판에 나온 사람 모두(중간에 나간 사람 포함). wins는 이번 승리까지 더한 값 */
     players: readonly { member: string; nickname: string; cat: string; wins: number }[];

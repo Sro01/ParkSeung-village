@@ -1,3 +1,5 @@
+import { FRIEND_CAPACITY } from './constants';
+
 /**
  * "분신 씅질이"를 해 보며 바꾸는 수치 전부. 거리는 m, 속도는 m/s, 시간은 ms.
  * 서버와 클라이언트가 같은 값으로 움직여야 하므로 바꾸면 둘 다 새로 배포한다.
@@ -10,8 +12,8 @@ export const CLONE_TUNING = {
   room: {
     minPlayers: 2,
     maxPlayers: 8,
-    /** 구경꾼까지 들어올 수 있는 수. 꽉 차면 같은 마을에 방이 하나 더 생기므로 친구 마을 정원과 같게 둔다 */
-    capacity: 20,
+    /** 구경꾼까지 들어올 수 있는 수. 마을에 있던 사람이 모두 옮겨 와도 들어온다. 더 오면 거절한다 */
+    capacity: FRIEND_CAPACITY,
   },
 
   /** 판의 흐름 */
