@@ -1,7 +1,7 @@
 import type { MapId } from './ids';
 
-/** 크리스마스 이벤트가 끝나는 순간(2026-12-31 23:59:59.999 KST 다음) */
-export const XMAS_ENDS_AT = Date.parse('2027-01-01T00:00:00+09:00');
+/** 크리스마스 이벤트가 끝나는 순간(2027-02-28 23:59:59.999 KST 다음) */
+export const XMAS_ENDS_AT = Date.parse('2027-03-01T00:00:00+09:00');
 
 /** 이벤트 동안만 열리는 맵 */
 export const EVENT_MAP: MapId = 'xmas';

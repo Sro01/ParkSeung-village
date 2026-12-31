@@ -163,7 +163,7 @@ export function Lobby() {
                 <TreePine aria-hidden className="text-good" />
                 <span className="flex flex-col items-start leading-tight">
                   크리스마스 마을
-                  <span className="text-caption text-accent">12월 31일까지</span>
+                  <span className="text-caption text-accent">2월 28일까지</span>
                 </span>
               </GameButton>
             )}

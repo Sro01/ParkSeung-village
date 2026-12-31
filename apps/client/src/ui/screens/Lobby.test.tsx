@@ -141,7 +141,7 @@ describe('로비', () => {
     vi.useFakeTimers({ now: XMAS_ENDS_AT - 90_000 });
     render(<Lobby />);
     expect(screen.getByRole('button', { name: /크리스마스 마을/ }).textContent).toContain(
-      '12월 31일까지',
+      '2월 28일까지',
     );
     act(() => vi.advanceTimersByTime(90_000));
     expect(screen.queryByRole('button', { name: /크리스마스 마을/ })).toBeNull();
